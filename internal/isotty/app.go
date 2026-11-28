@@ -116,7 +116,7 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] attach [--user <name>] [--no-tmux]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] down [--force]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] stop")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] schedule enable|disable|show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] schedule enable|disable|status|rerun")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] daemon status|restart|stop")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] audit logs [-f] [--archive <file>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] audit archive")

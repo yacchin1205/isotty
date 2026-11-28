@@ -651,7 +651,8 @@ func (d *daemon) serveWakes() {
 			mu.Lock()
 			skip := busy[consent.ProjectHash]
 			mu.Unlock()
-			if skip || len(requests) == 0 || requests[0].At.After(time.Now()) {
+			due, ok := wake.Due(requests, time.Now())
+			if skip || !ok {
 				continue
 			}
 			mu.Lock()
@@ -669,28 +670,23 @@ func (d *daemon) serveWakes() {
 				mu.Lock()
 				defer mu.Unlock()
 				busy[consent.ProjectHash] = false
-			}(consent, requests[0])
+			}(consent, due)
 		}
 	}
 }
 
 // wakeFailed tells the human, on the card of the VM's opeco session when
-// the VM can be reached, and in the log either way. A one-time wake is
-// tried again later, and given up after its last try, so that one that
-// never can be delivered does not start the VM for ever; a recurring one
-// goes on to its next time, so that one failure does not end it.
+// the VM can be reached, and in the log either way, and moves the wake on
+// to be tried again: a one-time one for a while, a recurring one until its
+// next time.
 func (d *daemon) wakeFailed(consent wake.Consent, request wake.Request, err error) {
+	outcome, moveErr := wake.Failed(d.homeDir, consent.ProjectHash, request, time.Now(), wakeRetry, err.Error())
 	next := fmt.Sprintf("trying again in %d minutes", int(wakeRetry.Minutes()))
-	var moveErr error
-	if request.Cron != "" {
+	switch outcome {
+	case wake.Abandoned:
+		next = fmt.Sprintf("given up after %d hours of tries", int(wake.MaxFailing.Hours()))
+	case wake.Skipped:
 		next = "skipped until its next time"
-		moveErr = wake.Done(d.homeDir, consent.ProjectHash, request, time.Now())
-	} else {
-		var dropped bool
-		dropped, moveErr = wake.Failed(d.homeDir, consent.ProjectHash, request.ID, time.Now().Add(wakeRetry))
-		if dropped {
-			next = fmt.Sprintf("given up after %d tries", wake.MaxFailures)
-		}
 	}
 	if moveErr != nil {
 		d.log(consent.ProjectPath, "move wake %s on: %v", request.ID, moveErr)

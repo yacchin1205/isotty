@@ -15,7 +15,7 @@ import (
 
 func (a *App) runSchedule(args []string) error {
 	if len(args) == 0 {
-		return errors.New("schedule requires a subcommand: enable, disable or show")
+		return errors.New("schedule requires a subcommand: enable, disable, status or rerun")
 	}
 	fs := flag.NewFlagSet("schedule "+args[0], flag.ContinueOnError)
 	fs.SetOutput(a.stderr)
@@ -30,8 +30,10 @@ func (a *App) runSchedule(args []string) error {
 		return err
 	}
 	switch args[0] {
-	case "show":
-		return a.showSchedule(homeDir)
+	case "status":
+		return a.scheduleStatus(homeDir)
+	case "rerun":
+		return a.rerunSchedule(homeDir)
 	}
 	projectPath, err := filepath.Abs(".")
 	if err != nil {
@@ -55,7 +57,15 @@ func (a *App) runSchedule(args []string) error {
 	return fmt.Errorf("unknown schedule subcommand %q", args[0])
 }
 
-func (a *App) showSchedule(homeDir string) error {
+// scheduleStatus tells what the wakes stand at: whether the daemon serves
+// them, and for each the time it is due and what became of its last try,
+// so a wake that failed, or was given up, is seen on the host.
+func (a *App) scheduleStatus(homeDir string) error {
+	if _, err := daemonStatus(homeDir); err != nil {
+		fmt.Fprintf(a.stdout, "Daemon: %v; no wake is delivered until `isotty up` or `isotty daemon restart` starts it\n", err)
+	} else {
+		fmt.Fprintln(a.stdout, "Daemon: running, delivering the due wakes")
+	}
 	consents, err := wake.Consents(homeDir)
 	if err != nil {
 		return err
@@ -63,16 +73,83 @@ func (a *App) showSchedule(homeDir string) error {
 	if len(consents) == 0 {
 		fmt.Fprintln(a.stdout, "No project takes wakes.")
 	}
+	failed := false
 	for _, consent := range consents {
+		fmt.Fprintln(a.stdout)
 		fmt.Fprintln(a.stdout, consent.ProjectPath)
 		requests, err := wake.Load(homeDir, consent.ProjectHash)
 		if err != nil {
 			return err
 		}
+		if len(requests) == 0 {
+			fmt.Fprintln(a.stdout, "  no wakes")
+		}
 		for _, r := range requests {
-			fmt.Fprintf(a.stdout, "  %s  %s  %s %s  %s\n", r.ID, r.At.Local().Format(time.RFC3339), r.Agent, r.Session, r.Prompt)
+			fmt.Fprintf(a.stdout, "  %s  %s  %s %s  %s\n", r.ID, describeWakeTime(r), r.Agent, r.Session, oneLine(r.Prompt, 60))
+			if r.Last != nil {
+				state := "last"
+				if r.Last.Failed {
+					state, failed = "last failed", true
+				}
+				fmt.Fprintf(a.stdout, "      %s %s: %s\n", state, r.Last.At.Local().Format("01/02 15:04"), oneLine(r.Last.Text, 200))
+			}
 		}
 	}
+	if failed {
+		fmt.Fprintln(a.stdout, "\n`isotty schedule rerun` makes the wakes whose last try failed due now.")
+	}
+	return nil
+}
+
+func describeWakeTime(r wake.Request) string {
+	at := r.At.Local().Format("01/02 15:04")
+	every := ""
+	if r.Cron != "" {
+		every = fmt.Sprintf("every %q, ", r.Cron)
+	}
+	switch {
+	case r.GivenUp:
+		return fmt.Sprintf("%sgiven up after %d hours of tries", every, int(wake.MaxFailing.Hours()))
+	case !r.FailingSince.IsZero():
+		return fmt.Sprintf("%sfailing since %s, trying again %s", every, r.FailingSince.Local().Format("01/02 15:04"), at)
+	case r.Cron != "":
+		return every + "next " + at
+	}
+	return "at " + at
+}
+
+// oneLine shortens text to one line of at most n runes.
+func oneLine(text string, n int) string {
+	runes := []rune(strings.Join(strings.Fields(text), " "))
+	if len(runes) <= n {
+		return string(runes)
+	}
+	return string(runes[:n-1]) + "…"
+}
+
+// rerunSchedule makes every wake whose last try failed due now; the daemon
+// delivers it as any due wake.
+func (a *App) rerunSchedule(homeDir string) error {
+	consents, err := wake.Consents(homeDir)
+	if err != nil {
+		return err
+	}
+	total := 0
+	for _, consent := range consents {
+		n, err := wake.Rerun(homeDir, consent.ProjectHash, time.Now())
+		if err != nil {
+			return err
+		}
+		total += n
+	}
+	if total == 0 {
+		fmt.Fprintln(a.stdout, "No wake's last try failed.")
+		return nil
+	}
+	if _, err := daemonStatus(homeDir); err != nil {
+		return fmt.Errorf("%d wakes are due now, but %w; `isotty daemon restart` starts it", total, err)
+	}
+	fmt.Fprintf(a.stdout, "%d wakes are due now; the isotty daemon tries them within %d seconds, and `isotty schedule status` tells how it went.\n", total, int(daemonPoll.Seconds()))
 	return nil
 }
 
@@ -120,10 +197,11 @@ func (a *App) deliverWake(target runtimecfg.RemoteTarget, projectHash, homeDir s
 		return errors.Join(fmt.Errorf("deliver wake %s: %w", request.ID, err), eventErr)
 	}
 	var moved error
+	now := time.Now()
 	if busy && request.Cron == "" {
-		moved = wake.Postpone(homeDir, projectHash, request.ID, time.Now().Add(wakeRetry))
+		moved = wake.Postpone(homeDir, projectHash, request.ID, now, now.Add(wakeRetry), result)
 	} else {
-		moved = wake.Done(homeDir, projectHash, request, time.Now())
+		moved = wake.Done(homeDir, projectHash, request, now, result)
 	}
 	event, eventErr := runtimecfg.NewWakeVMEvent(projectHash, "wake", request.Agent, request.Session, request.At, request.Prompt, result)
 	if eventErr == nil {

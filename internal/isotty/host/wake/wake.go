@@ -26,17 +26,32 @@ type Request struct {
 	At      time.Time `json:"at"`
 	Cron    string    `json:"cron,omitempty"`
 	Prompt  string    `json:"prompt"`
-	// Failures counts the tries of a one-time wake that could not deliver
-	// it, so one that never can is given up instead of starting the VM
-	// every few minutes for ever.
-	Failures int `json:"failures,omitempty"`
+	// FailingSince is when the tries that could not deliver the wake
+	// began; a delivered one, or a recurring one moved on to its next
+	// time, has none.
+	FailingSince time.Time `json:"failing_since,omitzero"`
+	// GivenUp is a one-time wake tried for MaxFailing: it is kept, not
+	// delivered, so the human sees it and can try it again.
+	GivenUp bool `json:"given_up,omitempty"`
+	// Last is what became of the last try.
+	Last *Result `json:"last,omitempty"`
+}
+
+// Result is what became of a try to deliver a wake.
+type Result struct {
+	At     time.Time `json:"at"`
+	Text   string    `json:"text"`
+	Failed bool      `json:"failed,omitempty"`
 }
 
 // MaxPrompt bounds a wake's prompt, which goes to the VM in one command.
 const MaxPrompt = 8 << 10
 
-// MaxFailures is how many tries a one-time wake gets.
-const MaxFailures = 3
+// MaxFailing is how long a one-time wake that cannot be delivered is tried.
+// What fails may wait for the human, a login that expired say, and a wake
+// that never can be delivered must not start the VM for ever; it is then
+// given up, and kept so.
+const MaxFailing = 3 * time.Hour
 
 // storeMu keeps the reads and writes of the wakes of this process in turn:
 // the gateway adds a wake while a delivery moves another on.
@@ -138,8 +153,19 @@ func update(homeDir, projectHash, id string, change func(*Request) (keep bool)) 
 
 // Done is what follows a wake's time: a recurring one moves to its next
 // time after now, which drops the times it missed; a one-time one is
-// forgotten.
-func Done(homeDir, projectHash string, request Request, now time.Time) error {
+// Due is the first wake whose time came and that is not given up.
+func Due(requests []Request, now time.Time) (Request, bool) {
+	for _, r := range requests {
+		if !r.GivenUp && !r.At.After(now) {
+			return r, true
+		}
+	}
+	return Request{}, false
+}
+
+// Done records a delivered wake: a one-time one is forgotten, a recurring
+// one moved to its next time.
+func Done(homeDir, projectHash string, request Request, now time.Time, result string) error {
 	if request.Cron == "" {
 		_, _, err := Remove(homeDir, projectHash, request.ID)
 		return err
@@ -150,28 +176,85 @@ func Done(homeDir, projectHash string, request Request, now time.Time) error {
 	}
 	return update(homeDir, projectHash, request.ID, func(r *Request) bool {
 		r.At = cron.Next(now)
+		r.FailingSince = time.Time{}
+		r.Last = &Result{At: now, Text: result}
 		return true
 	})
 }
 
 // Postpone moves a wake to at, as when its conversation still had work.
-func Postpone(homeDir, projectHash, id string, at time.Time) error {
+func Postpone(homeDir, projectHash, id string, now, at time.Time, result string) error {
 	return update(homeDir, projectHash, id, func(r *Request) bool {
 		r.At = at
+		r.Last = &Result{At: now, Text: result}
 		return true
 	})
 }
 
-// Failed counts a try that could not deliver a one-time wake and moves it
-// to retry, or forgets it once it had MaxFailures; it tells which.
-func Failed(homeDir, projectHash, id string, retry time.Time) (dropped bool, err error) {
-	err = update(homeDir, projectHash, id, func(r *Request) bool {
-		r.Failures++
-		r.At = retry
-		dropped = r.Failures >= MaxFailures
-		return !dropped
+// Outcome is what became of a wake that could not be delivered.
+type Outcome int
+
+const (
+	// Retried: it is tried again.
+	Retried Outcome = iota
+	// Abandoned: a one-time wake tried for MaxFailing is given up.
+	Abandoned
+	// Skipped: a recurring wake whose next time came first moved on to it.
+	Skipped
+)
+
+// Failed records a wake that could not be delivered at now, and moves it
+// to be tried again after retry. A one-time one is tried for MaxFailing
+// from its first failure; a recurring one until its next time, which it
+// then waits for, so a failure the human mends in time does not cost that
+// time.
+func Failed(homeDir, projectHash string, request Request, now time.Time, retry time.Duration, why string) (Outcome, error) {
+	var next time.Time
+	if request.Cron != "" {
+		cron, err := ParseCron(request.Cron)
+		if err != nil {
+			return Retried, err
+		}
+		next = cron.Next(now)
+	}
+	outcome := Retried
+	err := update(homeDir, projectHash, request.ID, func(r *Request) bool {
+		r.Last = &Result{At: now, Text: why, Failed: true}
+		if r.FailingSince.IsZero() {
+			r.FailingSince = now
+		}
+		r.At = now.Add(retry)
+		switch {
+		case r.Cron != "" && !r.At.Before(next):
+			r.At, r.FailingSince, outcome = next, time.Time{}, Skipped
+		case r.Cron == "" && r.At.Sub(r.FailingSince) > MaxFailing:
+			r.GivenUp, outcome = true, Abandoned
+		}
+		return true
 	})
-	return dropped, err
+	return outcome, err
+}
+
+// Rerun makes every wake of the project whose last try failed due now,
+// given up or not, and tells how many.
+func Rerun(homeDir, projectHash string, now time.Time) (int, error) {
+	storeMu.Lock()
+	defer storeMu.Unlock()
+	requests, err := Load(homeDir, projectHash)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for i := range requests {
+		if r := &requests[i]; r.Last != nil && r.Last.Failed {
+			r.At, r.GivenUp, r.FailingSince = now, false, time.Time{}
+			n++
+		}
+	}
+	if n == 0 {
+		return 0, nil
+	}
+	return n, save(homeDir, projectHash, requests)
 }
 
 // Remove forgets a wake, and returns it.

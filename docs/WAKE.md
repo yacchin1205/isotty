@@ -59,9 +59,18 @@ host:  isotty daemon at the time:
   times before it are dropped.
 * A wake that cannot be delivered is told to the human on the card of the
   VM's [opeco session](OPECO.md#keeping-the-session), when the VM can be
-  reached, and in the daemon's log. A one-time wake is tried again ten
-  minutes later, three times at most, so one that never can be delivered
-  does not start the VM for ever; a recurring one waits for its next time.
+  reached, and in the daemon's log. It is tried again every ten minutes:
+  what fails may wait for the human, a gcloud login that expired say, and
+  the VM may then be unreachable to tell them. A recurring wake is tried
+  until its next time, so a failure mended before then does not cost that
+  time. A one-time wake is tried for three hours from its first failure,
+  then given up but kept, so one that never can be delivered does not
+  start the VM for ever and is still seen.
+* `isotty schedule status` on the host tells each wake's next time and
+  what became of its last try, failures and wakes given up among them,
+  since a wake that cannot reach the VM is otherwise seen only in the
+  daemon's log. `isotty schedule rerun` makes every wake whose last try
+  failed due now, for when the human has mended the cause.
 * `isotty-wake cancel <id>` forgets a wake; `isotty schedule disable` on the
   host forgets them all and refuses new ones, which is how the human stops
   an agent's wakes. `isotty down` forgets them too: the conversations they
@@ -89,7 +98,8 @@ on the host:
 ```bash
 isotty schedule enable     # in the project directory
 isotty schedule disable
-isotty schedule show
+isotty schedule status     # the wakes, and what became of their last tries
+isotty schedule rerun      # try the wakes whose last try failed now
 ```
 
 `enable` records the consent in `~/.isotty/projects/<hash>.schedule.yaml`,

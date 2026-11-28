@@ -92,7 +92,7 @@ An agent can stop and be woken later in the same conversation, with the VM off i
 
 ```bash
 isotty schedule enable    # the host's daemon starts the VM for the wakes
-isotty schedule show
+isotty schedule status    # each wake's next time and its last try
 isotty schedule disable
 ```
 

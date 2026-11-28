@@ -133,7 +133,12 @@ def cmd_every(args):
 def cmd_list(_args):
     for wake in call('GET', '/wakes'):
         when = f"every {wake['cron']}, next " if wake.get('cron') else ''
+        if wake.get('given_up'):
+            when = 'given up, not tried again until the human reruns it; was due '
         print(f"{wake['id']}  {when}{wake['at']}  {wake['agent']} {wake['session']}  {wake['prompt']}")
+        last = wake.get('last')
+        if last:
+            print(f"    last {'failed' if last.get('failed') else 'try'} {last['at']}: {last['text']}")
 
 
 def cmd_cancel(args):

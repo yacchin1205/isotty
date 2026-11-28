@@ -10,7 +10,7 @@ import (
 
 // Handler serves the VM's side: POST /wakes keeps a wake, GET /wakes lists
 // them. A wake is an agent's own request, so it is kept as asked; the human
-// agreed to wakes at all by running `isotty schedule run`.
+// agreed to wakes at all by running `isotty schedule enable`.
 // record is told of each wake kept (wake-request) and cancelled
 // (wake-cancel).
 func Handler(homeDir, projectHash string, record func(kind string, r Request) error) http.Handler {
