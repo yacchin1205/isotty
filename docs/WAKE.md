@@ -42,6 +42,10 @@ host:  isotty daemon at the time:
   work as for any session, an approval the agent waits for keeps the VM up
   until a human answers, and a human who attaches later finds the
   conversation.
+* The prompt ends with a note that the human is likely not watching the
+  chat and is told through opeco. A woken conversation runs in a window
+  nobody may be attached to, and an agent that asks there, or stops there
+  when a host service is not reachable, otherwise waits unseen.
 * A wake is one time, or recurring: `isotty-wake every "0 6 * * *"
   "<prompt>"` wakes the conversation at each time five cron fields name, in
   the host's local time, as Claude Code's own CronCreate takes them. An
@@ -55,14 +59,28 @@ host:  isotty daemon at the time:
   times before it are dropped.
 * A wake that cannot be delivered is told to the human on the card of the
   VM's [opeco session](OPECO.md#keeping-the-session), when the VM can be
-  reached, and in the daemon's log. A one-time wake is tried again ten
-  minutes later, three times at most, so one that never can be delivered
-  does not start the VM for ever; a recurring one waits for its next time.
+  reached, and in the daemon's log. It is tried again every ten minutes:
+  what fails may wait for the human, a gcloud login that expired say, and
+  the VM may then be unreachable to tell them. A recurring wake is tried
+  until its next time, so a failure mended before then does not cost that
+  time. A one-time wake is tried for three hours from its first failure,
+  then given up but kept, so one that never can be delivered does not
+  start the VM for ever and is still seen.
+* `isotty schedule status` on the host tells each wake's next time and
+  what became of its last try, failures and wakes given up among them,
+  since a wake that cannot reach the VM is otherwise seen only in the
+  daemon's log. `isotty schedule rerun` makes every wake whose last try
+  failed due now, for when the human has mended the cause.
 * `isotty-wake cancel <id>` forgets a wake; `isotty schedule disable` on the
   host forgets them all and refuses new ones, which is how the human stops
   an agent's wakes. `isotty down` forgets them too: the conversations they
   would resume go with the VM.
 * A prompt is at most 8 KiB, since it goes to the VM in one command.
+* A one-time wake is for a wait the VM should not stay up through: at
+  least one and a half times the idle stop's time, 45 minutes by default.
+  A shorter one would race the power-off, and a wait that short is kept in
+  the session, by the agent's own scheduled prompt or a command that waits;
+  `isotty-wake` refuses it and says so.
 * Claude Code and Codex are woken alike, each with its own way to resume a
   conversation with a first message: `claude --resume <id> "<prompt>"` and
   `codex resume --no-daemon <id> "<prompt>"`. Codex runs without its
@@ -80,7 +98,8 @@ on the host:
 ```bash
 isotty schedule enable     # in the project directory
 isotty schedule disable
-isotty schedule show
+isotty schedule status     # the wakes, and what became of their last tries
+isotty schedule rerun      # try the wakes whose last try failed now
 ```
 
 `enable` records the consent in `~/.isotty/projects/<hash>.schedule.yaml`,

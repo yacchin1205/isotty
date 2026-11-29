@@ -116,7 +116,7 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] attach [--user <name>] [--no-tmux]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] down [--force]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] stop")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] schedule enable|disable|show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] schedule enable|disable|status|rerun")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] daemon status|restart|stop")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] audit logs [-f] [--archive <file>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] audit archive")
@@ -1354,7 +1354,7 @@ func (a *App) runStop(args []string) error {
 	}); err != nil {
 		return fmt.Errorf("terminate sync session: %w", err)
 	}
-	if err := a.auditTarget(conn).Run(opeco.SessionCommand("status", "VM stopped (isotty stop)"), a.debug); err != nil {
+	if err := a.auditTarget(conn).Run(opeco.SessionCommand("notify", "VM stopped (isotty stop)"), a.debug); err != nil {
 		fmt.Fprintf(a.stderr, "warning: the VM's opeco session was not told of the stop: %v\n", err)
 	}
 	if err := a.runPhase("Stopping VM %s", func() error {

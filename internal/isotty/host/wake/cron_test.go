@@ -54,10 +54,10 @@ func TestDoneMovesARecurringWakeOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Done(home, "abc", daily, now); err != nil {
+	if err := Done(home, "abc", daily, now, "delivered"); err != nil {
 		t.Fatal(err)
 	}
-	if err := Done(home, "abc", once, now); err != nil {
+	if err := Done(home, "abc", once, now, "delivered"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := Load(home, "abc")
@@ -69,8 +69,9 @@ func TestDoneMovesARecurringWakeOn(t *testing.T) {
 	}
 }
 
-// A one-time wake that never can be delivered is given up after its last
-// try; one that waited for a busy conversation is not counted.
+// A one-time wake that never can be delivered is tried for MaxFailing from
+// its first failure, however long it first waited for a busy conversation,
+// then kept as given up, not due, until it is rerun.
 func TestFailedGivesUpAfterTheLastTry(t *testing.T) {
 	home := t.TempDir()
 	now := time.Now().Truncate(time.Second)
@@ -78,19 +79,72 @@ func TestFailedGivesUpAfterTheLastTry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := Postpone(home, "abc", w.ID, now.Add(time.Hour)); err != nil {
+	if err := Postpone(home, "abc", w.ID, now, now.Add(time.Hour), "busy"); err != nil {
 		t.Fatal(err)
 	}
-	for i := 1; i <= MaxFailures; i++ {
-		dropped, err := Failed(home, "abc", w.ID, now.Add(time.Duration(i)*time.Minute))
-		if err != nil || dropped != (i == MaxFailures) {
-			t.Fatalf("try %d: dropped %v, err %v", i, dropped, err)
+	failed := now.Add(time.Hour)
+	for at := failed; ; at = at.Add(10 * time.Minute) {
+		outcome, err := Failed(home, "abc", w, at, 10*time.Minute, "gcloud: login expired")
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := at.Add(10*time.Minute).Sub(failed) > MaxFailing
+		if (outcome == Abandoned) != last || outcome == Skipped {
+			t.Fatalf("at %v: outcome %v", at.Sub(failed), outcome)
+		}
+		if last {
+			break
 		}
 	}
-	if got, _ := Load(home, "abc"); len(got) != 0 {
-		t.Fatalf("kept after the last try: %+v", got)
+	got, _ := Load(home, "abc")
+	if len(got) != 1 || !got[0].GivenUp || !got[0].Last.Failed {
+		t.Fatalf("after the last try: %+v", got)
+	}
+	if _, ok := Due(got, now.Add(24*time.Hour)); ok {
+		t.Fatal("a given-up wake is due")
+	}
+	if n, err := Rerun(home, "abc", now); err != nil || n != 1 {
+		t.Fatalf("rerun: %d %v", n, err)
+	}
+	got, _ = Load(home, "abc")
+	if due, ok := Due(got, now); !ok || due.ID != w.ID || due.GivenUp || !due.FailingSince.IsZero() {
+		t.Fatalf("after rerun: %+v", got)
 	}
 	if _, err := Add(home, "abc", Request{Agent: "claude", Session: "s", At: now, Prompt: strings.Repeat("x", MaxPrompt+1)}); err == nil {
 		t.Fatal("an overlong prompt was kept")
+	}
+}
+
+// A recurring wake that could not be delivered is tried again until its
+// next time comes, then waits for that time, and is tried afresh then.
+func TestFailedRecurringWakeIsTriedUntilItsNextTime(t *testing.T) {
+	home := t.TempDir()
+	six := time.Date(2026, 11, 28, 6, 0, 0, 0, time.Local)
+	w, err := Add(home, "abc", Request{Agent: "claude", Session: "s", At: six, Cron: "0 6 * * *", Prompt: "p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	outcome, err := Failed(home, "abc", w, six, 10*time.Minute, "gcloud: login expired")
+	got, _ := Load(home, "abc")
+	if err != nil || outcome != Retried || len(got) != 1 || !got[0].At.Equal(six.Add(10*time.Minute)) {
+		t.Fatalf("first failure: %v %v %+v", outcome, err, got)
+	}
+	// Twenty-four hours on, the next 06:00 comes before the next try.
+	late := six.Add(23*time.Hour + 55*time.Minute)
+	outcome, err = Failed(home, "abc", got[0], late, 10*time.Minute, "gcloud: login expired")
+	got, _ = Load(home, "abc")
+	if err != nil || outcome != Skipped || len(got) != 1 || !got[0].At.Equal(six.AddDate(0, 0, 1)) || !got[0].FailingSince.IsZero() {
+		t.Fatalf("at the next time: %v %v %+v", outcome, err, got)
+	}
+	// Rerun makes it due now; one that was delivered is not rerun.
+	if n, err := Rerun(home, "abc", late); err != nil || n != 1 {
+		t.Fatalf("rerun: %d %v", n, err)
+	}
+	got, _ = Load(home, "abc")
+	if err := Done(home, "abc", got[0], late, "delivered"); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := Rerun(home, "abc", late); err != nil || n != 0 {
+		t.Fatalf("rerun after delivery: %d %v", n, err)
 	}
 }
