@@ -19,6 +19,52 @@
     status.textContent = text;
   }
 
+  // A drag that selects text ends in a click; it is a selection to copy,
+  // not a block to comment on, and opening the composer would drop it.
+  function selecting() {
+    const s = window.getSelection();
+    return s !== null && !s.isCollapsed && content.contains(s.anchorNode);
+  }
+
+  // Copy puts text on the clipboard and says so; the page is served from
+  // the loopback, which the browser lets write to it.
+  function copy(text, button) {
+    navigator.clipboard.writeText(text).then(() => {
+      const label = button.textContent;
+      button.textContent = 'Copied';
+      setTimeout(() => { button.textContent = label; }, 1200);
+    }, (err) => say('Copying failed: ' + err.message));
+  }
+
+  // The file as it is, not as the page shows it, for a text, a Markdown
+  // page or a notebook.
+  const rawURL = document.body.dataset.raw;
+  if (rawURL && (kind === 'text' || kind === 'markdown' || kind === 'notebook')) {
+    const button = document.createElement('button');
+    button.id = 'copy';
+    button.textContent = 'Copy file';
+    button.title = 'Copy the whole file as it is';
+    button.addEventListener('click', () => {
+      fetch(rawURL).then((r) => {
+        if (!r.ok) throw new Error('the file could not be read (' + r.status + ')');
+        return r.text();
+      }).then((text) => copy(text, button), (err) => say('Copying failed: ' + err.message));
+    });
+    document.querySelector('header').appendChild(button);
+  }
+
+  // Each code block of a Markdown page gets its own copy button.
+  for (const pre of content.querySelectorAll(':is(.markdown, .md) pre')) {
+    const button = document.createElement('button');
+    button.className = 'copy-block';
+    button.textContent = 'Copy';
+    button.addEventListener('click', (event) => {
+      event.stopPropagation();
+      copy(pre.querySelector('code') ? pre.querySelector('code').textContent : pre.textContent, button);
+    });
+    pre.appendChild(button);
+  }
+
   async function call(method, body) {
     const res = await fetch(reviewsURL, {
       method,
@@ -138,7 +184,7 @@
 
   if (kind === 'markdown' || kind === 'notebook') {
     content.addEventListener('click', (event) => {
-      if (event.target.closest('a') || event.target.closest('.output')) return;
+      if (event.target.closest('a') || event.target.closest('.output') || event.target.closest('button') || selecting()) return;
       const block = event.target.closest('[data-lines]');
       if (!block) return;
       const [from, to] = block.dataset.lines.split('-').map(Number);

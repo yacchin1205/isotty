@@ -4,6 +4,7 @@ body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; color: #
 header { display: flex; gap: 1em; align-items: baseline; padding: .5em 1em; border-bottom: 1px solid #ddd; background: #fafafa; position: sticky; top: 0; z-index: 2; }
 header .path { font-family: ui-monospace, monospace; font-size: .95em; }
 #status { color: #666; font-size: .9em; }
+#copy { margin-left: auto; font: inherit; font-size: .85em; padding: .1em .7em; cursor: pointer; }
 main { display: flex; align-items: flex-start; }
 #content { flex: 1 1 auto; min-width: 0; padding: 1em 1.5em 4em; }
 #comments { flex: 0 0 24em; position: sticky; top: 2.6em; max-height: calc(100vh - 2.6em); overflow: auto; padding: 1em; border-left: 1px solid #ddd; background: #fafafa; }
@@ -37,7 +38,9 @@ table.text tr.focus td { background: #ffe08a; }
 /* markdown */
 #content.markdown { max-width: 60em; }
 :is(#content.markdown, .md) img { max-width: 100%; }
-:is(#content.markdown, .md) pre { overflow: auto; padding: .75em; background: #f4f4f4; }
+:is(#content.markdown, .md) pre { position: relative; overflow: auto; padding: .75em; background: #f4f4f4; }
+:is(#content.markdown, .md) pre .copy-block { position: absolute; top: .3em; right: .3em; font: inherit; font-size: .75em; padding: 0 .5em; opacity: .6; cursor: pointer; }
+:is(#content.markdown, .md) pre:hover .copy-block { opacity: 1; }
 :is(#content.markdown, .md) code { font-family: ui-monospace, monospace; font-size: .95em; }
 :is(#content.markdown, .md) table { border-collapse: collapse; }
 :is(#content.markdown, .md) th, :is(#content.markdown, .md) td { border: 1px solid #ccc; padding: .25em .6em; }

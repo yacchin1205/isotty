@@ -105,6 +105,12 @@ notebook, a line or a block of it or one of its outputs, or the file as a
 whole takes a comment, which the human can later edit, mark resolved or
 delete.
 
+What the human selects by dragging is left selected to copy, not taken for
+a block to comment on. A text, a Markdown page or a notebook has a button
+that copies the file as it is, and each code block of a Markdown page its
+own, since a page shows the text in a table or as rendered and what a
+selection copies from it is not the source.
+
 The comments are kept beside the project, one file per reviewed file:
 
 ```text
