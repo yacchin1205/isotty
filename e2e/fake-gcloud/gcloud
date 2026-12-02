@@ -88,6 +88,10 @@ def field(instance, name):
         return instance['machine_type']
     if name.startswith('labels.'):
         return instance['labels'].get(name[len('labels.'):], '')
+    if name == 'disks[0].source.basename()':
+        return instance['name']
+    if name == 'disks[0].diskSizeGb':
+        return str(instance.get('disk_size_gb', 10))
     if name == 'networkInterfaces[0].networkIP':
         return '10.0.0.2'
     if name == 'networkInterfaces[0].accessConfigs[0].natIP':
@@ -137,6 +141,7 @@ def compute_instances(args):
         save_instance({
             'name': name, 'project': options['project'], 'zone': options['zone'], 'status': 'RUNNING',
             'machine_type': options.get('machine-type', ''), 'labels': pairs(options.get('labels', '')),
+            'disk_size_gb': int(options.get('boot-disk-size', '10GB').upper().removesuffix('GB')),
             'metadata': pairs(options.get('metadata', '')),
         })
         return
@@ -205,6 +210,11 @@ def main():
         compute_ssh(args[2:])
     elif args[:2] == ['compute', 'config-ssh']:
         compute_config_ssh(args[2:])
+    elif args[:3] == ['compute', 'disks', 'resize']:
+        positional, options = parse(args[3:])
+        instance = load_instance(positional[0], 'disks resize')
+        instance['disk_size_gb'] = int(options['size'].upper().removesuffix('GB'))
+        save_instance(instance)
     elif args[:3] == ['compute', 'firewall-rules', 'list']:
         pass
     elif args[:3] == ['config', 'get-value', 'project']:

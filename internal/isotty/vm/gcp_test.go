@@ -431,3 +431,41 @@ func TestListGCPInstancesWithNone(t *testing.T) {
 		t.Fatalf("instances = %#v, want none", instances)
 	}
 }
+
+func TestDiskSizeGBReadsWhatGcloudTakes(t *testing.T) {
+	for in, want := range map[string]int{"50GB": 50, "200gb": 200, "100": 100, "1TB": 1024} {
+		if got, err := DiskSizeGB(in); err != nil || got != want {
+			t.Errorf("DiskSizeGB(%q) = %d, %v; want %d", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"", "GB", "-5GB", "10MB"} {
+		if _, err := DiskSizeGB(in); err == nil {
+			t.Errorf("DiskSizeGB(%q) took it", in)
+		}
+	}
+}
+
+// The boot disk is read from the instance, and grown by its own name.
+func TestBootDiskIsReadAndResizedByName(t *testing.T) {
+	originalCaptureGcloud, originalRunGcloud := captureGcloud, runGcloud
+	t.Cleanup(func() { captureGcloud, runGcloud = originalCaptureGcloud, originalRunGcloud })
+	captureGcloud = func(args ...string) (string, error) {
+		return "isotty-abc123\t50\n", nil
+	}
+	var resized []string
+	runGcloud = func(debug bool, args ...string) error {
+		resized = append([]string(nil), args...)
+		return nil
+	}
+	conn := GCPConnection{ProjectID: "demo-project", Zone: "us-central1-f", InstanceName: "isotty-abc123"}
+	disk, size, err := GCPBootDisk(conn)
+	if err != nil || disk != "isotty-abc123" || size != 50 {
+		t.Fatalf("GCPBootDisk() = %q, %d, %v", disk, size, err)
+	}
+	if err := ResizeGCPDisk(conn, disk, 200, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(resized, " "); got != "compute disks resize isotty-abc123 --quiet --project demo-project --zone us-central1-f --size 200GB" {
+		t.Fatalf("resize ran gcloud %s", got)
+	}
+}
