@@ -141,14 +141,15 @@ func TestWakeStartsTheStoppedVMAndResumesTheConversation(t *testing.T) {
 		t.Fatalf("the event log lacks the wake:\n%s", log)
 	}
 
-	// `down` lets the project go, and its wakes with it.
+	// `down` lets the project go and keeps its wakes, for the
+	// conversations the next up restores.
 	h.askWake(map[string]any{"agent": "claude", "session": "conv-2", "after_seconds": 3600, "prompt": "later"})
 	h.isotty("down")
 	h.waitFor("the daemon to let the project go", 60*time.Second, func() bool {
 		return strings.Contains(h.daemonStatus(), "The daemon holds no project")
 	})
-	if wakes := h.wakes(hash); wakes != "" {
-		t.Fatalf("wakes left after down:\n%s", wakes)
+	if wakes := h.wakes(hash); !strings.Contains(wakes, "conv-2") {
+		t.Fatalf("the wake was forgotten by down:\n%s", wakes)
 	}
 }
 

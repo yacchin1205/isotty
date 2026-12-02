@@ -707,6 +707,10 @@ func (d *daemon) wakeFailed(consent wake.Consent, request wake.Request, err erro
 // and gives the conversation the prompt.
 func (d *daemon) wake(consent wake.Consent, request wake.Request) error {
 	state, err := LoadState(consent.ProjectHash)
+	if errors.Is(err, os.ErrNotExist) {
+		// A wake never makes a VM: that is the human's up.
+		return errors.New("the project is down; `isotty up` makes its VM again, and `isotty schedule rerun` then delivers the wakes that failed meanwhile")
+	}
 	if err != nil {
 		return err
 	}
