@@ -73,8 +73,11 @@ host:  isotty daemon at the time:
   failed due now, for when the human has mended the cause.
 * `isotty-wake cancel <id>` forgets a wake; `isotty schedule disable` on the
   host forgets them all and refuses new ones, which is how the human stops
-  an agent's wakes. `isotty down` forgets them too: the conversations they
-  would resume go with the VM.
+  an agent's wakes. `isotty down` keeps them: it saves the agents' homes,
+  their conversations among them, and the next `up` restores them, so a
+  wake resumes its conversation in the VM made again. A wake never makes
+  the VM itself; one due while the project is down fails, and
+  `isotty schedule rerun` after the `up` delivers it.
 * A prompt is at most 8 KiB, since it goes to the VM in one command.
 * A one-time wake is for a wait the VM should not stay up through: at
   least one and a half times the idle stop's time, 45 minutes by default.

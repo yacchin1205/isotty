@@ -1279,13 +1279,12 @@ func (a *App) runDown(args []string) error {
 		return fmt.Errorf("remove state: %w", err)
 	}
 	// The daemon lets go of a project whose state is gone; told now, it
-	// does so at once instead of at its next look. The project's wakes go:
-	// the conversations they would resume went with the VM.
+	// does so at once instead of at its next look. The project's wakes are
+	// kept: the agents' homes, their conversations among them, are saved
+	// above and restored by the next up, so a wake can resume its
+	// conversation in the VM made again.
 	homeDir, err := isottyHome()
 	if err != nil {
-		return err
-	}
-	if err := wake.Forget(homeDir, state.ProjectHash); err != nil {
 		return err
 	}
 	if _, err := daemonStatus(homeDir); err == nil {
