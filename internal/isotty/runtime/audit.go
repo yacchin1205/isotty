@@ -178,6 +178,16 @@ func NewAttachVMEvent(projectHash, eventType string, forwardCount int, result st
 	return record, nil
 }
 
+// NewDiskVMEvent records a boot disk up grew to its configured size.
+func NewDiskVMEvent(projectHash string, fromGB, toGB int) (VMEventRecord, error) {
+	record, err := newVMEvent(projectHash, "disk-resize")
+	if err != nil {
+		return VMEventRecord{}, err
+	}
+	record.Result = fmt.Sprintf("grown from %dGB to %dGB", fromGB, toGB)
+	return record, nil
+}
+
 // NewEpweaveVMEvent records a pad write made from the VM through the ep_weave gateway.
 func NewEpweaveVMEvent(projectHash, operation, title, padID string) (VMEventRecord, error) {
 	record, err := newVMEvent(projectHash, "epweave-"+operation)

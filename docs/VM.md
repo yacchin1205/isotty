@@ -86,6 +86,16 @@ isotty vm gcp show
 isotty vm gcp set --machine-type e2-standard-8 --boot-disk-size 200GB
 ```
 
+The boot disk follows the configuration on every `up`: one smaller than
+`boot_disk_size` is grown, while the VM runs, and the root partition and
+file system with it, so work that needs more room gets it without making
+the VM again. The growth is recorded in the VM event log as
+`disk-resize`. GCP cannot shrink a disk, so a disk larger than the
+configuration is kept and `up` says so; `isotty down` and `isotty up` make
+the VM again at the configured size. A disk costs by its size whether the
+VM runs or not. The machine type, the image and the other settings take
+effect only when the VM is made.
+
 ## Up
 
 Every `up` brings the VM to the configuration, whether it created the VM or

@@ -242,6 +242,69 @@ func GCPInstanceStatus(projectID, zone, instanceName string) (string, error) {
 	return "", err
 }
 
+// GCPBootDisk returns the name and size in GB of the instance's boot disk.
+func GCPBootDisk(conn GCPConnection) (string, int, error) {
+	output, err := captureGcloud(
+		"compute", "instances", "describe", conn.InstanceName,
+		"--project", conn.ProjectID,
+		"--zone", conn.Zone,
+		"--format=value(disks[0].source.basename(),disks[0].diskSizeGb)",
+	)
+	if err != nil {
+		return "", 0, err
+	}
+	fields := strings.Fields(output)
+	if len(fields) != 2 {
+		return "", 0, fmt.Errorf("unexpected boot disk of %s: %q", conn.InstanceName, output)
+	}
+	size, err := strconv.Atoi(fields[1])
+	if err != nil {
+		return "", 0, fmt.Errorf("unexpected boot disk size of %s: %q", conn.InstanceName, fields[1])
+	}
+	return fields[0], size, nil
+}
+
+// ResizeGCPDisk makes a disk sizeGB large. GCP grows a disk in use without
+// stopping its VM, and never shrinks one.
+func ResizeGCPDisk(conn GCPConnection, disk string, sizeGB int, debug bool) error {
+	return runGcloud(debug,
+		"compute", "disks", "resize", disk,
+		"--quiet",
+		"--project", conn.ProjectID,
+		"--zone", conn.Zone,
+		"--size", fmt.Sprintf("%dGB", sizeGB),
+	)
+}
+
+// DiskSizeGB reads a configured disk size, as gcloud takes it: a number of
+// GB, or one with GB or TB.
+func DiskSizeGB(size string) (int, error) {
+	s := strings.ToUpper(strings.TrimSpace(size))
+	unit := 1
+	switch {
+	case strings.HasSuffix(s, "TB"):
+		s, unit = strings.TrimSuffix(s, "TB"), 1024
+	case strings.HasSuffix(s, "GB"):
+		s = strings.TrimSuffix(s, "GB")
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return 0, fmt.Errorf("disk size %q is not a number of GB or TB", size)
+	}
+	return n * unit, nil
+}
+
+// GrowRootFilesystemCommand widens the root partition and its file system
+// to the disk under them, while they are in use. growpart exits 1 when
+// there was nothing to widen.
+const GrowRootFilesystemCommand = `set -eu
+dev=$(findmnt -no SOURCE /)
+part=$(basename "$dev")
+disk=$(lsblk -no PKNAME "$dev")
+n=$(cat /sys/class/block/"$part"/partition)
+sudo growpart /dev/"$disk" "$n" || [ $? -eq 1 ]
+sudo resize2fs "$dev"`
+
 func WaitForGCPSSH(conn GCPConnection) error {
 	deadline := time.Now().Add(2 * time.Minute)
 	var lastErr error

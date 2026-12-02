@@ -171,7 +171,12 @@ func upSteps() []upStep {
 	agents := func(e *upEnv) []string { return e.cfg.Runtime.Agents }
 	return []upStep{
 		{label: "Making the VM run", tag: "vm", kind: kindStep, base: []string{".vm", ".hostState"}, cond: always,
-			inPlace:   func(e *upEnv) (bool, error) { return e.status == vmcfg.GCPStatusRunning, nil },
+			inPlace: func(e *upEnv) (bool, error) {
+				if e.status != vmcfg.GCPStatusRunning {
+					return false, nil
+				}
+				return e.a.diskFits(e)
+			},
 			run:       func(e *upEnv) error { return e.a.makeVMRun(e) },
 			ownPhases: true},
 		{label: "Waiting for SSH", kind: kindPrepare, run: func(e *upEnv) error { return e.a.waitForVM(e) }},
@@ -380,7 +385,66 @@ func (a *App) makeVMRun(e *upEnv) error {
 	}
 	// Written before anything else, so that `down` can clean up after an up
 	// that fails from here on.
-	return SaveState(*state)
+	if err := SaveState(*state); err != nil {
+		return err
+	}
+	if e.status == "" {
+		return nil
+	}
+	fits, err := a.diskFits(e)
+	if err != nil || fits {
+		return err
+	}
+	return a.growDisk(e)
+}
+
+// diskFits tells whether the boot disk is as large as the configuration
+// asks. A larger one fits: GCP cannot shrink a disk, and the VM works on
+// it, so up says so and goes on.
+func (a *App) diskFits(e *upEnv) (bool, error) {
+	want, err := vmcfg.DiskSizeGB(*e.cfg.VM.GCP.BootDiskSize)
+	if err != nil {
+		return false, err
+	}
+	_, have, err := vmcfg.GCPBootDisk(e.conn)
+	if err != nil {
+		return false, fmt.Errorf("read the boot disk: %w", err)
+	}
+	if have > want {
+		fmt.Fprintf(a.stderr, "warning: the boot disk is %dGB, larger than the %dGB configured; GCP cannot shrink a disk, and `isotty down` then `isotty up` makes the VM again at the configured size\n", have, want)
+	}
+	return have >= want, nil
+}
+
+// growDisk grows the boot disk of the running VM to its configured size,
+// and the root partition and file system with it, without stopping it.
+func (a *App) growDisk(e *upEnv) error {
+	want, err := vmcfg.DiskSizeGB(*e.cfg.VM.GCP.BootDiskSize)
+	if err != nil {
+		return err
+	}
+	disk, have, err := vmcfg.GCPBootDisk(e.conn)
+	if err != nil {
+		return fmt.Errorf("read the boot disk: %w", err)
+	}
+	if err := a.runPhase("Growing the boot disk from %dGB to %dGB", func() error {
+		return vmcfg.ResizeGCPDisk(e.conn, disk, want, a.debug)
+	}, have, want); err != nil {
+		return err
+	}
+	if err := a.runPhase("Waiting for SSH", func() error { return vmcfg.WaitForGCPSSH(e.conn) }); err != nil {
+		return err
+	}
+	if err := a.runPhase("Growing the root file system", func() error {
+		return vmcfg.RunGCPRemoteCommand(e.conn, vmcfg.GrowRootFilesystemCommand, a.debug)
+	}); err != nil {
+		return err
+	}
+	event, err := runtimecfg.NewDiskVMEvent(e.cfg.ProjectHash, have, want)
+	if err != nil {
+		return err
+	}
+	return runtimecfg.RecordVMEvent(a.auditTarget(e.conn), event, a.debug)
 }
 
 func (a *App) waitForVM(e *upEnv) error {
