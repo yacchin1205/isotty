@@ -173,10 +173,10 @@ func (f *Files) view(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, `<!doctype html>
 <html><head><meta charset="utf-8"><title>%s</title><link rel="stylesheet" href="%sviewer.css"></head>
-<body data-kind="%s" data-reviews="%sreviews/%s">
+<body data-kind="%s" data-reviews="%sreviews/%s" data-raw="%sraw/%s">
 <header><span class="path">%s</span><span id="status"></span></header>
 <main><article id="content" class="%s">
-`, html.EscapeString(path.Base(rel)), prefix, shown, prefix, escapePath(rel), html.EscapeString(rel), shown)
+`, html.EscapeString(path.Base(rel)), prefix, shown, prefix, escapePath(rel), prefix, escapePath(rel), html.EscapeString(rel), shown)
 	w.Write(content)
 	fmt.Fprintf(w, `</article><aside id="comments"><h2>Comments</h2><ol id="list"></ol></aside></main>
 <script src="%sviewer.js"></script></body></html>

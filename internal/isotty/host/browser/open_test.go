@@ -349,6 +349,7 @@ func TestViewerShowsAMarkdownFileAsAPageWithItsLines(t *testing.T) {
 		`<li data-lines="8-9">two`,
 		`<div class="block" data-lines="11-13"><table>`,
 		`data-reviews="/` + token + `/reviews/docs/report.md"`,
+		`data-raw="/` + token + `/raw/docs/report.md"`,
 	} {
 		if !strings.Contains(page, want) {
 			t.Fatalf("page lacks %s:\n%s", want, page)
