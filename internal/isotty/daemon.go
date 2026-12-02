@@ -494,7 +494,7 @@ func (h *hold) serve(cfg hostConfig, state State, conn vmcfg.GCPConnection, file
 	if cfg.ssh != nil {
 		relay.relay = sshhost.NewRelay(*cfg.ssh)
 	}
-	handler, services, err := h.d.a.gatewayHandler(conn, state.ProjectHash, files, cfg.epweave, cfg.github, cfg.gitlab, cfg.bitbucket, cfg.redmine, cfg.docker, cfg.google, cfg.aws, cfg.gas, cfg.dns, cfg.child, relay.relay, record, fail)
+	handler, services, err := h.d.a.gatewayHandler(conn, state.ProjectHash, files, cfg.epweave, cfg.github, cfg.gitlab, cfg.bitbucket, cfg.redmine, cfg.docker, cfg.google, cfg.aws, cfg.gas, cfg.dns, cfg.child, cfg.xcode, relay.relay, record, fail)
 	if err != nil {
 		relay.Close()
 		return nil, err

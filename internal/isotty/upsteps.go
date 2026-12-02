@@ -21,6 +21,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 	"github.com/yazawa/isotty/internal/isotty/host/wake"
+	"github.com/yazawa/isotty/internal/isotty/host/xcode"
 	"github.com/yazawa/isotty/internal/isotty/opeco"
 	runtimecfg "github.com/yazawa/isotty/internal/isotty/runtime"
 	vmcfg "github.com/yazawa/isotty/internal/isotty/vm"
@@ -276,6 +277,8 @@ func upSteps() []upStep {
 			[]string{".skill a .dns"}, func(c Config) string { return dns.SetupCommand(c.Runtime.Agents) }),
 		hostClientStep("child", "Installing child VM client", func(c Config) bool { return c.Children != nil }, nil,
 			[]string{".skill a .child"}, func(c Config) string { return child.SetupCommand(c.Runtime.Agents) }),
+		hostClientStep("xcode", "Installing Xcode client", func(c Config) bool { return c.Xcode != nil }, nil,
+			[]string{".skill a .xcode"}, func(c Config) string { return xcode.SetupCommand(c.Runtime.Agents) }),
 		sshHostStep(),
 		{label: "Preparing tmux", tag: "tmux", kind: kindStep, base: []string{`.pkg "tmux"`, ".tmuxConf"}, cond: always, rerun: true,
 			run: func(e *upEnv) error { return e.vm("tmux", runtimecfg.TmuxSetupCommand()) }},

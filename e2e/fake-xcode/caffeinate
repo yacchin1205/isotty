@@ -1,0 +1,5 @@
+#!/bin/sh
+# A caffeinate for the end-to-end tests, run as caffeinate -i -w <pid>: it
+# records how it was called and waits for the process, as caffeinate does.
+echo "caffeinate $*" >> "$ISOTTY_FAKE_XCODE_CALLS"
+while [ -e "/proc/$3" ]; do sleep 0.2; done

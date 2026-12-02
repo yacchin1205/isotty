@@ -18,6 +18,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/google"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
+	"github.com/yazawa/isotty/internal/isotty/host/xcode"
 	"github.com/yazawa/isotty/internal/isotty/opeco"
 	runtimecfg "github.com/yazawa/isotty/internal/isotty/runtime"
 )
@@ -37,6 +38,7 @@ type hostConfig struct {
 	gas       *gas.ProjectConfig
 	dns       *dns.ProjectConfig
 	child     *child.ProjectConfig
+	xcode     *xcode.ProjectConfig
 	ssh       *sshhost.ProjectConfig
 	// refused names what is not served, and why: a pin the synced file no
 	// longer matches, or a file that cannot be read.
@@ -104,6 +106,15 @@ func loadHostConfig(projectPath string, state State, homeDir string) hostConfig 
 	})
 	load("child VMs", func() (err error) {
 		cfg.child, err = host.LoadChildProjectConfig(projectPath, state.ProjectHash, homeDir)
+		return err
+	})
+	load("Xcode", func() (err error) {
+		cfg.xcode, err = host.LoadXcodeProjectConfig(projectPath, state.ProjectHash, homeDir)
+		if err == nil && cfg.xcode != nil {
+			if err = xcode.Available(); err != nil {
+				cfg.xcode = nil
+			}
+		}
 		return err
 	})
 	load("SSH hosts", func() (err error) {

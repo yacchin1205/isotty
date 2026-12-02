@@ -32,6 +32,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 	"github.com/yazawa/isotty/internal/isotty/host/wake"
+	"github.com/yazawa/isotty/internal/isotty/host/xcode"
 	"github.com/yazawa/isotty/internal/isotty/opeco"
 	runtimecfg "github.com/yazawa/isotty/internal/isotty/runtime"
 	vmcfg "github.com/yazawa/isotty/internal/isotty/vm"
@@ -165,6 +166,9 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host children enable [--machine-type <type>]... [--max <n>] [--boot-disk-size <size>] [--expose <port>]...")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host children disable")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host children show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host xcode enable --allow build|test|install|archive|upload... --destination simulator|macos|device... [--device <udid>]... [--team <id>]...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host xcode disable")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host xcode show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host ssh add <name> --host <host> --user <user> [--port <port>] [--key-type ed25519|ecdsa]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host ssh remove <name> [--force]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host ssh show")
@@ -705,7 +709,7 @@ func (a *App) bell() {
 
 // gatewayHandler mounts the host services the VM may use, which the daemon
 // serves while the VM runs.
-func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, sshRelay *sshhost.Relay, record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
+func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
 	mux := http.NewServeMux()
 	var services []string
 	if epweaveCfg != nil {
@@ -792,6 +796,14 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 		mux.Handle("/child/", http.StripPrefix("/child", a.childHandler(*childCfg, conn, projectHash, record)))
 		services = append(services, "child VMs")
 	}
+	if xcodeCfg != nil {
+		handler, err := a.xcodeHandler(*xcodeCfg, projectHash, files, record)
+		if err != nil {
+			return nil, nil, err
+		}
+		mux.Handle("/xcode/", http.StripPrefix("/xcode", handler))
+		services = append(services, "Xcode")
+	}
 	if sshRelay != nil {
 		mux.Handle("/ssh/", http.StripPrefix("/ssh", sshhost.Handler(sshRelay, func(event sshhost.Event) {
 			vmEvent, err := runtimecfg.NewSSHVMEvent(projectHash, event.Operation, event.Name, event.Address, event.Sent, event.Received, event.Seconds, event.Result)
@@ -841,6 +853,28 @@ func (a *App) childHandler(cfg child.ProjectConfig, conn vmcfg.GCPConnection, pr
 		}
 		return record(vmEvent)
 	})
+}
+
+// xcodeHandler builds the host's copy of the synced project with the
+// host's Xcode, recording installs, archives, validations and uploads in the
+// VM event log.
+func (a *App) xcodeHandler(cfg xcode.ProjectConfig, projectHash string, files *browser.Files, record func(runtimecfg.VMEventRecord) error) (http.Handler, error) {
+	if files == nil {
+		return nil, errors.New("the Xcode relay builds the host's copy of the project, and this attach has none")
+	}
+	relay := xcode.NewRelay(cfg, xcode.Host, files.Workspace, files.Project, files.Flush, xcode.Dir(projectHash))
+	return xcode.Handler(relay, func(event xcode.Event) error {
+		var bundles []string
+		for _, b := range event.Bundles {
+			bundles = append(bundles, fmt.Sprintf("%s %s (%s)", b.ID, b.Version, b.Build))
+		}
+		vmEvent, err := runtimecfg.NewXcodeVMEvent(projectHash, event.Operation, event.Project, event.Scheme, event.Destination,
+			strings.Join(event.Settings, " "), event.Archive, strings.Join(bundles, ", "), event.Result)
+		if err != nil {
+			return err
+		}
+		return record(vmEvent)
+	}), nil
 }
 
 // dnsHandler changes records with the host's gcloud login within the
@@ -1273,6 +1307,11 @@ func (a *App) runDown(args []string) error {
 		// here for the human, and the state goes all the same.
 		if err := docker.CacheFor(state.ProjectHash).Remove(context.Background(), docker.CLI{}); err != nil {
 			fmt.Fprintf(a.stderr, "warning: what the host kept of this project's Docker images was not all let go of: %v\n", err)
+		}
+		// The Xcode relay's DerivedData, results and archives were built
+		// from the VM's work, and go with it.
+		if err := os.RemoveAll(xcode.Dir(state.ProjectHash)); err != nil {
+			return fmt.Errorf("remove the Xcode build output: %w", err)
 		}
 		return DeleteState(state.ProjectHash)
 	}); err != nil {

@@ -1,0 +1,4 @@
+#!/bin/sh
+# A plutil for the end-to-end tests: the fake archive's plists are
+# written as XML already. Called as plutil -convert xml1 -o - <file>.
+exec cat "$5"

@@ -3,8 +3,8 @@ package docker
 import (
 	"bytes"
 	"context"
+	"github.com/yazawa/isotty/internal/isotty/host/hosttmp"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -107,7 +107,7 @@ func TestCacheRemoveDropsTheProjectsBlobsOnly(t *testing.T) {
 // kept only inside a directory that this user alone can enter.
 func TestCacheRefusesADirectoryOthersCanEnter(t *testing.T) {
 	cache := cacheIn(t)
-	if err := os.Mkdir(filepath.Join(os.TempDir(), rootName()), 0o755); err != nil {
+	if err := os.Mkdir(hosttmp.Root(), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if err := cache.Put(digestOf("layer"), strings.NewReader("layer")); err == nil {
@@ -115,7 +115,7 @@ func TestCacheRefusesADirectoryOthersCanEnter(t *testing.T) {
 	}
 
 	put(t, cacheIn(t), "layer")
-	info, err := os.Stat(filepath.Join(os.TempDir(), rootName()))
+	info, err := os.Stat(hosttmp.Root())
 	if err != nil || info.Mode().Perm() != 0o700 {
 		t.Fatalf("the directory the cache made: %v, %v", info.Mode(), err)
 	}

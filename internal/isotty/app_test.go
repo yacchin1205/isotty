@@ -71,7 +71,7 @@ func TestGatewayHandlerServesTheOpenerAndWakes(t *testing.T) {
 	t.Setenv("ISOTTY_HOME", t.TempDir())
 	record := func(runtimecfg.VMEventRecord) error { return nil }
 	fail := func(err error) { t.Fatal(err) }
-	mux, services, err := (&App{}).gatewayHandler(vmcfg.GCPConnection{}, "abc", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, record, fail)
+	mux, services, err := (&App{}).gatewayHandler(vmcfg.GCPConnection{}, "abc", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, record, fail)
 	if err != nil {
 		t.Fatal(err)
 	}
