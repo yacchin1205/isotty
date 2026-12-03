@@ -122,7 +122,7 @@ isotty --debug up
 
 ## Project Config
 
-`isotty up` brings the VM to what these files say on every run, a VM it creates and a VM that exists alike: what is missing is installed, and what is installed keeps its version. What is removed from them stays in the VM until `down`. An `up` that stopped part way leaves nothing the next `up` does not finish; it first waits for what the stopped one left running in the VM, up to 10 minutes, and `isotty up --ignore-running` goes on without waiting. See [VM design](docs/VM.md#up).
+`isotty up` brings the VM to what these files say on every run, a VM it creates and a VM that exists alike: what is missing is installed, and what is installed keeps its version; the agents update themselves (see [Agent design](docs/AGENT.md#updates)). What is removed from them stays in the VM until `down`. An `up` that stopped part way leaves nothing the next `up` does not finish; it first waits for what the stopped one left running in the VM, up to 10 minutes, and `isotty up --ignore-running` goes on without waiting. See [VM design](docs/VM.md#up).
 
 Optional apt packages:
 

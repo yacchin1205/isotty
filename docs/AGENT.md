@@ -48,6 +48,30 @@ Agent installation happens during `isotty up`.
 IsoTTY prepares the required Node.js runtime first, then installs the configured agent CLIs in the VM.
 Node.js is installed through the NodeSource apt repository.
 
+## Updates
+
+The agents update themselves, as they do on any machine: Claude Code and
+Codex install their new version with npm's global install when they start
+or run. `up` installs them once and leaves their version to them.
+
+So the CLIs are the VM user's to write. `up` installs them as that user
+under `/opt/isotty/npm`, sets npm's global prefix there, and links their
+commands into `/usr/local/bin`. npm's own global prefix is root's, which
+the agents cannot write, and an update there fails. The user can install
+as root anyway with sudo, so this gives the agents nothing they could not
+already do; it only lets their updaters do it.
+
+The CLIs are outside the home. `down` saves the agents' homes and the next
+`up` restores them, which would bring an old CLI back with them.
+
+A version change is not tied to `up`. An agent picks up a new version on
+its next start, a wake's resumed conversation among them, which is how its
+users run it elsewhere too.
+
+A VM whose agents an earlier `up` installed as root is moved over on its
+next `up`: that copy is uninstalled and the agents are installed again
+under the user's prefix, so one copy of each is left.
+
 ## Notifications
 
 An agent that finishes or waits for an answer rings the terminal bell. The
