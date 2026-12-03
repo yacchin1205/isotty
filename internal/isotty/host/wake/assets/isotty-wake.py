@@ -187,6 +187,47 @@ def resume_command(agent, session, prompt):
     raise SystemExit(f'isotty-wake: cannot resume {agent}')
 
 
+def new_window(command):
+    """Run command in a new window of the isotty tmux session, made as the
+    attach makes it when missing, so what the agent opens reaches the host."""
+    if subprocess.run(['tmux', 'has-session', '-t', TMUX_SESSION], capture_output=True).returncode != 0:
+        subprocess.run(['tmux', 'new-session', '-d', '-s', TMUX_SESSION, '-c', WORKSPACE,
+                        ';', 'set-environment', '-t', TMUX_SESSION, 'BROWSER', BROWSER], check=True)
+    subprocess.run(['tmux', 'new-window', '-t', TMUX_SESSION, '-c', WORKSPACE, '-e', 'BROWSER=' + BROWSER,
+                    'bash', '-lc', shlex.join(command)], check=True)
+
+
+def continue_command(agent):
+    """The agent's own way to take up its most recent conversation in the
+    workspace, which starts a new one when there is none."""
+    if agent == 'claude':
+        return ['claude', '--continue']
+    if agent == 'codex':
+        return ['codex', 'resume', '--no-daemon', '--last']
+    raise SystemExit(f'isotty-wake: cannot resume {agent}')
+
+
+def cmd_resume(args):
+    """Run by the host for `isotty up --resume`, before the terminal
+    attaches: bring the agent's last conversation to the front, the window
+    of the one that ran last when its agent still runs, else the agent
+    resumed in a new window. A running conversation gets no second agent,
+    which would write it from two places."""
+    live = [state for state in sessions().values() if state['agent'] == args.agent and alive(state)]
+    if live:
+        state = max(live, key=lambda state: state['at'])
+        pane = pane_of(state['pid'])
+        if pane is None:
+            print(f"the conversation {state['session']} runs outside tmux; nothing to bring to the front")
+            return
+        subprocess.run(['tmux', 'select-window', '-t', pane], check=True)
+        subprocess.run(['tmux', 'select-pane', '-t', pane], check=True)
+        print(f"the conversation {state['session']} runs; its window is in front")
+        return
+    new_window(continue_command(args.agent))
+    print(f"started {shlex.join(continue_command(args.agent))} in a new window")
+
+
 def cmd_deliver(args):
     """Run by the host: give the prompt to the conversation, typed into its
     pane when its agent still runs, else to the agent resumed in a new
@@ -208,13 +249,7 @@ def cmd_deliver(args):
             subprocess.run(['tmux', 'send-keys', '-t', pane, 'Enter'], check=True)
             print(f'typed into {pane}')
             return
-    if subprocess.run(['tmux', 'has-session', '-t', TMUX_SESSION], capture_output=True).returncode != 0:
-        # As the attach does, so what the agent opens reaches the host.
-        subprocess.run(['tmux', 'new-session', '-d', '-s', TMUX_SESSION, '-c', WORKSPACE,
-                        ';', 'set-environment', '-t', TMUX_SESSION, 'BROWSER', BROWSER], check=True)
-    command = shlex.join(resume_command(args.agent, args.session, prompt))
-    subprocess.run(['tmux', 'new-window', '-t', TMUX_SESSION, '-c', WORKSPACE, '-e', 'BROWSER=' + BROWSER,
-                    'bash', '-lc', command], check=True)
+    new_window(resume_command(args.agent, args.session, prompt))
     # Whether the agent took the conversation up is for its window to say.
     print(f'started {shlex.join(resume_command(args.agent, args.session, "…"))} in a new window')
 
@@ -234,6 +269,9 @@ def main():
     p = sub.add_parser('cancel', help='forget a wake')
     p.add_argument('id')
     p.set_defaults(func=cmd_cancel)
+    p = sub.add_parser('resume', help=argparse.SUPPRESS)
+    p.add_argument('agent')
+    p.set_defaults(func=cmd_resume)
     p = sub.add_parser('deliver', help=argparse.SUPPRESS)
     p.add_argument('agent')
     p.add_argument('session')
