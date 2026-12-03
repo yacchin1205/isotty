@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""An xcodebuild for the end-to-end tests. It records how it was called in
+$ISOTTY_FAKE_XCODE_CALLS and answers as Xcode does, from the project it is
+given: the team is what project.pbxproj names, and a build prints the
+project's App.swift, so the test sees which copy of the project was built.
+"""
+import json
+import os
+import re
+import sys
+
+args = sys.argv[1:]
+with open(os.environ['ISOTTY_FAKE_XCODE_CALLS'], 'a', encoding='utf-8') as f:
+    f.write('xcodebuild ' + ' '.join(args) + '\n')
+
+
+def value(flag):
+    return args[args.index(flag) + 1]
+
+
+if args == ['-version']:
+    print('Xcode 26.0\nBuild version 17A324')
+    sys.exit(0)
+if args[0] == '-exportArchive':
+    os.makedirs(value('-exportPath'))
+    print('** EXPORT SUCCEEDED **')
+    sys.exit(0)
+project = value('-project')
+with open(os.path.join(project, 'project.pbxproj'), encoding='utf-8') as f:
+    team = re.search(r'DEVELOPMENT_TEAM = (\w*);', f.read()).group(1)
+if '-showBuildSettings' in args:
+    print(json.dumps([{'target': 'App', 'buildSettings': {
+        'DEVELOPMENT_TEAM': team, 'PRODUCT_TYPE': 'com.apple.product-type.application',
+        'TARGET_BUILD_DIR': os.path.join(value('-derivedDataPath'), 'Build', 'Products', 'Debug-iphoneos'), 'FULL_PRODUCT_NAME': 'App.app',
+    }}]))
+    sys.exit(0)
+with open(os.path.join(os.path.dirname(project), 'App.swift'), encoding='utf-8') as f:
+    print('Compiling ' + f.read().strip())
+if args[0] == 'test':
+    os.makedirs(value('-resultBundlePath'))
+    print('** TEST SUCCEEDED **')
+elif args[0] == 'archive':
+    os.makedirs(value('-archivePath'))
+    # As Xcode writes it, with a date, which plutil cannot turn into JSON.
+    with open(os.path.join(value('-archivePath'), 'Info.plist'), 'w', encoding='utf-8') as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>ApplicationProperties</key><dict><key>Team</key><string>' + team + '</string></dict><key>CreationDate</key><date>2026-12-02T22:23:19Z</date></dict></plist>\n')
+    app = os.path.join(value('-archivePath'), 'Products', 'Applications', 'App.app')
+    os.makedirs(app)
+    with open(os.path.join(app, 'Info.plist'), 'w', encoding='utf-8') as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.example.app</string><key>CFBundleShortVersionString</key><string>1.0</string><key>CFBundleVersion</key><string>3</string></dict></plist>\n')
+    print('** ARCHIVE SUCCEEDED **')
+else:
+    print('** BUILD SUCCEEDED **')

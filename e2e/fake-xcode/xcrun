@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""An xcrun for the end-to-end tests: simctl, xcresulttool and devicectl as
+the relay calls them, recorded in $ISOTTY_FAKE_XCODE_CALLS."""
+import json
+import os
+import sys
+
+args = sys.argv[1:]
+with open(os.environ['ISOTTY_FAKE_XCODE_CALLS'], 'a', encoding='utf-8') as f:
+    f.write('xcrun ' + ' '.join(args) + '\n')
+DEVICE = '00008110-001234560E12801E'
+
+if args[:2] == ['simctl', 'list']:
+    print(json.dumps({'devices': {'com.apple.CoreSimulator.SimRuntime.iOS-26-0': [{'udid': 'SIM-17', 'name': 'iPhone 17', 'state': 'Shutdown'}]}}))
+elif args[:2] == ['simctl', 'bootstatus']:
+    print('Device already booted')
+elif args[:2] == ['simctl', 'listapps']:
+    print('{\n    "org.example.app" =     {\n        CFBundleIdentifier = "org.example.app";\n    };\n}')
+elif args[:2] == ['simctl', 'uninstall']:
+    pass
+elif args[:3] == ['xcresulttool', 'get', 'test-results']:
+    print(json.dumps({'result': 'Passed', 'totalTestCount': 2, 'testFailures': []}))
+elif args[:3] == ['xcresulttool', 'export', 'attachments']:
+    with open(os.path.join(args[args.index('--output-path') + 1], 'launch.png'), 'wb') as f:
+        f.write(b'\x89PNG screenshot')
+elif args[:3] == ['devicectl', 'list', 'devices']:
+    with open(args[args.index('--json-output') + 1], 'w', encoding='utf-8') as f:
+        json.dump({'result': {'devices': [{'hardwareProperties': {'udid': DEVICE, 'platform': 'iOS', 'marketingName': 'iPhone 15', 'reality': 'physical'},
+                                           'deviceProperties': {'name': 'phone'}, 'connectionProperties': {'tunnelState': 'connected'}}]}}, f)
+elif args[:4] == ['devicectl', 'device', 'install', 'app']:
+    print('App installed: ' + args[-1])
+else:
+    print('unexpected xcrun ' + ' '.join(args), file=sys.stderr)
+    sys.exit(2)

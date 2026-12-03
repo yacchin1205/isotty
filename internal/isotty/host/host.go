@@ -41,6 +41,8 @@ func Run(projectPath, projectHash, homeDir string, args []string, stdout, stderr
 		return runDNS(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
 	case "children":
 		return runChildren(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
+	case "xcode":
+		return runXcode(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
 	case "ssh":
 		return runSSH(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
 	case "opeco":

@@ -97,6 +97,11 @@ type VMEventRecord struct {
 	Received       int64  `json:"received,omitempty"`
 	Seconds        int    `json:"seconds,omitempty"`
 	Expires        string `json:"expires,omitempty"`
+	Scheme         string `json:"scheme,omitempty"`
+	Destination    string `json:"destination,omitempty"`
+	Settings       string `json:"settings,omitempty"`
+	Archive        string `json:"archive,omitempty"`
+	Bundles        string `json:"bundles,omitempty"`
 	// Content and Replaced are what a Redmine read handed the VM and where
 	// the filter replaced something in it.
 	Content  string          `json:"content,omitempty"`
@@ -311,6 +316,25 @@ func NewChildVMEvent(projectHash, operation, name, instance, shape, expose, exte
 	record.Shape = shape
 	record.Expose = expose
 	record.ExternalIP = externalIP
+	record.Result = result
+	return record, nil
+}
+
+// NewXcodeVMEvent records an operation of the Xcode relay that reaches
+// past the host's build output: an install on a device, an archive, its
+// validation or its upload, with the project as the VM names it and, for
+// an archive, the bundles it holds as id version (build).
+func NewXcodeVMEvent(projectHash, operation, project, scheme, destination, settings, archive, bundles, result string) (VMEventRecord, error) {
+	record, err := newVMEvent(projectHash, "xcode-"+operation)
+	if err != nil {
+		return VMEventRecord{}, err
+	}
+	record.Target = project
+	record.Scheme = scheme
+	record.Destination = destination
+	record.Settings = settings
+	record.Archive = archive
+	record.Bundles = bundles
 	record.Result = result
 	return record, nil
 }

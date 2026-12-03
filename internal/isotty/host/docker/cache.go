@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yazawa/isotty/internal/isotty/host/hosttmp"
 	"io"
 	"io/fs"
 	"os"
@@ -58,8 +59,7 @@ func (i Image) Blobs() []string {
 }
 
 func CacheFor(projectHash string) Cache {
-	root := filepath.Join(os.TempDir(), rootName())
-	return Cache{root: root, dir: filepath.Join(root, "docker", projectHash)}
+	return Cache{root: hosttmp.Root(), dir: hosttmp.Dir("docker", projectHash)}
 }
 
 func (c Cache) path(digest string) string {
@@ -102,22 +102,9 @@ func (c Cache) Put(digest string, r io.Reader) error {
 	return nil
 }
 
-// prepare makes the project's directory inside one that only this user can
-// enter. The temporary directory is shared between users on Linux, and in
-// a directory someone else made under the same name they could read the
-// layers, or swap one after its digest was checked.
+// prepare makes the project's directory; see hosttmp.Prepare.
 func (c Cache) prepare() error {
-	if err := os.Mkdir(c.root, 0o700); err != nil && !errors.Is(err, fs.ErrExist) {
-		return err
-	}
-	info, err := os.Lstat(c.root)
-	if err != nil {
-		return err
-	}
-	if !private(info) {
-		return fmt.Errorf("%s is not a directory that only this user can enter; remove it", c.root)
-	}
-	return os.MkdirAll(c.dir, 0o700)
+	return hosttmp.Prepare(c.dir)
 }
 
 func (c Cache) Open(digest string) (*os.File, error) {

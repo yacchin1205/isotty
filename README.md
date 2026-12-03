@@ -427,6 +427,31 @@ isotty-child delete web
 
 See [Child VM design](docs/CHILD.md).
 
+Xcode:
+
+On a Mac with Xcode, the agent in the VM can build and test the project's iOS and macOS apps, install them on your devices, and archive and upload them to App Store Connect, with your Xcode and your signing, within the operations, destinations, devices and teams you agree to.
+The host builds its synced copy of the project; the build output, archives and signing stay on the host.
+
+```bash
+isotty host xcode enable --allow test --allow install --destination simulator --destination device --device <udid> --team <team id>
+isotty up
+```
+
+The project setting is stored in:
+
+```text
+./.isotty/xcode.yaml
+```
+
+Inside the VM:
+
+```bash
+isotty-xcode test --project ios/App.xcodeproj --scheme App --destination "platform=iOS Simulator,name=iPhone 17"
+isotty-xcode install --project ios/App.xcodeproj --scheme App --device <udid>
+```
+
+See [Xcode design](docs/XCODE.md).
+
 SSH hosts:
 
 The agent in the VM can log in over SSH to a machine on your network, a Raspberry Pi on your LAN for one, while your host is on that network.
@@ -591,6 +616,7 @@ IsoTTY stores local state under:
 * [Apps Script design](docs/GAS.md)
 * [DNS design](docs/DNS.md)
 * [Child VM design](docs/CHILD.md)
+* [Xcode design](docs/XCODE.md)
 * [SSH host design](docs/SSH.md)
 * [Browser design](docs/BROWSER.md)
 * [Docker design](docs/DOCKER.md)
