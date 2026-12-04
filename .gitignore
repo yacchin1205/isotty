@@ -3,3 +3,6 @@ dist/
 test/
 __pycache__/
 spec/.lake/
+
+# PDF.js, fetched by go generate (internal/isotty/host/browser/pdfjs).
+/internal/isotty/host/browser/pdfjs/dist/

@@ -84,6 +84,8 @@ def where(anchor):
         return place
     if 'lines' in anchor:
         return lines_of(anchor)
+    if 'page' in anchor:
+        return f"page {anchor['page']} " + where({k: v for k, v in anchor.items() if k not in ('page', 'quote')})
     if 'point' in anchor:
         return '({:.0%}, {:.0%})'.format(*anchor['point'])
     if 'rect' in anchor:

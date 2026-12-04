@@ -41,11 +41,13 @@ type Comment struct {
 
 // Anchor is where in the file a comment sits: lines of a text or of a
 // Markdown page's source, with the text at the first of them quoted; a
-// point or a rectangle on an image, in fractions of its size; a moment of
+// point or a rectangle on an image, in fractions of its size, or on a page
+// of a PDF, counted from 1, with the text under a rectangle quoted; a moment of
 // a video or a sound, in seconds; a cell of a notebook, counted from 1 and
 // with its id when it has one, and in it lines of its source or one of its
 // outputs, counted from 1; or nothing, for the file as a whole.
 type Anchor struct {
+	Page   *int      `json:"page,omitempty"`
 	Cell   *int      `json:"cell,omitempty"`
 	CellID string    `json:"cell_id,omitempty"`
 	Output *int      `json:"output,omitempty"`
@@ -56,9 +58,20 @@ type Anchor struct {
 	Time   *float64  `json:"time,omitempty"`
 }
 
-var errAnchor = errors.New("an anchor is two lines with the first quoted, a point or a rectangle in fractions of the image, a moment in seconds, a notebook's cell with its lines or one of its outputs, or nothing")
+var errAnchor = errors.New("an anchor is two lines with the first quoted, a point or a rectangle in fractions of the image or of a PDF's page, a moment in seconds, a notebook's cell with its lines or one of its outputs, or nothing")
 
 func (a Anchor) valid() error {
+	if a.Page != nil {
+		switch {
+		case *a.Page < 1 || a.Cell != nil || a.CellID != "" || a.Output != nil || a.Lines != nil || a.Time != nil:
+			return errAnchor
+		case len(a.Point) == 2 && a.Rect == nil && a.Quote == "" && unit(a.Point):
+		case len(a.Rect) == 4 && a.Point == nil && unit(a.Rect):
+		default:
+			return errAnchor
+		}
+		return nil
+	}
 	if a.Cell != nil || a.CellID != "" || a.Output != nil {
 		if a.Cell == nil || *a.Cell < 1 || a.Point != nil || a.Rect != nil || a.Time != nil {
 			return errAnchor

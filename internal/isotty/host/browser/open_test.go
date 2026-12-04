@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -411,7 +412,11 @@ func TestViewerShowsTextByTheLineAndTheRestAsAWhole(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, rel := range []string{"data.bin", "report.pdf", "funny.txt", "huge.txt", "huge.md"} {
+	// A PDF is drawn by PDF.js, which the page imports from the server.
+	if pdf := page("report.pdf"); !strings.Contains(pdf, `data-kind="pdf"`) || !strings.Contains(pdf, `data-pdfjs="/`+files.token+`/pdfjs/"`) {
+		t.Fatalf("report.pdf:\n%s", pdf)
+	}
+	for _, rel := range []string{"data.bin", "funny.txt", "huge.txt", "huge.md"} {
 		if other := page(rel); !strings.Contains(other, `data-kind="other"`) || !strings.Contains(other, `href="/`+files.token+`/raw/`+rel+`"`) {
 			t.Fatalf("%s:\n%s", rel, other)
 		}
@@ -515,17 +520,29 @@ func TestReviewsAreKeptBesideTheProjectForTheVM(t *testing.T) {
 		t.Fatalf("after delete = %d %s", status, answer)
 	}
 
+	// A spot or an area of a PDF's page, the area with the text in it.
+	for _, anchor := range []string{`{"page":2,"point":[0.5,0.25]}`, `{"page":3,"quote":"the main result","rect":[0.1,0.2,0.3,0.05]}`, `{"page":1,"rect":[0.1,0.2,0.3,0.05]}`} {
+		if status, answer := review(t, files, http.MethodPost, "docs/report.md", `{"anchor":`+anchor+`,"body":"On the page."}`); status != http.StatusOK || !strings.Contains(answer, `"anchor":`+anchor) {
+			t.Fatalf("post on %s = %d %s", anchor, status, answer)
+		}
+	}
+
 	for body, want := range map[string]int{
-		`{"anchor":{"lines":[0,3]},"body":"x"}`:                   http.StatusBadRequest,
-		`{"anchor":{"lines":[3,2]},"body":"x"}`:                   http.StatusBadRequest,
-		`{"anchor":{"point":[1.5,0]},"body":"x"}`:                 http.StatusBadRequest,
-		`{"anchor":{"point":[0.5,0.5],"lines":[1,1]},"body":"x"}`: http.StatusBadRequest,
-		`{"anchor":{"spot":1},"body":"x"}`:                        http.StatusBadRequest,
-		`{"anchor":{"time":-1},"body":"x"}`:                       http.StatusBadRequest,
-		`{"anchor":{"time":3,"lines":[1,1]},"body":"x"}`:          http.StatusBadRequest,
-		`{"anchor":{},"body":""}`:                                 http.StatusBadRequest,
-		`{"body":"x"}`:                                            http.StatusBadRequest,
-		`{"id":"nope","resolved":true}`:                           http.StatusBadRequest,
+		`{"anchor":{"lines":[0,3]},"body":"x"}`:                                   http.StatusBadRequest,
+		`{"anchor":{"lines":[3,2]},"body":"x"}`:                                   http.StatusBadRequest,
+		`{"anchor":{"point":[1.5,0]},"body":"x"}`:                                 http.StatusBadRequest,
+		`{"anchor":{"point":[0.5,0.5],"lines":[1,1]},"body":"x"}`:                 http.StatusBadRequest,
+		`{"anchor":{"spot":1},"body":"x"}`:                                        http.StatusBadRequest,
+		`{"anchor":{"time":-1},"body":"x"}`:                                       http.StatusBadRequest,
+		`{"anchor":{"time":3,"lines":[1,1]},"body":"x"}`:                          http.StatusBadRequest,
+		`{"anchor":{"page":0,"point":[0.5,0.5]},"body":"x"}`:                      http.StatusBadRequest,
+		`{"anchor":{"page":2},"body":"x"}`:                                        http.StatusBadRequest,
+		`{"anchor":{"page":2,"point":[0.5,0.5],"quote":"x"},"body":"x"}`:          http.StatusBadRequest,
+		`{"anchor":{"page":2,"rect":[0.1,0.1,0.2,0.2],"lines":[1,1]},"body":"x"}`: http.StatusBadRequest,
+		`{"anchor":{"page":2,"cell":1},"body":"x"}`:                               http.StatusBadRequest,
+		`{"anchor":{},"body":""}`:                                                 http.StatusBadRequest,
+		`{"body":"x"}`:                                                            http.StatusBadRequest,
+		`{"id":"nope","resolved":true}`:                                           http.StatusBadRequest,
 	} {
 		if status, answer := review(t, files, http.MethodPost, "docs/report.md", body); status != want {
 			t.Fatalf("post %s = %d %s, want %d", body, status, answer, want)
@@ -585,5 +602,31 @@ func TestReviewsAreNotWrittenThroughLinksTheVMPlanted(t *testing.T) {
 	}
 	if got, _ := os.ReadFile(filepath.Join(project, "docs", "b.txt")); string(got) != "text\n" {
 		t.Fatalf("the linked file changed: %q", got)
+	}
+}
+
+// PDF.js is served from what the build embedded, for the viewer to import,
+// and nothing outside it.
+func TestViewerServesPDFJS(t *testing.T) {
+	files := newFiles(t, t.TempDir(), func() error { return nil })
+	fetch := func(rel string) *http.Response {
+		t.Helper()
+		resp := get(t, fmt.Sprintf("http://%s/%s/pdfjs/%s", files.listener.Addr(), files.token, rel), "")
+		t.Cleanup(func() { resp.Body.Close() })
+		return resp
+	}
+	for rel, contentType := range map[string]string{
+		"build/pdf.min.mjs":         "text/javascript; charset=utf-8",
+		"build/pdf.worker.min.mjs":  "text/javascript; charset=utf-8",
+		"cmaps/UniJIS-UCS2-H.bcmap": "application/octet-stream",
+	} {
+		if resp := fetch(rel); resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != contentType {
+			t.Fatalf("%s: %s %s", rel, resp.Status, resp.Header.Get("Content-Type"))
+		}
+	}
+	for _, rel := range []string{"..%2Fpdfjs.go", "missing.mjs", "build"} {
+		if resp := fetch(rel); resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("%s: %s", rel, resp.Status)
+		}
 	}
 }

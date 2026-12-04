@@ -41,8 +41,10 @@ func TestClientListsTheReviewsOfTheWorkspace(t *testing.T) {
 	for name, content := range map[string]string{
 		"docs/report.md": "# Report\n\nIntro.\n\nAll good.\n",
 		"figs/plot.png":  "png",
+		"paper.pdf":      "pdf",
 		".isotty/reviews/docs/report.md.jsonl": `{"id":"a1","at":"2026-11-08T10:00:00Z","anchor":{"lines":[3,3],"quote":"All good."},"body":"Is it, though?\nShow the numbers.","file_sha256":"sha256:old","resolved":false}` + "\n" +
 			`{"id":"a2","at":"2026-11-08T10:01:00Z","anchor":{},"body":"Nice report.","file_sha256":"sha256:old","resolved":true}` + "\n",
+		".isotty/reviews/paper.pdf.jsonl":     `{"id":"c1","at":"2026-11-08T10:03:00Z","anchor":{"page":3,"rect":[0.4,0.2,0.3,0.05],"quote":"the main result"},"body":"Cite the source.","file_sha256":"sha256:y","resolved":false}` + "\n",
 		".isotty/reviews/figs/plot.png.jsonl": `{"id":"b1","at":"2026-11-08T10:02:00Z","anchor":{"point":[0.25,0.5]},"body":"What is this spike?","file_sha256":"sha256:x","resolved":false}` + "\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(workspace, name)), 0o755); err != nil {
@@ -72,7 +74,9 @@ func TestClientListsTheReviewsOfTheWorkspace(t *testing.T) {
 		"    Is it, though?\n    Show the numbers.\n",
 		"figs/plot.png\n",
 		"  (25%, 50%)  2026-11-08T10:02:00Z  [file changed since]\n    What is this spike?\n",
-		"2 comments; 1 resolved not shown (--all shows them)",
+		"paper.pdf\n",
+		`  page 3 area (40%, 20%) 30%x5%  2026-11-08T10:03:00Z  "the main result"  [file changed since]` + "\n    Cite the source.\n",
+		"3 comments; 1 resolved not shown (--all shows them)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("reviews lacks %q:\n%s", want, out)

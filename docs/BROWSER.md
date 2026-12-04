@@ -54,8 +54,9 @@ in the source left out and nothing that needs a script, such as a diagram
 or formula block, rendered; an image as an image; any other text, HTML
 included, line by line as text; a Jupyter notebook as its cells with what
 they printed and drew, since a notebook is read for its outputs as much as
-for its code; what is none of those, a PDF or a binary, is not put on the
-page but linked, for the browser to show as it can. A path a Markdown file
+for its code; a PDF page by page (see [PDF](#pdf)); what is none of
+those, a binary, is not put on the page but linked, for the browser to
+show as it can. A path a Markdown file
 names leads to the neighbour under the same prefix, resolved and checked
 like any other: an image to the file itself, a link to its page.
 
@@ -65,7 +66,7 @@ with `script-src`, `style-src`, `img-src`, `connect-src`, `font-src`,
 `media-src` and `frame-src` set to `'self'`: it loads nothing but what
 this server holds and reaches no other site, and no inline script runs.
 What the VM wrote enters that page only as text nodes, as an `<img>`, as a
-frame, or as the converter's output. The file itself, under `raw/`,
+frame, as the converter's output, or as PDF.js's drawing of a PDF. The file itself, under `raw/`,
 carries a policy of `sandbox`, so a script in an HTML or SVG file does not
 run and the document has no origin to read the server with, and of
 `default-src 'none'` with the same `'self'` sources;
@@ -100,7 +101,8 @@ server's URL.
 Telling an agent where in a file something is wrong is tedious in words;
 in the viewer the human points at it. A line or a range of a text, a
 paragraph, heading or list item of a Markdown page (each carries the
-source lines it came from), a spot or an area of an image, a cell of a
+source lines it came from), a spot or an area of an image or of a PDF's
+page, a cell of a
 notebook, a line or a block of it or one of its outputs, or the file as a
 whole takes a comment, which the human can later edit, mark resolved or
 delete.
@@ -122,7 +124,8 @@ The comments are kept beside the project, one file per reviewed file:
 ```
 
 The anchor is `lines` with the text at the first of them quoted, `point`
-or `rect` in fractions of the image's size, `cell` with the cell's
+or `rect` in fractions of the image's size, the same with the `page` of a
+PDF, counted from 1, and a `rect` with the text in it quoted, `cell` with the cell's
 `cell_id` and its `lines` or an `output`, or empty for the whole file. A
 cell is named by its id too, since the agent edits a notebook by cell and
 a cell moves when one is added before it.
@@ -149,6 +152,57 @@ reached without following a symlink: the host made every directory on the
 way to it, so a link there is the VM's, and a path through one is refused
 rather than written somewhere else. The comments are the
 human's words and are not in the audit log, which records what the VM did.
+
+## PDF
+
+A PDF is what an agent hands over when the report is a paper, a slide
+deck or a form, and what the human wants to point into as much as into a
+figure. The browser's own PDF viewer cannot be pointed into: the page
+learns neither where it scrolled nor at what zoom. So the viewer draws
+the PDF itself, with PDF.js, the PDF renderer of Firefox, in the browser,
+and the human comments on a page as on an image. Drawing it on the host
+would need a renderer there, poppler say, which the host does not have
+and Go does not offer.
+
+A comment on an area quotes the text PDF.js finds in it. The PDF is most
+often made from a source the agent wrote, LaTeX or Markdown, and the
+quote is what finds the place there, and again when the PDF has been
+made anew and the page and the area have moved. A drag is a comment, so
+the PDF's text is not selected to copy; the PDF itself is a link away.
+
+Every page has its place at its size when the PDF opens, so that a
+comment's mark has where to go, and a page is drawn when it comes near
+the screen, so that a long PDF opens at once.
+
+A toolbar in the header moves to the first, the previous, the next, the
+last or a typed page, and says which page is shown, the one that takes
+the most of the screen. It searches the text of every page as well,
+case aside, and marks each match where its text is on the page, since
+the browser's own search does not see into a drawing; Ctrl-F or ⌘F goes
+to it. The text a search reads is the one a quote is taken from.
+
+PDF.js runs under the viewer's policy unchanged. It is served by the file
+server, from what the build embedded, so `script-src 'self'` admits it
+and its worker; it is told not to evaluate code and runs no script a PDF
+holds, since the policy has no `'unsafe-eval'`. The policy does not let
+WebAssembly be compiled either, so the decoders PDF.js has in
+WebAssembly, for JPEG 2000 and JBIG2 images, are left out and their
+script versions kept. The character maps and the standard fonts are
+kept, so that a PDF that does not embed its fonts, a Japanese one most
+often, gives its text for a quote; such a text is drawn with a font of
+the human's machine, which for Japanese a Mac has and a bare Linux may
+not.
+
+PDF.js is not kept in the repository. The pdfjs package names a release
+and the integrity npm publishes for it, and `go generate` fetches that
+release, checks it, and puts the files the viewer needs where the build
+embeds them; a build without them fails. A new release is taken by
+changing the two, and the viewer's tests in a real browser, which draw a
+PDF, comment on areas of it in English and in Japanese and fail on any
+complaint of the browser's, a policy violation included, say whether it
+still works. They run in CI with Chrome, without its sandbox, which the
+runner's Ubuntu keeps from its user namespaces; the browser opens no page
+but the test's own.
 
 ## Setup
 

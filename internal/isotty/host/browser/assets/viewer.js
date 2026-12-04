@@ -1,6 +1,6 @@
 // The viewer lets the human comment on what the agent showed them: a line
 // or a range of a text, a block of a Markdown page, a spot or an area of
-// an image, a moment of a video or a sound, a cell of a notebook, a line
+// an image or of a PDF's page, a moment of a video or a sound, a cell of a notebook, a line
 // or a block of it or one of its outputs, or the file as a whole. The
 // comments go to the server beside the project, where the sync carries
 // them into the VM.
@@ -104,6 +104,11 @@
     }
     if (anchor.lines) {
       return lineWords(anchor.lines);
+    }
+    if (anchor.page) {
+      const on = 'page ' + anchor.page + ', ';
+      if (anchor.point) return on + 'at (' + pct(anchor.point[0]) + ', ' + pct(anchor.point[1]) + ')';
+      return on + 'area at (' + pct(anchor.rect[0]) + ', ' + pct(anchor.rect[1]) + ') ' + pct(anchor.rect[2]) + ' × ' + pct(anchor.rect[3]) + (anchor.quote ? ': “' + anchor.quote + '”' : '');
     }
     if (anchor.point) {
       return 'at (' + pct(anchor.point[0]) + ', ' + pct(anchor.point[1]) + ')';
@@ -223,12 +228,13 @@
     }
   }
 
-  if (kind === 'image') {
-    const canvas = content.querySelector('.canvas');
-    const image = document.getElementById('image');
+  // A click on a picture is a spot of it, a drag an area, in fractions of
+  // its size; anchored() adds what else says where, a PDF's page and the
+  // text under the area.
+  function pointable(canvas, picture, anchored) {
     let start = null;
     const fraction = (event) => {
-      const box = image.getBoundingClientRect();
+      const box = picture.getBoundingClientRect();
       return [clamp((event.clientX - box.left) / box.width), clamp((event.clientY - box.top) / box.height)];
     };
     canvas.addEventListener('mousedown', (event) => {
@@ -236,19 +242,286 @@
       start = fraction(event);
       event.preventDefault();
     });
-    canvas.addEventListener('mouseup', (event) => {
+    canvas.addEventListener('mouseup', async (event) => {
       if (!start) return;
       const end = fraction(event);
       const w = Math.abs(end[0] - start[0]);
       const h = Math.abs(end[1] - start[1]);
-      if (w < 0.01 && h < 0.01) {
-        selection = { point: round(end) };
-      } else {
-        selection = { rect: round([Math.min(start[0], end[0]), Math.min(start[1], end[1]), w, h]) };
-      }
+      const from = start;
       start = null;
+      if (w < 0.01 && h < 0.01) {
+        selection = await anchored({ point: round(end) });
+      } else {
+        selection = await anchored({ rect: round([Math.min(from[0], end[0]), Math.min(from[1], end[1]), w, h]) });
+      }
       render();
       compose();
+    });
+  }
+
+  if (kind === 'image') {
+    pointable(content.querySelector('.canvas'), document.getElementById('image'), (anchor) => anchor);
+  }
+
+  // A PDF is drawn page by page by PDF.js, which the server holds. A page
+  // takes a comment on a spot or an area like an image does, and an area
+  // quotes the text in it, which finds the place in the source the PDF was
+  // made from and again when the PDF has been made anew.
+  if (kind === 'pdf') {
+    const holder = document.getElementById('pdf');
+    const base = holder.dataset.pdfjs;
+    (async () => {
+      const pdfjs = await import(base + 'build/pdf.min.mjs');
+      pdfjs.GlobalWorkerOptions.workerSrc = base + 'build/pdf.worker.min.mjs';
+      const doc = await pdfjs.getDocument({
+        url: rawURL,
+        cMapUrl: base + 'cmaps/',
+        standardFontDataUrl: base + 'standard_fonts/',
+        wasmUrl: base + 'wasm/',
+        isEvalSupported: false,
+        enableXfa: false,
+      }).promise;
+      holder.textContent = '';
+      const width = Math.min(holder.clientWidth || 800, 1000);
+      // Every page has its place at its size from the start, so that a
+      // comment's mark has where to go and the scroll does not jump; a
+      // page is drawn when it comes near the screen, so that a long PDF
+      // opens at once.
+      const drawn = new Set();
+      const draw = async (n, canvas) => {
+        if (drawn.has(n)) return;
+        drawn.add(n);
+        const page = await doc.getPage(n);
+        const unscaled = page.getViewport({ scale: 1 });
+        const viewport = page.getViewport({ scale: width / unscaled.width * (window.devicePixelRatio || 1) });
+        const drawing = canvas.querySelector('canvas');
+        drawing.width = viewport.width;
+        drawing.height = viewport.height;
+        await page.render({ canvas: drawing, viewport }).promise;
+        canvas.classList.add('drawn');
+      };
+      const near = new IntersectionObserver((entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          near.unobserve(entry.target);
+          const n = Number(entry.target.dataset.page);
+          draw(n, entry.target).catch((err) => say('page ' + n + ' could not be drawn: ' + err.message));
+        }
+      }, { rootMargin: '100% 0px' });
+
+      // The text of a page, as one string, and where each piece of it is
+      // on the page in fractions of its size; read once, when a comment
+      // quotes it or a search looks into it.
+      const texts = new Map();
+      const textOf = async (n) => {
+        if (!texts.has(n)) {
+          texts.set(n, (async () => {
+            const page = await doc.getPage(n);
+            const unscaled = page.getViewport({ scale: 1 });
+            const content = await page.getTextContent();
+            let str = '';
+            const pieces = [];
+            for (const item of content.items) {
+              if (!item.str) continue;
+              // The piece's box from its baseline origin, its width and
+              // its font's height.
+              const [a, b, , , e, f] = pdfjs.Util.transform(unscaled.transform, item.transform);
+              const height = Math.hypot(a, b);
+              pieces.push({ start: str.length, end: str.length + item.str.length, x: e / unscaled.width, y: (f - height) / unscaled.height, w: item.width / unscaled.width, h: height / unscaled.height });
+              str += item.str + (item.hasEOL ? ' ' : '');
+            }
+            return { str, pieces };
+          })());
+        }
+        return texts.get(n);
+      };
+
+      const pages = [];
+      for (let n = 1; n <= doc.numPages; n++) {
+        const page = await doc.getPage(n);
+        const unscaled = page.getViewport({ scale: 1 });
+        const canvas = document.createElement('div');
+        canvas.className = 'canvas page';
+        canvas.dataset.page = n;
+        const drawing = document.createElement('canvas');
+        drawing.style.width = width + 'px';
+        drawing.style.height = width * unscaled.height / unscaled.width + 'px';
+        canvas.append(drawing);
+        holder.append(canvas);
+        pages.push(canvas);
+        near.observe(canvas);
+        pointable(canvas, drawing, async (anchor) => {
+          anchor = Object.assign({ page: n }, anchor);
+          if (anchor.rect) {
+            const quote = quoteOf(await textOf(n), anchor.rect);
+            if (quote) anchor.quote = quote;
+          }
+          return anchor;
+        });
+      }
+      toolbar(doc.numPages, pages, textOf);
+      render();
+    })().catch((err) => {
+      say('the PDF could not be drawn: ' + err.message);
+    });
+  }
+
+  // The text of a PDF's page whose pieces have their middle inside an area
+  // given in fractions of the page, as one line.
+  function quoteOf(text, [x, y, w, h]) {
+    const inside = text.pieces.filter((p) => {
+      const cx = p.x + p.w / 2;
+      const cy = p.y + p.h / 2;
+      return cx >= x && cx <= x + w && cy >= y && cy <= y + h;
+    });
+    return inside.map((p) => text.str.slice(p.start, p.end) + (text.str[p.end] === ' ' ? ' ' : '')).join('').replace(/\s+/g, ' ').trim();
+  }
+
+  // The PDF's toolbar in the header: the first, the previous, a given, the
+  // next and the last page, and a search through the text of every page,
+  // which the browser's own search cannot see in a drawing.
+  function toolbar(count, pages, textOf) {
+    const bar = document.createElement('span');
+    bar.id = 'pdf-bar';
+    bar.innerHTML = '<button data-go="first" title="First page">«</button><button data-go="prev" title="Previous page">‹</button>' +
+      '<input id="page-no" type="number" min="1" title="Page"> / <span id="page-count"></span>' +
+      '<button data-go="next" title="Next page">›</button><button data-go="last" title="Last page">»</button>' +
+      '<input id="find" type="search" placeholder="Find in the PDF" title="Enter for the next match, Shift+Enter for the previous">' +
+      '<button id="find-prev" title="Previous match">↑</button><button id="find-next" title="Next match">↓</button><span id="find-count"></span>';
+    document.querySelector('header .path').after(bar);
+    const pageNo = bar.querySelector('#page-no');
+    pageNo.max = count;
+    bar.querySelector('#page-count').textContent = count;
+
+    // The page shown is the one that takes the most of the screen below
+    // the header, the earlier one of two that take as much.
+    const header = document.querySelector('header');
+    let current = 1;
+    const showing = () => {
+      const top = header.getBoundingClientRect().bottom;
+      const bottom = window.innerHeight;
+      // The first page that reaches below the header.
+      let lo = 0;
+      let hi = pages.length - 1;
+      while (lo < hi) {
+        const mid = Math.floor((lo + hi) / 2);
+        if (pages[mid].getBoundingClientRect().bottom <= top) lo = mid + 1; else hi = mid;
+      }
+      let best = lo;
+      let most = -1;
+      for (let i = lo; i < pages.length; i++) {
+        const box = pages[i].getBoundingClientRect();
+        if (box.top >= bottom) break;
+        const seen = Math.min(box.bottom, bottom) - Math.max(box.top, top);
+        if (seen > most) {
+          most = seen;
+          best = i;
+        }
+      }
+      return best + 1;
+    };
+    const update = () => {
+      current = showing();
+      if (document.activeElement !== pageNo) pageNo.value = current;
+    };
+    window.addEventListener('scroll', update, { passive: true });
+    update();
+    const go = (n) => {
+      n = Math.min(count, Math.max(1, n));
+      pages[n - 1].scrollIntoView({ block: 'start' });
+      pageNo.value = n;
+      update();
+    };
+    bar.addEventListener('click', (event) => {
+      const to = event.target.dataset && event.target.dataset.go;
+      if (!to) return;
+      go({ first: 1, prev: current - 1, next: current + 1, last: count }[to]);
+    });
+    pageNo.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      const n = parseInt(pageNo.value, 10);
+      if (Number.isFinite(n)) go(n);
+      pageNo.blur();
+    });
+    pageNo.addEventListener('blur', () => { pageNo.value = current; });
+
+    // A search finds the text in every page, case aside, and marks each
+    // match on its page; Enter moves to the next, Shift+Enter back.
+    const find = bar.querySelector('#find');
+    const found = bar.querySelector('#find-count');
+    let query = '';
+    let hits = [];
+    let at = -1;
+    const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const search = async () => {
+      query = find.value.trim();
+      for (const hit of document.querySelectorAll('.canvas .hit')) hit.remove();
+      hits = [];
+      at = -1;
+      if (!query) {
+        found.textContent = '';
+        return;
+      }
+      const asked = query;
+      found.textContent = 'Searching…';
+      const pattern = new RegExp(escape(query).replace(/\s+/g, '\\s+'), 'gi');
+      for (let n = 1; n <= count; n++) {
+        const text = await textOf(n);
+        if (asked !== query) return;
+        for (const match of text.str.matchAll(pattern)) {
+          const start = match.index;
+          const end = start + match[0].length;
+          const boxes = [];
+          for (const p of text.pieces) {
+            if (p.end <= start || p.start >= end) continue;
+            const length = p.end - p.start;
+            const from = (Math.max(start, p.start) - p.start) / length;
+            const to = (Math.min(end, p.end) - p.start) / length;
+            const box = document.createElement('div');
+            box.className = 'hit';
+            box.style.left = (p.x + p.w * from) * 100 + '%';
+            box.style.top = p.y * 100 + '%';
+            box.style.width = p.w * (to - from) * 100 + '%';
+            box.style.height = p.h * 100 + '%';
+            pages[n - 1].append(box);
+            boxes.push(box);
+          }
+          if (boxes.length) hits.push({ page: n, boxes });
+        }
+      }
+      // The first match is the first one from the page shown on.
+      const next = hits.findIndex((hit) => hit.page >= current);
+      move(next < 0 ? 0 : next);
+    };
+    const move = (i) => {
+      if (!hits.length) {
+        found.textContent = 'No match';
+        return;
+      }
+      if (at >= 0) for (const box of hits[at].boxes) box.classList.remove('current');
+      at = (i + hits.length) % hits.length;
+      for (const box of hits[at].boxes) box.classList.add('current');
+      hits[at].boxes[0].scrollIntoView({ block: 'center' });
+      found.textContent = (at + 1) + ' / ' + hits.length;
+      update();
+    };
+    const step = (by) => {
+      if (find.value.trim() !== query) search();
+      else move(at + by);
+    };
+    find.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      step(event.shiftKey ? -1 : 1);
+    });
+    bar.querySelector('#find-next').addEventListener('click', () => step(1));
+    bar.querySelector('#find-prev').addEventListener('click', () => step(-1));
+    document.addEventListener('keydown', (event) => {
+      if ((event.metaKey || event.ctrlKey) && event.key === 'f') {
+        event.preventDefault();
+        find.focus();
+        find.select();
+      }
     });
   }
 
@@ -325,7 +598,6 @@
     list.innerHTML = '';
     for (const el of content.querySelectorAll('.has')) el.classList.remove('has');
     for (const mark of content.querySelectorAll('.mark')) mark.remove();
-    const canvas = content.querySelector('.canvas');
     for (const comment of comments) {
       const item = document.createElement('li');
       item.className = (comment.resolved ? 'resolved' : '') + (comment.file_sha256 !== fileSHA ? ' stale' : '');
@@ -358,15 +630,15 @@
       tools.append(resolved, edit, del);
       item.append(whereEl, bodyEl, tools);
       list.append(item);
-      mark(comment, canvas);
+      mark(comment, canvasOf(comment.anchor));
     }
-    if (selection && (selection.point || selection.rect) && canvas) {
-      place(canvas, selection, 'mark sel');
+    if (selection && (selection.point || selection.rect) && canvasOf(selection)) {
+      place(canvasOf(selection), selection, 'mark sel');
     }
     if (!comments.length) {
       const hint = document.createElement('p');
       hint.className = 'hint';
-      hint.textContent = { text: 'Click a line number to comment on it; shift-click to extend the range.', markdown: 'Click a paragraph, heading or list item to comment on it.', image: 'Click a spot, or drag over an area, to comment on it.', media: 'Pause where you want to comment; the comment is at that moment.', notebook: 'Click the label of a cell or an output to comment on it, or a line number of code or a paragraph of Markdown for a part of a cell.', other: 'Comment on the file as a whole.' }[kind];
+      hint.textContent = { text: 'Click a line number to comment on it; shift-click to extend the range.', markdown: 'Click a paragraph, heading or list item to comment on it.', image: 'Click a spot, or drag over an area, to comment on it.', pdf: 'Click a spot of a page, or drag over an area, to comment on it.', media: 'Pause where you want to comment; the comment is at that moment.', notebook: 'Click the label of a cell or an output to comment on it, or a line number of code or a paragraph of Markdown for a part of a cell.', other: 'Comment on the file as a whole.' }[kind];
       list.append(hint);
     }
   }
@@ -391,6 +663,12 @@
     } else if ((a.point || a.rect) && canvas) {
       place(canvas, a, 'mark' + (comment.resolved ? ' resolved' : ''));
     }
+  }
+
+  // The picture a spot or an area is on: the image, or the PDF's page.
+  function canvasOf(anchor) {
+    if (anchor.page) return content.querySelector('.canvas[data-page="' + anchor.page + '"]');
+    return content.querySelector('.canvas');
   }
 
   function blocksOver(scope, lines) {
@@ -430,7 +708,7 @@
     } else if (anchor.cell) {
       target = scope;
     } else if (anchor.point || anchor.rect) {
-      target = content.querySelector('.canvas');
+      target = canvasOf(anchor);
     } else if (anchor.time !== undefined) {
       target = document.getElementById('media');
       target.pause();
