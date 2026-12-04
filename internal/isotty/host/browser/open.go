@@ -73,6 +73,7 @@ func (f *Files) Serve() error {
 	mux.HandleFunc("GET /"+f.token+"/out/{path...}", f.output)
 	mux.HandleFunc("GET /"+f.token+"/viewer.css", f.asset("text/css; charset=utf-8", viewerStyle))
 	mux.HandleFunc("GET /"+f.token+"/viewer.js", f.asset("text/javascript; charset=utf-8", viewerScript))
+	mux.HandleFunc("GET /"+f.token+"/pdfjs/{path...}", f.pdfjs)
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete} {
 		mux.HandleFunc(method+" /"+f.token+"/reviews/{path...}", f.reviews)
 	}

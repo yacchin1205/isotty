@@ -6,11 +6,14 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yazawa/isotty/internal/isotty/host/browser/pdfjs"
 )
 
 //go:embed assets/viewer.css
@@ -24,6 +27,11 @@ var viewerScript []byte
 // wrote is in it only as text, as an image, as rendered Markdown or as a
 // notebook's output in a frame that runs no script, and the page loads
 // nothing from anywhere else.
+//
+// A PDF is drawn by PDF.js, which is the server's too and runs under the
+// same policy: its worker is a script of the server's, it runs no script
+// the PDF holds, and the policy lets it neither evaluate code nor compile
+// WebAssembly.
 const viewerPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; media-src 'self'; frame-src 'self'"
 
 // textLimit is the largest file put on a page as text or as a Markdown page.
@@ -41,6 +49,7 @@ const (
 	kindImage    kind = "image"
 	kindMedia    kind = "media"
 	kindNotebook kind = "notebook"
+	kindPDF      kind = "pdf"
 	kindOther    kind = "other"
 )
 
@@ -74,6 +83,8 @@ func classify(rel string, file io.ReadSeeker, size int64) (kind, error) {
 		return kindImage, nil
 	case mediaElement(rel) != "":
 		return kindMedia, nil
+	case strings.ToLower(path.Ext(rel)) == ".pdf":
+		return kindPDF, nil
 	case isNotebook(rel) && size <= notebookLimit:
 		return kindNotebook, nil
 	case size > textLimit:
@@ -162,6 +173,8 @@ func (f *Files) view(w http.ResponseWriter, r *http.Request) {
 		content = renderText(source)
 	case kindImage:
 		content = []byte(`<div class="canvas"><img id="image" src="` + prefix + "raw/" + escapePath(rel) + `" alt=""></div>`)
+	case kindPDF:
+		content = []byte(`<div id="pdf" data-pdfjs="` + prefix + `pdfjs/"><p class="other">Drawing the PDF… If it does not appear, <a href="` + prefix + "raw/" + escapePath(rel) + `" target="_blank" rel="noopener">open the file itself</a>.</p></div>`)
 	case kindMedia:
 		element, raw := mediaElement(rel), prefix+"raw/"+escapePath(rel)
 		content = []byte(`<` + element + ` id="media" controls preload="metadata" src="` + raw + `"></` + element + `><p class="other">If it does not play here, <a href="` + raw + `" target="_blank" rel="noopener">open the file itself</a>.</p>`)
@@ -218,4 +231,27 @@ func (f *Files) asset(contentType string, body []byte) http.HandlerFunc {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Write(body)
 	}
+}
+
+// pdfjs serves PDF.js, which the viewer imports to draw a PDF, from what
+// the build embedded.
+func (f *Files) pdfjs(w http.ResponseWriter, r *http.Request) {
+	if r.Host != f.listener.Addr().String() {
+		http.NotFound(w, r)
+		return
+	}
+	name := r.PathValue("path")
+	body, err := fs.ReadFile(pdfjs.Files, "dist/"+name)
+	if err != nil || !fs.ValidPath(name) {
+		http.NotFound(w, r)
+		return
+	}
+	contentType := "application/octet-stream"
+	switch path.Ext(name) {
+	case ".mjs", ".js":
+		contentType = "text/javascript; charset=utf-8"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Write(body)
 }

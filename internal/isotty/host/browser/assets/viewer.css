@@ -53,6 +53,17 @@ table.text tr.focus td { background: #ffe08a; }
 /* image */
 .canvas { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; user-select: none; }
 .canvas img { display: block; max-width: 100%; height: auto; }
+.canvas.page { display: block; width: max-content; margin: 0 0 1em; box-shadow: 0 0 0 1px #ccc; }
+.canvas.page canvas { display: block; max-width: 100%; }
+.canvas.page:not(.drawn) canvas { background: #f4f4f4; }
+.canvas.page { scroll-margin-top: 3.5em; }
+.canvas .hit { position: absolute; background: rgba(255, 200, 0, .35); pointer-events: none; }
+.canvas .hit.current { background: rgba(255, 120, 0, .5); outline: 2px solid #e65c00; }
+#pdf-bar { display: flex; gap: .3em; align-items: center; font-size: .9em; }
+#pdf-bar button { font: inherit; padding: 0 .5em; cursor: pointer; }
+#pdf-bar #page-no { width: 4em; font: inherit; text-align: right; }
+#pdf-bar #find { width: 14em; font: inherit; margin-left: 1em; }
+#find-count { color: #666; min-width: 5em; }
 .canvas .mark { position: absolute; border: 2px solid #e6a800; background: rgba(230, 168, 0, .18); pointer-events: none; }
 .canvas .mark.point { width: 14px; height: 14px; margin: -7px 0 0 -7px; border-radius: 50%; }
 .canvas .mark.sel { border-color: #d00; }
