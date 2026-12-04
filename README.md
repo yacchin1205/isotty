@@ -76,6 +76,14 @@ isotty attach
 
 The shell runs in a tmux session named `isotty`, so detaching (`C-b d`) or losing the connection leaves the agents running, and the next `isotty attach` returns to them. `tmux: false` in `~/.isotty/attach.yaml` gives a plain shell instead. Any number of terminals can attach at once.
 
+Come back to the agent where it was:
+
+```bash
+isotty up --resume
+```
+
+With one agent configured, the terminal opens on its last conversation: on its window when the agent still runs, else resumed in a new one, or a new conversation when there is none. See [Agent design](docs/AGENT.md#resume).
+
 The port forwards and the services the host offers the agent, ep_weave, GitHub and the others below, are held by `isotty daemon`, one per host user, which `up` starts (on a Mac as a launchd agent). They are up while the VM runs, attached or not, as long as the host is awake and online; `isotty stop` takes them down. `isotty daemon status` shows how each project is held and what went wrong last, and the daemon logs to `~/.isotty/daemon.log`. See [Forward design](docs/FORWARD.md#the-host-daemon).
 
 Stop the VM for the night and keep everything else:
@@ -122,7 +130,7 @@ isotty --debug up
 
 ## Project Config
 
-`isotty up` brings the VM to what these files say on every run, a VM it creates and a VM that exists alike: what is missing is installed, and what is installed keeps its version. What is removed from them stays in the VM until `down`. An `up` that stopped part way leaves nothing the next `up` does not finish; it first waits for what the stopped one left running in the VM, up to 10 minutes, and `isotty up --ignore-running` goes on without waiting. See [VM design](docs/VM.md#up).
+`isotty up` brings the VM to what these files say on every run, a VM it creates and a VM that exists alike: what is missing is installed, and what is installed keeps its version; the agents update themselves (see [Agent design](docs/AGENT.md#updates)). What is removed from them stays in the VM until `down`. An `up` that stopped part way leaves nothing the next `up` does not finish; it first waits for what the stopped one left running in the VM, up to 10 minutes, and `isotty up --ignore-running` goes on without waiting. See [VM design](docs/VM.md#up).
 
 Optional apt packages:
 

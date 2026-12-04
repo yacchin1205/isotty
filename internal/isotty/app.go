@@ -113,7 +113,7 @@ func (a *App) Run(args []string) error {
 
 func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "Usage:")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] up [PATH] [--sync one-way-safe|two-way-safe] [--user <name>] [--no-attach]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] up [PATH] [--sync one-way-safe|two-way-safe] [--user <name>] [--no-attach] [--resume]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] attach [--user <name>] [--no-tmux]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] down [--force]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] stop")
@@ -205,6 +205,7 @@ func (a *App) runUp(args []string) error {
 	syncMode := fs.String("sync", defaultSyncMode, "synchronization mode")
 	user := fs.String("user", "", "SSH username to use for auto-attach")
 	noAttach := fs.Bool("no-attach", false, "do not attach after preparing the environment")
+	resume := fs.Bool("resume", false, "attach on the configured agent's last conversation, resuming it when its agent does not run")
 	ignoreRunning := fs.Bool("ignore-running", false, "go on without waiting for what an earlier, interrupted up left running in the VM; its steps may then not reach their result")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -214,6 +215,9 @@ func (a *App) runUp(args []string) error {
 	}
 	if *noAttach && *user != "" {
 		return errors.New("up does not accept --user with --no-attach")
+	}
+	if *noAttach && *resume {
+		return errors.New("up does not accept --resume with --no-attach: --resume opens the terminal on the conversation")
 	}
 	if fs.NArg() > 1 {
 		return errors.New("up accepts at most one path argument")
@@ -242,6 +246,12 @@ func (a *App) runUp(args []string) error {
 	cfg, err := LoadConfig(projectPath)
 	if err != nil {
 		return err
+	}
+	resumeAgent := ""
+	if *resume {
+		if resumeAgent, err = resumableAgent(cfg); err != nil {
+			return err
+		}
 	}
 
 	state, err := a.ensureEnvironment(cfg, *syncMode, *ignoreRunning)
@@ -272,7 +282,27 @@ func (a *App) runUp(args []string) error {
 	if *noAttach {
 		return nil
 	}
-	return a.attachToState(state, *user, false)
+	return a.attachToState(state, *user, false, resumeAgent)
+}
+
+// resumableAgent is the agent `up --resume` resumes: the one configured,
+// in the tmux attach. It is checked before up starts. See docs/AGENT.md.
+func resumableAgent(cfg Config) (string, error) {
+	if len(cfg.Runtime.Agents) != 1 {
+		return "", fmt.Errorf("up --resume needs exactly one agent in .isotty/agent.yaml, not %d: which one to resume would be a guess", len(cfg.Runtime.Agents))
+	}
+	homeDir, err := isottyHome()
+	if err != nil {
+		return "", err
+	}
+	shell, err := attachShellFor(homeDir, false)
+	if err != nil {
+		return "", err
+	}
+	if !shell.Tmux {
+		return "", errors.New("up --resume needs the tmux attach, and ~/.isotty/attach.yaml turns it off: a plain shell has no window to open on")
+	}
+	return cfg.Runtime.Agents[0], nil
 }
 
 func (a *App) runAudit(args []string) error {
@@ -437,7 +467,7 @@ func (a *App) runAttach(args []string) error {
 	if err := requireRunningInstance(state.GCPProjectID, state.Zone, state.InstanceName); err != nil {
 		return err
 	}
-	return a.attachToState(state, *user, *noTmux)
+	return a.attachToState(state, *user, *noTmux, "")
 }
 
 // requireRunningInstance refuses to attach to a VM that is stopped or in
@@ -458,8 +488,9 @@ func requireRunningInstance(projectID, zone, instanceName string) error {
 
 // attachToState opens a terminal into the VM. The forwards and the gateway
 // are the daemon's, which it holds while the VM runs; the attach makes
-// sure it runs and says how it holds the project.
-func (a *App) attachToState(state State, user string, noTmux bool) error {
+// sure it runs and says how it holds the project. With resumeAgent, the
+// terminal opens on that agent's last conversation.
+func (a *App) attachToState(state State, user string, noTmux bool, resumeAgent string) error {
 	homeDir, err := isottyHome()
 	if err != nil {
 		return err
@@ -479,6 +510,20 @@ func (a *App) attachToState(state State, user string, noTmux bool) error {
 	workspacePath, err := vmcfg.GetGCPWorkspacePath(conn)
 	if err != nil {
 		return err
+	}
+	if resumeAgent != "" {
+		var out string
+		if err := a.runPhase("Bringing %s's last conversation to the front", func() error {
+			var err error
+			out, err = a.auditTarget(conn).Capture(wake.ClientPath + " resume " + runtimecfg.ShellQuote(resumeAgent))
+			if err != nil {
+				return fmt.Errorf("resume %s: %w", resumeAgent, err)
+			}
+			return nil
+		}, resumeAgent); err != nil {
+			return err
+		}
+		a.phase("%s", strings.TrimSpace(out))
 	}
 	return a.attachTerminal(conn, state.ProjectHash, workspacePath, shell)
 }

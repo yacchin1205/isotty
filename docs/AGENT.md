@@ -48,6 +48,53 @@ Agent installation happens during `isotty up`.
 IsoTTY prepares the required Node.js runtime first, then installs the configured agent CLIs in the VM.
 Node.js is installed through the NodeSource apt repository.
 
+## Updates
+
+The agents update themselves, as they do on any machine: Claude Code and
+Codex install their new version with npm's global install when they start
+or run. `up` installs them once and leaves their version to them.
+
+So the CLIs are the VM user's to write. `up` installs them as that user
+under `/opt/isotty/npm`, sets npm's global prefix there, and links their
+commands into `/usr/local/bin`. npm's own global prefix is root's, which
+the agents cannot write, and an update there fails. The user can install
+as root anyway with sudo, so this gives the agents nothing they could not
+already do; it only lets their updaters do it.
+
+The CLIs are outside the home. `down` saves the agents' homes and the next
+`up` restores them, which would bring an old CLI back with them.
+
+A version change is not tied to `up`. An agent picks up a new version on
+its next start, a wake's resumed conversation among them, which is how its
+users run it elsewhere too.
+
+A VM whose agents an earlier `up` installed as root is moved over on its
+next `up`: that copy is uninstalled and the agents are installed again
+under the user's prefix, so one copy of each is left.
+
+## Resume
+
+`isotty up --resume` opens the terminal on the agent's last conversation,
+so coming back to the VM is one command whether the VM ran on, was stopped
+or was made again.
+
+- When a conversation of the agent still runs, its tmux window is the one
+  the terminal opens on, the one that ran last when there are several.
+  Nothing new is started: a second agent on the same conversation would
+  write it from two places. A conversation a wake resumed is found the same
+  way.
+- Otherwise the agent resumes its most recent conversation in the
+  workspace in a new window, with its own way to do so (`claude
+  --continue`, `codex resume --last`), and starts a new one when there is
+  none. Which conversations ran is known to isotty only while the VM's disk
+  lasts, but the conversations themselves are in the agents' homes, which
+  `down` saves and `up` restores, so the agent is the one that knows them.
+
+It takes exactly one configured agent: with two, which one the human meant
+is a guess. It needs the tmux attach, since a plain shell has no window to
+open on, and an attach, so not `--no-attach`. These are refused before `up`
+starts.
+
 ## Notifications
 
 An agent that finishes or waits for an answer rings the terminal bell. The
