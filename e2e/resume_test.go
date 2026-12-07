@@ -37,6 +37,9 @@ func TestResumeBringsTheLastConversationToTheFront(t *testing.T) {
 	h.mustVM("tmux new-window -d -t isotty -n earlier 'exec sleep 3600' && tmux new-window -d -t isotty -n later 'exec sleep 3600' && tmux new-window -t isotty -n other 'exec sleep 3600'")
 	record("conv-earlier", "earlier", 100)
 	record("conv-later", "later", 200)
+	// Another terminal's grouped session, at another window; tmux would
+	// take a pane's window to be in it.
+	h.mustVM("tmux new-session -d -t isotty -s other-terminal && tmux select-window -t other-terminal:other")
 	before := h.mustVM("tmux list-windows -t isotty | wc -l")
 
 	if out := h.mustVM("isotty-wake resume claude"); !strings.Contains(out, "conv-later runs; its window is in front") {

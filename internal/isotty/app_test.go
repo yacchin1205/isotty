@@ -40,10 +40,11 @@ func TestBuildAttachSSHArgs(t *testing.T) {
 }
 
 // Every terminal is alike: the first takes the session, one that attaches
-// while another is attached joins it as a grouped session.
+// while another is attached joins it as a grouped session, at the
+// session's current window.
 func TestAttachShellCommandInTmux(t *testing.T) {
 	want := "if tmux has-session -t isotty 2>/dev/null && [ -n \"$(tmux list-clients -t isotty)\" ]; then " +
-		"exec tmux new-session -t isotty -c /workspace ';' set-option destroy-unattached on; else " +
+		"exec tmux new-session -t isotty -c /workspace ';' select-window -t \":$(tmux display-message -p -t isotty '#{window_id}')\" ';' set-option destroy-unattached on; else " +
 		"BROWSER=/usr/local/bin/isotty-open exec tmux new-session -A -s isotty -c /workspace ';' set-environment -t isotty BROWSER /usr/local/bin/isotty-open; fi"
 	if got := attachShellCommand("/workspace", attachShell{Tmux: true}); got != want {
 		t.Fatalf("command = %q\nwant %q", got, want)

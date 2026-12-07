@@ -220,7 +220,12 @@ def cmd_resume(args):
         if pane is None:
             print(f"the conversation {state['session']} runs outside tmux; nothing to bring to the front")
             return
-        subprocess.run(['tmux', 'select-window', '-t', pane], check=True)
+        # The window is selected in the session the terminal attaches to or
+        # joins: a pane alone names whichever session of the group tmux
+        # picks, a grouped one of another terminal maybe.
+        window = subprocess.run(['tmux', 'display-message', '-p', '-t', pane, '#{window_id}'],
+                                check=True, capture_output=True, text=True).stdout.strip()
+        subprocess.run(['tmux', 'select-window', '-t', f'{TMUX_SESSION}:{window}'], check=True)
         subprocess.run(['tmux', 'select-pane', '-t', pane], check=True)
         print(f"the conversation {state['session']} runs; its window is in front")
         return
