@@ -1177,7 +1177,11 @@ func buildAttachSSHArgs(conn vmcfg.GCPConnection, workspacePath string, shell at
 // With tmux, a terminal attaches to the session named `isotty`, created
 // when missing. One that attaches while another is attached joins it as a
 // grouped session, which shares the windows but has its own current
-// window, and goes away when that terminal detaches.
+// window, and goes away when that terminal detaches. The joining one starts
+// at the session's current window, where `up --resume` put the
+// conversation, not at the first window, where tmux starts a new grouped
+// session; a terminal reattaching after the network dropped its connection
+// joins this way while the VM still counts the old one attached.
 func attachShellCommand(workspacePath string, shell attachShell) string {
 	env := "BROWSER=" + browser.ClientPath + " "
 	if !shell.Tmux {
@@ -1185,7 +1189,9 @@ func attachShellCommand(workspacePath string, shell attachShell) string {
 	}
 	create := env + "exec tmux new-session -A -s " + tmuxSession + " -c " + workspacePath +
 		" ';' set-environment -t " + tmuxSession + " BROWSER " + browser.ClientPath
-	join := "exec tmux new-session -t " + tmuxSession + " -c " + workspacePath + " ';' set-option destroy-unattached on"
+	join := "exec tmux new-session -t " + tmuxSession + " -c " + workspacePath +
+		" ';' select-window -t \":$(tmux display-message -p -t " + tmuxSession + " '#{window_id}')\"" +
+		" ';' set-option destroy-unattached on"
 	return "if tmux has-session -t " + tmuxSession + " 2>/dev/null && [ -n \"$(tmux list-clients -t " + tmuxSession + ")\" ]; then " + join + "; else " + create + "; fi"
 }
 
