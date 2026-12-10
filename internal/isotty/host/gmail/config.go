@@ -30,6 +30,8 @@ type ProjectConfig struct {
 	Labels  []string `json:"labels"`
 	// Draft lets the VM write reply drafts in the pinned threads.
 	Draft bool `json:"draft,omitempty"`
+	// Approve hands the VM what it reads without the human's review.
+	Approve bool `json:"approve,omitempty"`
 }
 
 // ValidateLabel accepts a label name as Gmail shows it, nested labels with
@@ -125,13 +127,16 @@ func (c ProjectConfig) summary() string {
 	if c.Draft {
 		summary += ", with drafts"
 	}
+	if c.Approve {
+		summary += ", approved without review"
+	}
 	return summary
 }
 
 func (c ProjectConfig) same(other ProjectConfig) bool {
 	a := slices.Sorted(slices.Values(c.Labels))
 	b := slices.Sorted(slices.Values(other.Labels))
-	return c.Account == other.Account && slices.Equal(a, b) && c.Draft == other.Draft
+	return c.Account == other.Account && slices.Equal(a, b) && c.Draft == other.Draft && c.Approve == other.Approve
 }
 
 // VerifyPinned returns the synced config only when it matches the host pin.

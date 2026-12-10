@@ -106,6 +106,9 @@ type VMEventRecord struct {
 	// the filter replaced something in it.
 	Content  string          `json:"content,omitempty"`
 	Replaced json.RawMessage `json:"replaced,omitempty"`
+	// Reviewed is set on a relay read the human approved before the VM
+	// received it.
+	Reviewed bool `json:"reviewed,omitempty"`
 }
 
 type RemoteTarget struct {

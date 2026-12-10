@@ -16,8 +16,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host/googleuser"
+	"github.com/yazawa/isotty/internal/isotty/host/review"
 	"golang.org/x/text/encoding/japanese"
 )
 
@@ -211,6 +213,7 @@ type testRelay struct {
 	server     *httptest.Server
 	deliveries []Delivery
 	failRecord bool
+	reviews    *review.Queue
 }
 
 func newTestRelay(t *testing.T) *testRelay {
@@ -218,11 +221,15 @@ func newTestRelay(t *testing.T) *testRelay {
 }
 
 func newTestRelayWith(t *testing.T, draft bool) *testRelay {
-	tr := &testRelay{google: newFakeGoogle(t)}
+	return newTestRelayReviewed(t, draft, true)
+}
+
+func newTestRelayReviewed(t *testing.T, draft, approve bool) *testRelay {
+	tr := &testRelay{google: newFakeGoogle(t), reviews: review.For(t.TempDir(), "p")}
 	tr.google.threads["18c1"] = inquiry()
 	private := message{ID: "18d9", ThreadID: "18c9", LabelIDs: []string{"Label_2"}}
 	tr.google.threads["18c9"] = thread{ID: "18c9", Messages: []message{private}}
-	handler, err := Handler(tr.google.account(), ProjectConfig{Account: me, Labels: []string{"isotty/問い合わせ"}, Draft: draft}, testSalt, func(d Delivery) error {
+	handler, err := Handler(tr.google.account(), ProjectConfig{Account: me, Labels: []string{"isotty/問い合わせ"}, Draft: draft, Approve: approve}, testSalt, tr.reviews, func(d Delivery) error {
 		if tr.failRecord {
 			return errors.New("disk full")
 		}
@@ -581,7 +588,7 @@ func TestHandlerNeedsTheGmailConsent(t *testing.T) {
 	f := newFakeGoogle(t)
 	account := f.account()
 	account.Scopes = []string{"openid", "email"}
-	if _, err := Handler(account, ProjectConfig{Account: me, Labels: []string{"a"}}, testSalt, nil); err == nil || !strings.Contains(err.Error(), "does not cover Gmail") {
+	if _, err := Handler(account, ProjectConfig{Account: me, Labels: []string{"a"}}, testSalt, review.For(t.TempDir(), "p"), nil); err == nil || !strings.Contains(err.Error(), "does not cover Gmail") {
 		t.Fatalf("Handler = %v", err)
 	}
 }
@@ -605,5 +612,117 @@ func TestRelaySaysTheConsentIsGone(t *testing.T) {
 	status, body := get(t, tr.server.URL+"/threads/18c1")
 	if status != 502 || !strings.Contains(body, "revoked or has expired") || !strings.Contains(body, "google-user login") {
 		t.Fatalf("after revoking = %d %s", status, body)
+	}
+}
+
+// waitReview polls the queue until the relay put a read before the human.
+func waitReview(t *testing.T, q *review.Queue) review.Summary {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		if pending := q.Pending(); len(pending) == 1 {
+			return pending[0]
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no read waits for review")
+	return review.Summary{}
+}
+
+func TestReadWaitsForTheHumansApproval(t *testing.T) {
+	tr := newTestRelayReviewed(t, false, false)
+	type result struct {
+		status int
+		body   string
+	}
+	done := make(chan result)
+	go func() {
+		status, body := get(t, tr.server.URL+"/threads/18c1")
+		done <- result{status, body}
+	}()
+	item := waitReview(t, tr.reviews)
+	shown, err := tr.reviews.Show(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(shown.Display, "見積もり") || !strings.Contains(shown.Display, "Person-") {
+		t.Fatalf("display = %q", shown.Display)
+	}
+	if len(tr.deliveries) != 0 {
+		t.Fatalf("recorded before approval: %+v", tr.deliveries)
+	}
+	if err := tr.reviews.Hide("見積もり"); err != nil {
+		t.Fatal(err)
+	}
+	if shown, _ := tr.reviews.Show(item.ID); strings.Contains(shown.Display, "見積もり") || !strings.Contains(shown.Display, "[hidden]") {
+		t.Fatalf("the hidden word shows: %q", shown.Display)
+	}
+	if err := tr.reviews.Decide(item.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if got.status != 200 || strings.Contains(got.body, "見積もり") || !strings.Contains(got.body, "[hidden]") {
+		t.Fatalf("read = %d %s", got.status, got.body)
+	}
+	if len(tr.deliveries) != 1 || !tr.deliveries[0].Reviewed || tr.deliveries[0].Content != got.body {
+		t.Fatalf("deliveries = %+v", tr.deliveries)
+	}
+	if len(tr.reviews.Pending()) != 0 {
+		t.Fatal("the decided read still waits")
+	}
+}
+
+func TestWithheldReadReachesTheVMAsARefusal(t *testing.T) {
+	tr := newTestRelayReviewed(t, false, false)
+	done := make(chan int)
+	go func() {
+		status, _ := get(t, tr.server.URL+"/threads?label="+url.QueryEscape("isotty/問い合わせ"))
+		done <- status
+	}()
+	item := waitReview(t, tr.reviews)
+	if err := tr.reviews.Decide(item.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if status := <-done; status != http.StatusForbidden {
+		t.Fatalf("status = %d", status)
+	}
+	if len(tr.deliveries) != 1 || !tr.deliveries[0].Withheld || tr.deliveries[0].Content != "" {
+		t.Fatalf("deliveries = %+v", tr.deliveries)
+	}
+}
+
+func TestReadNotYetReviewedTellsTheVMToAsk(t *testing.T) {
+	saved := reviewWait
+	reviewWait = 50 * time.Millisecond
+	t.Cleanup(func() { reviewWait = saved })
+	tr := newTestRelayReviewed(t, false, false)
+	status, body := get(t, tr.server.URL+"/threads/18c1")
+	if status != http.StatusConflict || !strings.Contains(body, "isotty review") {
+		t.Fatalf("read = %d %s", status, body)
+	}
+	// The same read joins the item still waiting, and gets the decision.
+	done := make(chan int)
+	reviewWait = 5 * time.Second
+	go func() {
+		status, _ := get(t, tr.server.URL+"/threads/18c1")
+		done <- status
+	}()
+	item := waitReview(t, tr.reviews)
+	time.Sleep(50 * time.Millisecond)
+	if err := tr.reviews.Decide(item.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if status := <-done; status != 200 {
+		t.Fatalf("status = %d", status)
+	}
+	if len(tr.reviews.Pending()) != 0 {
+		t.Fatalf("pending = %+v", tr.reviews.Pending())
+	}
+}
+
+func TestStatusAndDraftsDoNotWaitForReview(t *testing.T) {
+	tr := newTestRelayReviewed(t, true, false)
+	status, body := get(t, tr.server.URL+"/status")
+	if status != 200 || !strings.Contains(body, `"review":true`) {
+		t.Fatalf("status = %d %s", status, body)
 	}
 }

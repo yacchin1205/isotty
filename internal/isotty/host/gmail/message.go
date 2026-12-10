@@ -117,6 +117,7 @@ type view struct {
 	salt    []byte
 	account string
 	labels  []Label
+	hidden  []string
 	marks   []Mark
 }
 
@@ -152,7 +153,7 @@ func (v *view) people(field, value string) []string {
 }
 
 func (v *view) text(field, text string) string {
-	filtered, marks := v.filter.Text(text)
+	filtered, marks := v.filter.TextHiding(text, v.hidden)
 	for _, m := range marks {
 		m.Field = field
 		v.marks = append(v.marks, m)

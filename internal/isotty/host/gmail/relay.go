@@ -11,10 +11,12 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 	"github.com/yazawa/isotty/internal/isotty/host/googleuser"
 	"github.com/yazawa/isotty/internal/isotty/host/redact"
+	"github.com/yazawa/isotty/internal/isotty/host/review"
 )
 
 // Mark is one replacement in what the VM receives.
@@ -25,10 +27,14 @@ type Mark = redact.Mark
 // draft as the VM wrote it, and where the filter replaced something in a
 // read.
 type Delivery struct {
-	Draft   bool
-	Target  string
-	Content string
-	Marks   []Mark
+	Draft bool
+	// Reviewed: the human approved the answer in their review. Withheld:
+	// they kept it from the VM, and the record carries no content.
+	Reviewed bool
+	Withheld bool
+	Target   string
+	Content  string
+	Marks    []Mark
 }
 
 const (
@@ -48,6 +54,8 @@ type relay struct {
 	account string
 	pins    []string
 	draft   bool
+	approve bool
+	reviews *review.Queue
 	filter  *redact.Filter
 	salt    []byte
 	record  func(Delivery) error
@@ -59,7 +67,9 @@ type relay struct {
 // Handler serves reads of the threads under the pinned labels with the
 // account's consent; the host gateway mounts it under /gmail. Every answer
 // is passed to record before the VM gets it, and withheld when that fails.
-func Handler(account googleuser.Account, cfg ProjectConfig, salt []byte, record func(Delivery) error) (http.Handler, error) {
+// Reads wait for the human in reviews unless the project approved them in
+// advance; the words the human listed there are hidden either way.
+func Handler(account googleuser.Account, cfg ProjectConfig, salt []byte, reviews *review.Queue, record func(Delivery) error) (http.Handler, error) {
 	if account.Address != cfg.Account {
 		return nil, fmt.Errorf("the account %s is not the pinned %s", account.Address, cfg.Account)
 	}
@@ -70,7 +80,7 @@ func Handler(account googleuser.Account, cfg ProjectConfig, salt []byte, record 
 	if err != nil {
 		return nil, err
 	}
-	r := &relay{api: newAPI(account), account: account.Address, pins: cfg.Labels, draft: cfg.Draft, filter: filter, salt: salt, record: record}
+	r := &relay{api: newAPI(account), account: account.Address, pins: cfg.Labels, draft: cfg.Draft, approve: cfg.Approve, reviews: reviews, filter: filter, salt: salt, record: record}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", r.status)
 	mux.HandleFunc("GET /threads", r.threads)
@@ -97,15 +107,20 @@ func (r *relay) resolved(w http.ResponseWriter) ([]Label, bool) {
 	return r.labels, true
 }
 
-func (r *relay) newView(labels []Label) *view {
-	return &view{filter: r.filter, salt: r.salt, account: r.account, labels: labels}
+func (r *relay) newView(labels []Label, hidden []string) *view {
+	return &view{filter: r.filter, salt: r.salt, account: r.account, labels: labels, hidden: hidden}
 }
 
 func (r *relay) status(w http.ResponseWriter, req *http.Request) {
 	if _, ok := r.resolved(w); !ok {
 		return
 	}
-	r.deliverJSON(w, req, map[string]any{"labels": r.pins, "draft": r.draft}, nil)
+	rendered, err := renderJSON(map[string]any{"labels": r.pins, "draft": r.draft, "review": !r.approve}, nil, "")
+	if err != nil {
+		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	r.deliver(w, req, rendered, false)
 }
 
 // threads lists the threads under one pinned label, or under each of them
@@ -172,39 +187,48 @@ func (r *relay) threads(w http.ResponseWriter, req *http.Request) {
 		}
 		next = answer.NextPageToken
 	}
-	// Each summary keeps its own marks, numbered once the list is sorted.
-	type listed struct {
-		summary threadSummary
-		marks   []Mark
-	}
-	var all []listed
+	var fetched []thread
 	for _, id := range ids {
 		t, err := r.metadata(id)
 		if err != nil {
 			gateway.WriteError(w, http.StatusBadGateway, err.Error())
 			return
 		}
-		v := r.newView(labels)
-		all = append(all, listed{v.summary(t), v.marks})
+		fetched = append(fetched, t)
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].summary.Date > all[j].summary.Date })
-	if len(all) > limit {
-		all = all[:limit]
+	if len(targets) != 1 {
+		next = ""
 	}
-	summaries := []threadSummary{}
-	var marks []Mark
-	for i, l := range all {
-		summaries = append(summaries, l.summary)
-		for _, m := range l.marks {
-			m.Field = fmt.Sprintf("threads[%d].%s", i, m.Field)
-			marks = append(marks, m)
+	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
+		// Each summary keeps its own marks, numbered once the list is sorted.
+		type listed struct {
+			summary threadSummary
+			marks   []Mark
 		}
-	}
-	answer := map[string]any{"threads": summaries}
-	if len(targets) == 1 && next != "" {
-		answer["next_page"] = next
-	}
-	r.deliverJSON(w, req, answer, marks)
+		var all []listed
+		for _, t := range fetched {
+			v := r.newView(labels, hidden)
+			all = append(all, listed{v.summary(t), v.marks})
+		}
+		sort.SliceStable(all, func(i, j int) bool { return all[i].summary.Date > all[j].summary.Date })
+		if len(all) > limit {
+			all = all[:limit]
+		}
+		summaries := []threadSummary{}
+		var marks []Mark
+		for i, l := range all {
+			summaries = append(summaries, l.summary)
+			for _, m := range l.marks {
+				m.Field = fmt.Sprintf("threads[%d].%s", i, m.Field)
+				marks = append(marks, m)
+			}
+		}
+		answer := map[string]any{"threads": summaries}
+		if next != "" {
+			answer["next_page"] = next
+		}
+		return renderJSON(answer, marks, displayList(summaries, next))
+	})
 }
 
 func (r *relay) metadata(id string) (thread, error) {
@@ -250,17 +274,18 @@ func (r *relay) thread(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	v := r.newView(labels)
-	out := threadView{ID: t.ID}
-	for i, m := range t.Messages {
-		view, err := v.message(fmt.Sprintf("messages[%d]", i), m, r.attachmentData)
-		if err != nil {
-			gateway.WriteError(w, http.StatusBadGateway, err.Error())
-			return
+	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
+		v := r.newView(labels, hidden)
+		out := threadView{ID: t.ID}
+		for i, m := range t.Messages {
+			view, err := v.message(fmt.Sprintf("messages[%d]", i), m, r.attachmentData)
+			if err != nil {
+				return review.Rendered{}, err
+			}
+			out.Messages = append(out.Messages, view)
 		}
-		out.Messages = append(out.Messages, view)
-	}
-	r.deliverJSON(w, req, out, v.marks)
+		return renderJSON(out, v.marks, displayThread(out))
+	})
 }
 
 func (r *relay) attachmentData(messageID, attachmentID string) ([]byte, error) {
@@ -322,25 +347,68 @@ func (r *relay) attachment(w http.ResponseWriter, req *http.Request) {
 		gateway.WriteError(w, http.StatusBadGateway, fmt.Sprintf("read the text of part %s: %s", partID, err))
 		return
 	}
-	filtered, marks := r.filter.Text(text)
-	r.deliver(w, req, "text/plain; charset=utf-8", filtered, marks)
+	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
+		filtered, marks := r.filter.TextHiding(text, hidden)
+		return review.Rendered{ContentType: "text/plain; charset=utf-8", Content: filtered, Marks: marks, Display: filtered}, nil
+	})
 }
 
-func (r *relay) deliverJSON(w http.ResponseWriter, req *http.Request, value any, marks []Mark) {
+func renderJSON(value any, marks []Mark, display string) (review.Rendered, error) {
 	body, err := json.Marshal(value)
+	if err != nil {
+		return review.Rendered{}, err
+	}
+	return review.Rendered{ContentType: "application/json", Content: string(body), Marks: marks, Display: display}, nil
+}
+
+// reviewWait is how long a read waits for the human's review before the VM
+// is told to ask for it; the same read again finds the decision.
+var reviewWait = 10 * time.Minute
+
+// answer hands the VM the answer to its read: at once when the project
+// approved its reads in advance, and otherwise once the human approved it
+// in `isotty review`. The answer is rendered once first, so that one that
+// cannot be made fails now and not before the human.
+func (r *relay) answer(w http.ResponseWriter, req *http.Request, render review.Render) {
+	hidden, err := r.reviews.Hidden()
 	if err != nil {
 		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	r.deliver(w, req, "application/json", string(body), marks)
+	rendered, err := render(hidden)
+	if err != nil {
+		gateway.WriteError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	if r.approve {
+		r.deliver(w, req, rendered, false)
+		return
+	}
+	final, outcome, id, err := r.reviews.Wait(req.Context(), req.URL.RequestURI(), render, reviewWait)
+	if err != nil {
+		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	switch outcome {
+	case review.Approved:
+		r.deliver(w, req, final, true)
+	case review.Withheld:
+		if err := r.record(Delivery{Withheld: true, Target: req.URL.RequestURI()}); err != nil {
+			gateway.WriteError(w, http.StatusBadGateway, "the audit record of the refusal could not be written: "+err.Error())
+			return
+		}
+		gateway.WriteError(w, http.StatusForbidden, "the human withheld this answer in their review; do not try to read it another way")
+	default:
+		gateway.WriteError(w, http.StatusConflict, fmt.Sprintf("the answer waits for the human's review (#%d); ask the human to run `isotty review` in the project on the host, and read it again once they have", id))
+	}
 }
 
 // deliver records the answer and only then gives it to the VM.
-func (r *relay) deliver(w http.ResponseWriter, req *http.Request, contentType, content string, marks []Mark) {
-	if err := r.record(Delivery{Target: req.URL.RequestURI(), Content: content, Marks: marks}); err != nil {
+func (r *relay) deliver(w http.ResponseWriter, req *http.Request, rendered review.Rendered, reviewed bool) {
+	if err := r.record(Delivery{Reviewed: reviewed, Target: req.URL.RequestURI(), Content: rendered.Content, Marks: rendered.Marks}); err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, "the answer is withheld because its audit record could not be written: "+err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", contentType)
-	w.Write([]byte(content))
+	w.Header().Set("Content-Type", rendered.ContentType)
+	w.Write([]byte(rendered.Content))
 }

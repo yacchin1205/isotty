@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -39,6 +40,7 @@ const (
 	phoneMark  = "[phone]"
 	secretMark = "[secret]"
 	nameMark   = "[name]"
+	hiddenMark = "[hidden]"
 )
 
 // Mark is one replacement in what the VM receives: the field, as a JSON
@@ -112,7 +114,15 @@ type hit struct {
 // Text filters one text: contact details and secrets by pattern first,
 // then the names morphological analysis finds. The marks have no field.
 func (f *Filter) Text(text string) (string, []Mark) {
+	return f.TextHiding(text, nil)
+}
+
+// TextHiding filters one text as Text does, after hiding the words the
+// human listed, wherever they appear, Latin letters in any case: they are
+// what the filter itself missed.
+func (f *Filter) TextHiding(text string, hidden []string) (string, []Mark) {
 	var done []hit
+	text, done = replace(text, done, listedHits(text, hidden))
 	text, done = replace(text, done, f.contacts(text))
 	text, done = replace(text, done, f.secretHits(text))
 	text, done = replace(text, done, f.names(text))
@@ -184,7 +194,25 @@ func (f *Filter) names(text string) []hit {
 	return found
 }
 
-var markOf = map[string]string{"email": emailMark, "phone": phoneMark, "secret": secretMark, "name": nameMark}
+var markOf = map[string]string{"email": emailMark, "phone": phoneMark, "secret": secretMark, "name": nameMark, "hidden": hiddenMark}
+
+// listedHits finds the listed words, the longest first where two overlap.
+func listedHits(text string, words []string) []hit {
+	if len(words) == 0 {
+		return nil
+	}
+	sorted := slices.Clone(words)
+	sort.Slice(sorted, func(i, j int) bool { return len(sorted[i]) > len(sorted[j]) })
+	quoted := make([]string, len(sorted))
+	for i, w := range sorted {
+		quoted[i] = regexp.QuoteMeta(w)
+	}
+	var found []hit
+	for _, loc := range regexp.MustCompile(`(?i)`+strings.Join(quoted, "|")).FindAllStringIndex(text, -1) {
+		found = append(found, hit{loc[0], loc[1], "hidden"})
+	}
+	return found
+}
 
 // replace puts each kind's mark in place of the new hits that touch
 // neither an earlier replacement nor each other, and returns the text with

@@ -32,6 +32,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/google"
 	"github.com/yazawa/isotty/internal/isotty/host/redact"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
+	"github.com/yazawa/isotty/internal/isotty/host/review"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 	"github.com/yazawa/isotty/internal/isotty/host/wake"
 	"github.com/yazawa/isotty/internal/isotty/host/xcode"
@@ -101,6 +102,8 @@ func (a *App) Run(args []string) error {
 		return a.runDaemon(args[1:])
 	case "status":
 		return a.runStatus(args[1:])
+	case "review":
+		return a.runReview(args[1:])
 	case "list":
 		return a.runList(args[1:])
 	case "version":
@@ -121,6 +124,7 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] stop")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] schedule enable|disable|status|rerun")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] daemon status|restart|stop")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] review")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] audit logs [-f] [--archive <file>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] audit archive")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host forward add <name> --local-port <port> --remote-port <port>")
@@ -148,8 +152,8 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine remove --project <identifier>...")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine show")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail add --account <address> [--label <label>...] [--draft]")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail remove [--label <label>...] [--draft]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail add --account <address> [--label <label>...] [--draft] [--approve]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail remove [--label <label>...] [--draft] [--approve]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host docker add --repo <registry/path>... [--allow read|write]")
@@ -1106,20 +1110,24 @@ func (a *App) gmailHandler(cfg gmail.ProjectConfig, conn vmcfg.GCPConnection, pr
 			return err
 		}
 		eventType := "gmail-read"
-		if delivery.Draft {
+		switch {
+		case delivery.Draft:
 			eventType = "gmail-draft"
+		case delivery.Withheld:
+			eventType = "gmail-withheld"
 		}
 		event, err := runtimecfg.NewRelayVMEvent(projectHash, eventType, delivery.Target, delivery.Content, marks)
 		if err != nil {
 			return err
 		}
+		event.Reviewed = delivery.Reviewed
 		data, err := json.Marshal(event)
 		if err != nil {
 			return err
 		}
 		return vmcfg.RunGCPRemoteCommandWithInput(conn, runtimecfg.VMEventInputCommand(), bytes.NewReader(data))
 	}
-	handler, err := gmail.Handler(account, cfg, salt, record)
+	handler, err := gmail.Handler(account, cfg, salt, review.For(homeDir, projectHash), record)
 	if err != nil {
 		return nil, fmt.Errorf("gmail: %w", err)
 	}

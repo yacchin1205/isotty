@@ -27,6 +27,10 @@ UNREACHABLE = (
 )
 
 
+# A read may wait this long on the host for the human's review.
+REVIEW_WAIT = 600
+
+
 def api(path, params=None, raw=False, body=None):
     url = RELAY + path
     if params:
@@ -36,7 +40,7 @@ def api(path, params=None, raw=False, body=None):
         request = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST',
                                          headers={'Content-Type': 'application/json'})
     try:
-        with urllib.request.urlopen(request, timeout=600) as res:
+        with urllib.request.urlopen(request, timeout=REVIEW_WAIT + 60) as res:
             content = res.read()
     except urllib.error.HTTPError as e:
         raise SystemExit('isotty-gmail: ' + describe_http_error(e))
@@ -70,6 +74,10 @@ def cmd_status(args):
     for label in status['labels']:
         print(f"  {label}")
     print(f"drafts: {'allowed' if status.get('draft') else 'not allowed'}")
+    if status.get('review'):
+        print('review: every read waits until the human approves it in `isotty review` on the host')
+    else:
+        print('review: none')
 
 
 def cmd_list(args):

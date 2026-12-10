@@ -3,6 +3,7 @@ package redact
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -42,5 +43,26 @@ func TestPhonePattern(t *testing.T) {
 		if found := phonePattern.FindString("x " + other + " y"); found != "" {
 			t.Errorf("%q matched %q", other, found)
 		}
+	}
+}
+
+func TestTextHidingListedWords(t *testing.T) {
+	f, err := NewFilter()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, marks := f.TextHiding("申込者氏名（カナ）：ヤザワ サトシ 様、Yazawa さん 090-1234-5678", []string{"ヤザワ サトシ", "ヤザワ", "yazawa", "a.b"})
+	if text != "申込者氏名（カナ）：[hidden] 様、[hidden] さん [phone]" && text != "申込者氏名（[name]）：[hidden] 様、[hidden] さん [phone]" {
+		t.Fatalf("text = %q", text)
+	}
+	var kinds []string
+	for _, m := range marks {
+		kinds = append(kinds, m.Kind)
+	}
+	if !slices.Contains(kinds, "hidden") || !slices.Contains(kinds, "phone") {
+		t.Fatalf("marks = %+v", marks)
+	}
+	if text, _ := f.TextHiding("axb", []string{"a.b"}); text != "axb" {
+		t.Fatalf("a word is taken as a pattern: %q", text)
 	}
 }

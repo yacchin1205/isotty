@@ -333,7 +333,15 @@ isotty-gmail view <thread>
 isotty-gmail draft <thread> --body-file reply.txt   # waits in Gmail's drafts for you to send
 ```
 
-See [Gmail design](docs/GMAIL.md) and [Google user design](docs/GOOGLE_USER.md).
+The filter misses some names, so every answer the agent reads waits for you first, unless you pinned the project with `--approve`. Read them on the host:
+
+```bash
+isotty review    # in the project; a pager: a approves, r withholds, :word hides the word from now on, q leaves the rest waiting
+```
+
+What the filter replaced is shown in reverse video. A word you hide with `:` is hidden in every answer of the project from then on, kept on the host only, in `~/.isotty/projects/<hash>.hidden-words`.
+
+See [Gmail design](docs/GMAIL.md), [Review design](docs/REVIEW.md) and [Google user design](docs/GOOGLE_USER.md).
 
 Google:
 
@@ -646,6 +654,7 @@ IsoTTY stores local state under:
 * [Bitbucket design](docs/BITBUCKET.md)
 * [Redmine design](docs/REDMINE.md)
 * [Gmail design](docs/GMAIL.md)
+* [Review design](docs/REVIEW.md)
 * [Google user design](docs/GOOGLE_USER.md)
 * [Google design](docs/GOOGLE.md)
 * [AWS design](docs/AWS.md)

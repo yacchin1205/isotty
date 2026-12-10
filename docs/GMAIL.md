@@ -53,6 +53,9 @@ secrets are hidden, and every answer is recorded.
   Gmail, leaves Gmail unserved and named in `isotty daemon status`; the
   rest of the gateway, sync included, stays up. Logging out is an ordinary
   step, and must not take the project's other services with it.
+* Every read waits for the human's review unless the project is pinned
+  with `--approve` (see [REVIEW.md](REVIEW.md)): mail comes from people
+  outside, and the filter misses names the human can tell at a glance.
 * An access token Gmail refuses is dropped and a new one asked for once:
   Google refuses a revoked consent's tokens at once, long before they
   expire, and only the new token's refusal says why.

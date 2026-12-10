@@ -59,7 +59,12 @@ func (r *relay) createDraft(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	v := r.newView(labels)
+	hidden, err := r.reviews.Hidden()
+	if err != nil {
+		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	v := r.newView(labels, hidden)
 	target := -1
 	for i, m := range t.Messages {
 		if !v.fromMe(m.Payload.header("From")) {

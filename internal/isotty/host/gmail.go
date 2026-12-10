@@ -8,6 +8,7 @@ import (
 
 	"github.com/yazawa/isotty/internal/isotty/host/gmail"
 	"github.com/yazawa/isotty/internal/isotty/host/googleuser"
+	"github.com/yazawa/isotty/internal/isotty/host/review"
 )
 
 func runGmail(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
@@ -44,11 +45,12 @@ func gmailFlags(name string, args []string, stderr io.Writer, define func(*flag.
 func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	var labels specs
 	var address string
-	var draft bool
+	var draft, approve bool
 	fs, ok, err := gmailFlags("add", args, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&address, "account", "", "the address `isotty host google-user login` printed")
 		fs.Var(&labels, "label", "a label whose threads the VM may read, as Gmail shows it (repeatable)")
 		fs.BoolVar(&draft, "draft", false, "let the VM write reply drafts in those threads; it never sends")
+		fs.BoolVar(&approve, "approve", false, "hand the VM what it reads without your review in `isotty review`")
 	})
 	if err != nil || !ok {
 		return err
@@ -71,8 +73,8 @@ func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout
 	if cfg.Account != "" && cfg.Account != address {
 		return fmt.Errorf("this project reads %s; one project reads one account, so run `isotty host gmail clear` first to switch", cfg.Account)
 	}
-	if len(labels) == 0 && (len(cfg.Labels) == 0 || !draft) {
-		return errors.New("name at least one label with --label <label>, or allow drafts with --draft once labels are pinned")
+	if len(labels) == 0 && (len(cfg.Labels) == 0 || !draft && !approve) {
+		return errors.New("name at least one label with --label <label>, or --draft or --approve once labels are pinned")
 	}
 	account, err := googleuser.LoadAccount(homeDir, address)
 	if err != nil {
@@ -99,6 +101,10 @@ func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout
 		cfg.Draft = true
 		fmt.Fprintln(stdout, "Allowed reply drafts")
 	}
+	if approve && !cfg.Approve {
+		cfg.Approve = true
+		fmt.Fprintln(stdout, "The VM reads without your review from now on")
+	}
 	if err := gmail.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
@@ -109,16 +115,17 @@ func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout
 
 func runGmailRemove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	var labels specs
-	var draft bool
+	var draft, approve bool
 	fs, ok, err := gmailFlags("remove", args, stderr, func(fs *flag.FlagSet) {
 		fs.Var(&labels, "label", "a pinned label to remove (repeatable)")
 		fs.BoolVar(&draft, "draft", false, "stop letting the VM write drafts")
+		fs.BoolVar(&approve, "approve", false, "have every read wait for your review again")
 	})
 	if err != nil || !ok {
 		return err
 	}
-	if fs.NArg() != 0 || len(labels) == 0 && !draft {
-		return errors.New("name at least one label with --label <label>, or --draft")
+	if fs.NArg() != 0 || len(labels) == 0 && !draft && !approve {
+		return errors.New("name at least one label with --label <label>, or --draft or --approve")
 	}
 	cfg, err := gmail.LoadPin(homeDir, projectHash)
 	if err != nil {
@@ -136,6 +143,13 @@ func runGmailRemove(projectPath, projectHash, homeDir string, args []string, std
 		}
 		cfg.Draft = false
 		fmt.Fprintln(stdout, "Stopped reply drafts")
+	}
+	if approve {
+		if !cfg.Approve {
+			return errors.New("reads already wait for your review in this project")
+		}
+		cfg.Approve = false
+		fmt.Fprintln(stdout, "Every read waits for your review from now on")
 	}
 	if err := gmail.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
@@ -183,6 +197,7 @@ func runGmailShow(projectPath, projectHash, homeDir string, args []string, stdou
 	fmt.Fprintf(stdout, "pinned: %s\n", gmail.PinPath(homeDir, projectHash))
 	fmt.Fprintf(stdout, "credential: %s\n", googleuser.AccountPath(homeDir, cfg.Account))
 	fmt.Fprintf(stdout, "salt: %s\n", gmail.SaltPath(homeDir, projectHash))
+	fmt.Fprintf(stdout, "hidden words: %s\n", review.HiddenPath(homeDir, projectHash))
 	return nil
 }
 
@@ -193,4 +208,9 @@ func printGmail(w io.Writer, cfg gmail.ProjectConfig) {
 		fmt.Fprintf(w, "  %s\n", label)
 	}
 	fmt.Fprintf(w, "drafts: %t\n", cfg.Draft)
+	if cfg.Approve {
+		fmt.Fprintln(w, "review: none; the VM reads without it")
+	} else {
+		fmt.Fprintln(w, "review: every read waits for `isotty review`")
+	}
 }
