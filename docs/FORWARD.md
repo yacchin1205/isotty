@@ -94,6 +94,7 @@ host-side services to the VM on port 61001: [ep_weave](EPWEAVE.md) under
 `/epweave`, the [GitHub](GITHUB.md), [GitLab](GITLAB.md) and
 [Bitbucket](BITBUCKET.md) relays under `/github`, `/gitlab` and
 `/bitbucket`, the [Redmine](REDMINE.md) relay under `/redmine`, the
+[Gmail](GMAIL.md) relay under `/gmail`, the
 [Google token issuer](GOOGLE.md) under `/google`, the
 [AWS credentials issuer](AWS.md) under `/aws`, the relay to the
 [SSH hosts](SSH.md) under `/ssh`, the [wake](WAKE.md) requests of the

@@ -28,8 +28,11 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/gas"
 	"github.com/yazawa/isotty/internal/isotty/host/github"
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
+	"github.com/yazawa/isotty/internal/isotty/host/gmail"
 	"github.com/yazawa/isotty/internal/isotty/host/google"
+	"github.com/yazawa/isotty/internal/isotty/host/redact"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
+	"github.com/yazawa/isotty/internal/isotty/host/review"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 	"github.com/yazawa/isotty/internal/isotty/host/wake"
 	"github.com/yazawa/isotty/internal/isotty/host/xcode"
@@ -99,6 +102,8 @@ func (a *App) Run(args []string) error {
 		return a.runDaemon(args[1:])
 	case "status":
 		return a.runStatus(args[1:])
+	case "review":
+		return a.runReview(args[1:])
 	case "list":
 		return a.runList(args[1:])
 	case "version":
@@ -119,6 +124,7 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] stop")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] schedule enable|disable|status|rerun")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] daemon status|restart|stop")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] review")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] audit logs [-f] [--archive <file>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] audit archive")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host forward add <name> --local-port <port> --remote-port <port>")
@@ -146,6 +152,10 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine remove --project <identifier>...")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail add --account <address> [--label <label>...] [--draft] [--approve]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail remove [--label <label>...] [--draft] [--approve]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail clear")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host docker add --repo <registry/path>... [--allow read|write]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host docker remove --repo <registry/path>...")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host docker clear")
@@ -153,6 +163,9 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host google enable [--key <service-account.json> | --impersonate <service-account>] --scope <scope>...")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host google disable")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host google show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host google-user login <client JSON>")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host google-user logout <address>")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host google-user show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host aws enable --role-arn <arn> [--profile <name>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host aws disable")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host aws show")
@@ -754,7 +767,7 @@ func (a *App) bell() {
 
 // gatewayHandler mounts the host services the VM may use, which the daemon
 // serves while the VM runs.
-func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
+func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
 	mux := http.NewServeMux()
 	var services []string
 	if epweaveCfg != nil {
@@ -796,6 +809,14 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 		}
 		mux.Handle("/redmine/", http.StripPrefix("/redmine", handler))
 		services = append(services, "Redmine")
+	}
+	if gmailCfg != nil {
+		handler, err := a.gmailHandler(*gmailCfg, conn, projectHash)
+		if err != nil {
+			return nil, nil, err
+		}
+		mux.Handle("/gmail/", http.StripPrefix("/gmail", handler))
+		services = append(services, "Gmail")
 	}
 	if dockerCfg != nil {
 		handler, err := a.dockerHandler(*dockerCfg, projectHash, record, fail)
@@ -1062,6 +1083,53 @@ func (a *App) redmineHandler(cfg redmine.ProjectConfig, conn vmcfg.GCPConnection
 	handler, err := redmine.Handler(hostCfg, cfg, salt, record)
 	if err != nil {
 		return nil, fmt.Errorf("redmine: %w", err)
+	}
+	return handler, nil
+}
+
+// gmailHandler relays reads of the threads under the pinned Gmail labels
+// with the account's consent kept on the host, every answer filtered with
+// the project's salt and recorded in the VM event log before the VM gets
+// it, over stdin as the Redmine relay's are.
+func (a *App) gmailHandler(cfg gmail.ProjectConfig, conn vmcfg.GCPConnection, projectHash string) (http.Handler, error) {
+	homeDir, err := isottyHome()
+	if err != nil {
+		return nil, err
+	}
+	account, err := gmail.PinnedAccount(homeDir, cfg)
+	if err != nil {
+		return nil, err
+	}
+	salt, err := redact.LoadSalt(gmail.SaltPath(homeDir, projectHash))
+	if err != nil {
+		return nil, err
+	}
+	record := func(delivery gmail.Delivery) error {
+		marks, err := json.Marshal(delivery.Marks)
+		if err != nil {
+			return err
+		}
+		eventType := "gmail-read"
+		switch {
+		case delivery.Draft:
+			eventType = "gmail-draft"
+		case delivery.Withheld:
+			eventType = "gmail-withheld"
+		}
+		event, err := runtimecfg.NewRelayVMEvent(projectHash, eventType, delivery.Target, delivery.Content, marks)
+		if err != nil {
+			return err
+		}
+		event.Reviewed = delivery.Reviewed
+		data, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		return vmcfg.RunGCPRemoteCommandWithInput(conn, runtimecfg.VMEventInputCommand(), bytes.NewReader(data))
+	}
+	handler, err := gmail.Handler(account, cfg, salt, review.For(homeDir, projectHash), record)
+	if err != nil {
+		return nil, fmt.Errorf("gmail: %w", err)
 	}
 	return handler, nil
 }

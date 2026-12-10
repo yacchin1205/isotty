@@ -37,28 +37,6 @@ func TestHostConfig(t *testing.T) {
 	}
 }
 
-func TestSalt(t *testing.T) {
-	path := SaltPath(t.TempDir(), "hash")
-	first, err := LoadSalt(path)
-	if err != nil || len(first) != saltSize {
-		t.Fatalf("LoadSalt = %x, %v", first, err)
-	}
-	info, err := os.Stat(path)
-	if err != nil || info.Mode().Perm() != 0o600 {
-		t.Fatalf("salt file = %v, %v", info, err)
-	}
-	again, err := LoadSalt(path)
-	if err != nil || string(again) != string(first) {
-		t.Fatalf("LoadSalt again = %x, %v", again, err)
-	}
-	if err := os.WriteFile(path, []byte("short"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadSalt(path); err == nil || !strings.Contains(err.Error(), "not a salt") {
-		t.Fatalf("short salt = %v", err)
-	}
-}
-
 func TestPinnedProjects(t *testing.T) {
 	home, project := t.TempDir(), t.TempDir()
 	if cfg, err := LoadPinned(project, "hash", home); err != nil || cfg != nil {

@@ -106,6 +106,9 @@ type VMEventRecord struct {
 	// the filter replaced something in it.
 	Content  string          `json:"content,omitempty"`
 	Replaced json.RawMessage `json:"replaced,omitempty"`
+	// Reviewed is set on a relay read the human approved before the VM
+	// received it.
+	Reviewed bool `json:"reviewed,omitempty"`
 }
 
 type RemoteTarget struct {
@@ -222,7 +225,15 @@ func NewForgeVMEvent(projectHash, forge, operation, repo, target string) (VMEven
 // read at target, after the filter, and where the filter replaced
 // something in it.
 func NewRedmineVMEvent(projectHash, target, content string, replaced json.RawMessage) (VMEventRecord, error) {
-	record, err := newVMEvent(projectHash, "redmine-read")
+	return NewRelayVMEvent(projectHash, "redmine-read", target, content, replaced)
+}
+
+// NewRelayVMEvent records what passed between a filtering relay and the
+// VM: for a read ("redmine-read", "gmail-read") what the relay handed the
+// VM, after the filter, and where the filter replaced something in it; for
+// a write ("gmail-draft") what the VM sent.
+func NewRelayVMEvent(projectHash, eventType, target, content string, replaced json.RawMessage) (VMEventRecord, error) {
+	record, err := newVMEvent(projectHash, eventType)
 	if err != nil {
 		return VMEventRecord{}, err
 	}

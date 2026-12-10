@@ -27,6 +27,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
+	"github.com/yazawa/isotty/internal/isotty/host/review"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 	"github.com/yazawa/isotty/internal/isotty/host/wake"
 	"github.com/yazawa/isotty/internal/isotty/opeco"
@@ -97,6 +98,8 @@ type holdStatus struct {
 	Forwards    []string  `json:"forwards,omitempty"`
 	LastError   string    `json:"last_error,omitempty"`
 	Since       time.Time `json:"since"`
+	// Reviews counts the answers waiting for the human's review.
+	Reviews int `json:"reviews,omitempty"`
 }
 
 type daemon struct {
@@ -494,7 +497,7 @@ func (h *hold) serve(cfg hostConfig, state State, conn vmcfg.GCPConnection, file
 	if cfg.ssh != nil {
 		relay.relay = sshhost.NewRelay(*cfg.ssh)
 	}
-	handler, services, err := h.d.a.gatewayHandler(conn, state.ProjectHash, files, cfg.epweave, cfg.github, cfg.gitlab, cfg.bitbucket, cfg.redmine, cfg.docker, cfg.google, cfg.aws, cfg.gas, cfg.dns, cfg.child, cfg.xcode, relay.relay, record, fail)
+	handler, services, err := h.d.a.gatewayHandler(conn, state.ProjectHash, files, cfg.epweave, cfg.github, cfg.gitlab, cfg.bitbucket, cfg.redmine, cfg.gmail, cfg.docker, cfg.google, cfg.aws, cfg.gas, cfg.dns, cfg.child, cfg.xcode, relay.relay, record, fail)
 	if err != nil {
 		relay.Close()
 		return nil, err
@@ -764,6 +767,9 @@ func (d *daemon) control() http.Handler {
 			statuses = append(statuses, h.snapshot())
 		}
 		d.mu.Unlock()
+		for i := range statuses {
+			statuses[i].Reviews = len(review.For(d.homeDir, statuses[i].ProjectHash).Pending())
+		}
 		sort.Slice(statuses, func(i, j int) bool { return statuses[i].ProjectPath < statuses[j].ProjectPath })
 		gateway.WriteJSON(w, http.StatusOK, statuses)
 	})
@@ -776,6 +782,7 @@ func (d *daemon) control() http.Handler {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	reviewControl(mux, d.homeDir)
 	mux.HandleFunc("POST /stop", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 		go d.halt()
@@ -794,7 +801,11 @@ func daemonClient(homeDir string) *http.Client {
 }
 
 func daemonCall(homeDir, method, path string) (*http.Response, error) {
-	req, err := http.NewRequest(method, "http://isotty-daemon"+path, nil)
+	return daemonCallBody(homeDir, method, path, nil)
+}
+
+func daemonCallBody(homeDir, method, path string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequest(method, "http://isotty-daemon"+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -963,6 +974,9 @@ func (a *App) printDaemonStatus(statuses []holdStatus) {
 		}
 		for _, r := range s.Refused {
 			fmt.Fprintf(a.stdout, "  %s\n", r)
+		}
+		if s.Reviews > 0 {
+			fmt.Fprintf(a.stdout, "  reviews waiting: %d (run `isotty review` in the project)\n", s.Reviews)
 		}
 		if s.LastError != "" {
 			fmt.Fprintf(a.stdout, "  last error: %s\n", s.LastError)

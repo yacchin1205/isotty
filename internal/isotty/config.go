@@ -19,6 +19,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/gas"
 	"github.com/yazawa/isotty/internal/isotty/host/github"
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
+	"github.com/yazawa/isotty/internal/isotty/host/gmail"
 	"github.com/yazawa/isotty/internal/isotty/host/google"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
@@ -46,6 +47,8 @@ type Config struct {
 	Bitbucket *bitbucket.ProjectConfig
 	// Redmine is nil when the project has no pinned Redmine project.
 	Redmine *redmine.ProjectConfig
+	// Gmail is nil when the project pins no Gmail label.
+	Gmail *gmail.ProjectConfig
 	// Docker is nil when the project has no pinned image repository.
 	Docker *docker.ProjectConfig
 	// Google is nil when the project has not enabled the Google token gateway.
@@ -109,6 +112,10 @@ func LoadConfig(projectPath string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	gmailConfig, err := gmail.LoadPinned(projectPath, projectHash, homeDir)
+	if err != nil {
+		return Config{}, err
+	}
 	dockerConfig, err := docker.Kind.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
@@ -160,6 +167,7 @@ func LoadConfig(projectPath string) (Config, error) {
 		GitLab:       gitlabConfig,
 		Bitbucket:    bitbucketConfig,
 		Redmine:      redmineConfig,
+		Gmail:        gmailConfig,
 		Docker:       dockerConfig,
 		Google:       googleConfig,
 		AWS:          awsConfig,

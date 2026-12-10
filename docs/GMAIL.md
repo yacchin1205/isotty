@@ -1,0 +1,86 @@
+# Gmail Design
+
+The agent in the VM reads the Gmail threads under the labels the human
+pinned, and writes reply drafts there when the human allows it, through a
+relay in the host gateway, with the answers filtered on the host as the
+[Redmine](REDMINE.md) relay's are.
+
+## Purpose
+
+A mailbox holds what must not reach the agent: password resets, one-time
+codes, other people's business. Gmail's read scope covers the whole
+mailbox, and Google has nothing narrower. So the token stays on the host,
+and the relay narrows what the VM may read to the labels the human chose,
+which the human already knows how to fill by hand or with Gmail's filters.
+
+Mail is also written by people outside, to whom the agent owes nothing,
+and the people in it are the human's correspondents. So it passes the
+same filter as Redmine's: people get pseudonyms, contact details and
+secrets are hidden, and every answer is recorded.
+
+## Decisions
+
+* The account is one the human logged in with `isotty host google-user
+  login` (see [GOOGLE_USER.md](GOOGLE_USER.md)). `add` asks for Gmail's
+  scopes on top of it the first time, so an account used for other
+  services never grants Gmail unless a project pins it.
+* The scopes are `gmail.readonly` and `gmail.compose`, the latter for
+  reply drafts. `gmail.compose` can also send at Google, but the relay
+  offers only the draft, and the token never leaves the host, so the
+  human is the one who sends.
+* Drafts are allowed per project with `add --draft`: a project may only
+  need to read.
+* A draft replies to the latest message in the thread from someone other
+  than the human, to its Reply-To or else its From, in the same thread
+  with In-Reply-To and References. The VM gives the body only, so it
+  needs no address and cannot write to anyone the thread does not name.
+  Only the sender is addressed, not everyone in Cc: widening a reply is
+  for the human to do in Gmail.
+* The body goes into the draft as the VM wrote it, and no name is put
+  back for a pseudonym. A name put back would sit in the thread, where
+  the VM reads it again unfiltered when the filter does not know it; the
+  human, who reads the draft before sending it anyway, fills names in.
+* A draft is recorded before it is written, with the body as the VM wrote
+  it, so that no write goes unaccounted.
+* `add` asks Gmail for the account's address and the labels, and pins
+  nothing when that fails: the consent passes without the Gmail API
+  enabled in the client's project, and every read would then fail. The
+  failure names the page that enables it.
+* A project pins one account, as it pins one Google service account: the
+  same Mac may hold a personal and a Workspace account for different
+  projects.
+* A pinned account that is logged out, or whose consent does not cover
+  Gmail, leaves Gmail unserved and named in `isotty daemon status`; the
+  rest of the gateway, sync included, stays up. Logging out is an ordinary
+  step, and must not take the project's other services with it.
+* Every read waits for the human's review unless the project is pinned
+  with `--approve` (see [REVIEW.md](REVIEW.md)): mail comes from people
+  outside, and the filter misses names the human can tell at a glance.
+* An access token Gmail refuses is dropped and a new one asked for once:
+  Google refuses a revoked consent's tokens at once, long before they
+  expire, and only the new token's refusal says why.
+* The labels are pinned by name, as the human sees them, and found by id
+  when the relay first needs them. The list asks Gmail with the label's id
+  as `labelIds`, which Gmail applies itself, so a search the VM passes can
+  narrow the list but not reach beyond the label.
+* A thread is shown whole when one of its messages carries a pinned label:
+  Gmail labels messages, and the human's own replies carry none, but a
+  reply cannot be written without them. A thread with none is refused,
+  attachments included.
+* Every address is a pseudonym keyed with the project's salt, `Me` for the
+  account's own, so the agent can tell who wrote what and whether the human
+  already replied. Display names are dropped, not filtered: the address
+  is the person, and the name is what the filter would hide.
+* The body is the text part, or the HTML part with its tags dropped when
+  there is none. Gmail hands a message's text parts over in UTF-8, whatever
+  charset they declare, so they are read as UTF-8 and refused when they are
+  not: decoded the wrong way, names pass the filter as mojibake.
+  Attachments come as they were sent, and are decoded by the charset they
+  declare, refused when a byte does not decode, as Redmine's text
+  attachments are.
+* Attachments are named by part id, since Gmail's attachment ids change
+  from one read to the next. Text, PDF and image attachments pass as their
+  text, as Redmine's do; the file itself never does.
+
+The record is the VM's own account, as the Redmine relay's is (see
+[AUDIT.md](AUDIT.md)).

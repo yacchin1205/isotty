@@ -442,19 +442,3 @@ func TestRelayNamesTheMissingTool(t *testing.T) {
 		t.Fatalf("pdf without poppler = %d %s", status, body)
 	}
 }
-
-func TestPhonePattern(t *testing.T) {
-	for _, phone := range []string{"03-1234-5678", "0120-123-456", "090 1234 5678", "090(1234)5678", "(03)1234-5678", "09012345678", "0312345678", "+81-90-1234-5678", "+819012345678", "+81 (0)3 1234 5678"} {
-		if found := phonePattern.FindString("tel " + phone + " ok"); found != phone {
-			t.Errorf("%q found as %q", phone, found)
-		}
-	}
-	if found := phonePattern.FindString("Suzuki (090-9876-5432) confirmed"); found != "090-9876-5432" {
-		t.Errorf("a number in parentheses found as %q", found)
-	}
-	for _, other := range []string{"2026-11-17", "v0.12.3", "0157-3310", "1234-5678"} {
-		if found := phonePattern.FindString("x " + other + " y"); found != "" {
-			t.Errorf("%q matched %q", other, found)
-		}
-	}
-}

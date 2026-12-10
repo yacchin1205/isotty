@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host"
+	"github.com/yazawa/isotty/internal/isotty/host/gmail"
+	"github.com/yazawa/isotty/internal/isotty/host/googleuser"
 	vmcfg "github.com/yazawa/isotty/internal/isotty/vm"
 )
 
@@ -105,6 +107,37 @@ func TestLoadHostConfigNamesWhatItRefuses(t *testing.T) {
 	}
 	if len(cfg.refused) != 1 || cfg.forwards.Forwards == nil {
 		t.Fatalf("more than GitHub was refused: %v", cfg.refused)
+	}
+}
+
+// A Gmail account logged out on the host leaves Gmail unserved, and the
+// rest of the gateway up.
+func TestLoadHostConfigRefusesGmailOfALoggedOutAccount(t *testing.T) {
+	home, project := t.TempDir(), t.TempDir()
+	t.Setenv("ISOTTY_HOME", home)
+	pinned := gmail.ProjectConfig{Account: "me@example.com", Labels: []string{"isotty/inquiries"}}
+	if err := gmail.Save(project, "abc", home, pinned); err != nil {
+		t.Fatal(err)
+	}
+	cfg := loadHostConfig(project, State{ProjectPath: project, ProjectHash: "abc"}, home)
+	if cfg.gmail != nil || len(cfg.refused) != 1 || !strings.Contains(cfg.describeRefused(), "Gmail not served") || !strings.Contains(cfg.describeRefused(), "google-user login") {
+		t.Fatalf("logged out: gmail %v, refused %v", cfg.gmail, cfg.refused)
+	}
+	account := googleuser.Account{Address: "me@example.com", ClientID: "id", AuthURI: "https://a", TokenURI: "https://t", RefreshToken: "r", Scopes: []string{"openid"}}
+	if err := googleuser.SaveAccount(home, account); err != nil {
+		t.Fatal(err)
+	}
+	cfg = loadHostConfig(project, State{ProjectPath: project, ProjectHash: "abc"}, home)
+	if cfg.gmail != nil || !strings.Contains(cfg.describeRefused(), "does not cover Gmail") {
+		t.Fatalf("without Gmail's consent: gmail %v, refused %v", cfg.gmail, cfg.refused)
+	}
+	account.Scopes = append(account.Scopes, gmail.Scopes...)
+	if err := googleuser.SaveAccount(home, account); err != nil {
+		t.Fatal(err)
+	}
+	cfg = loadHostConfig(project, State{ProjectPath: project, ProjectHash: "abc"}, home)
+	if cfg.gmail == nil || len(cfg.refused) != 0 {
+		t.Fatalf("logged in: gmail %v, refused %v", cfg.gmail, cfg.refused)
 	}
 }
 
