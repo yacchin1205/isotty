@@ -5,7 +5,6 @@
 package redmine
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
+	"github.com/yazawa/isotty/internal/isotty/host/redact"
 	"sigs.k8s.io/yaml"
 )
 
@@ -83,9 +83,6 @@ func SaveHostConfig(homeDir string, cfg HostConfig) error {
 	return os.WriteFile(path, data, 0o600)
 }
 
-// saltSize is the length of the salt the pseudonyms are keyed with.
-const saltSize = 32
-
 // SaltPath is the project's salt, on the host only: with it, a pseudonym
 // leads back to the Redmine user id.
 func SaltPath(homeDir, projectHash string) string {
@@ -94,27 +91,7 @@ func SaltPath(homeDir, projectHash string) string {
 
 // LoadSalt reads the project's salt, making one the first time.
 func LoadSalt(path string) ([]byte, error) {
-	salt, err := os.ReadFile(path)
-	if os.IsNotExist(err) {
-		salt = make([]byte, saltSize)
-		if _, err := rand.Read(salt); err != nil {
-			return nil, err
-		}
-		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-			return nil, fmt.Errorf("create %s: %w", filepath.Dir(path), err)
-		}
-		if err := os.WriteFile(path, salt, 0o600); err != nil {
-			return nil, err
-		}
-		return salt, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", path, err)
-	}
-	if len(salt) != saltSize {
-		return nil, fmt.Errorf("%s holds %d bytes, not a salt of %d", path, len(salt), saltSize)
-	}
-	return salt, nil
+	return redact.LoadSalt(path)
 }
 
 func ProjectConfigPath(projectPath string) string {

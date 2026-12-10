@@ -11,12 +11,12 @@ deriving DecidableEq, Repr
 
 def allAgents : List Agent := [.claude, .codex]
 
-inductive Client | epweave | github | gitlab | bitbucket | redmine | docker | google | aws | gas | dns | child | xcode
+inductive Client | epweave | github | gitlab | bitbucket | redmine | gmail | docker | google | aws | gas | dns | child | xcode
   | ssh | «open» | sync | opeco | audit | idle | wake
 deriving DecidableEq, Repr
 
 def allClients : List Client :=
-  [.epweave, .github, .gitlab, .bitbucket, .redmine, .docker, .google, .aws, .gas, .dns, .child, .xcode,
+  [.epweave, .github, .gitlab, .bitbucket, .redmine, .gmail, .docker, .google, .aws, .gas, .dns, .child, .xcode,
    .ssh, .open, .sync, .opeco, .audit, .idle, .wake]
 
 /-- The paths of an agent's home that its saved state restores. -/

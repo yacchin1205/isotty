@@ -309,6 +309,32 @@ isotty-redmine issue view 101
 
 See [Redmine design](docs/REDMINE.md).
 
+Gmail:
+
+The agent can read the Gmail threads under the labels you name, and write reply drafts there if you allow it, filtered on the host as Redmine's answers are: every address is a pseudonym (`Me` for yours), and names, contact details and secrets in the text are hidden. It uses your own Google account, signed in on the host with `isotty host google-user login`, with an OAuth client you make for yourself in Google Auth Platform's Personal mode, which needs no verification by Google; `isotty host google-user login --help` shows how. The token stays on the host.
+
+```bash
+isotty host google-user login ~/Downloads/client_secret_XXXX.json   # once per account
+isotty host gmail add --account you@example.com --label isotty/inquiries --draft   # asks for Gmail's scopes the first time; --draft: reply drafts, never sent
+isotty up
+```
+
+`google-user login` keeps the token in `~/.isotty/google-user/<address>.json`. The project setting is stored in:
+
+```text
+./.isotty/gmail.yaml
+```
+
+Inside the VM:
+
+```bash
+isotty-gmail list --query is:unread
+isotty-gmail view <thread>
+isotty-gmail draft <thread> --body-file reply.txt   # waits in Gmail's drafts for you to send
+```
+
+See [Gmail design](docs/GMAIL.md) and [Google user design](docs/GOOGLE_USER.md).
+
 Google:
 
 The agent in the VM can use Google Docs, Sheets, Forms, Google Cloud and other Google APIs as a service account you choose, for what is shared with that account or granted to it and the scopes you pin.
@@ -619,6 +645,8 @@ IsoTTY stores local state under:
 * [GitLab design](docs/GITLAB.md)
 * [Bitbucket design](docs/BITBUCKET.md)
 * [Redmine design](docs/REDMINE.md)
+* [Gmail design](docs/GMAIL.md)
+* [Google user design](docs/GOOGLE_USER.md)
 * [Google design](docs/GOOGLE.md)
 * [AWS design](docs/AWS.md)
 * [Apps Script design](docs/GAS.md)

@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
+	"github.com/yazawa/isotty/internal/isotty/host/redact"
 )
 
 // maxAttachment bounds what is downloaded for one attachment.
@@ -348,7 +349,7 @@ func (r *relay) serveAttachment(w http.ResponseWriter, req *http.Request, listed
 	}
 	isPDF := found.ContentType == "application/pdf"
 	isText := strings.HasPrefix(found.ContentType, "text/") || found.ContentType == "application/json"
-	if !isPDF && !isText && !imageTypes[found.ContentType] {
+	if !isPDF && !isText && !redact.IsImage(found.ContentType) {
 		gateway.WriteError(w, http.StatusUnsupportedMediaType, fmt.Sprintf("attachment %s is %s; only text, PDF and image attachments pass the filter", aid, found.ContentType))
 		return
 	}
@@ -359,11 +360,11 @@ func (r *relay) serveAttachment(w http.ResponseWriter, req *http.Request, listed
 	}
 	var text string
 	if isText {
-		if text, err = decodeText(content); err != nil {
+		if text, err = redact.DecodeText(content); err != nil {
 			gateway.WriteError(w, http.StatusUnsupportedMediaType, fmt.Sprintf("attachment %s: %s", aid, err))
 			return
 		}
-	} else if text, err = extractText(content, isPDF); err != nil {
+	} else if text, err = redact.ExtractText(content, isPDF); err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, fmt.Sprintf("read the text of attachment %s: %s", aid, err))
 		return
 	}

@@ -1,4 +1,4 @@
-package redmine
+package redact
 
 import (
 	"bytes"
@@ -31,12 +31,18 @@ var imageTypes = map[string]bool{
 	"image/tiff": true, "image/bmp": true, "image/webp": true,
 }
 
-// extractText turns a PDF or an image into its text on the host, so that
+// IsImage reports whether the content type is an image format Tesseract
+// reads, which ExtractText turns into text.
+func IsImage(contentType string) bool {
+	return imageTypes[contentType]
+}
+
+// ExtractText turns a PDF or an image into its text on the host, so that
 // the text filter can read it: the text layer of each PDF page, OCR for a
 // page without one and for an image. The tools are poppler's pdftotext
 // and pdftoppm, and tesseract with the jpn model.
-func extractText(content []byte, isPDF bool) (string, error) {
-	dir, err := os.MkdirTemp("", "isotty-redmine-")
+func ExtractText(content []byte, isPDF bool) (string, error) {
+	dir, err := os.MkdirTemp("", "isotty-extract-")
 	if err != nil {
 		return "", err
 	}
@@ -72,14 +78,14 @@ func extractText(content []byte, isPDF bool) (string, error) {
 	return strings.Join(pages, "\f"), nil
 }
 
-// decodeText turns a text attachment into UTF-8, so that the filter reads
+// DecodeText turns a text attachment into UTF-8, so that the filter reads
 // what the VM would: UTF-8 as it is, UTF-16 by its byte order mark, and
 // otherwise Shift_JIS or EUC-JP when exactly one of them decodes it
 // without an error. A text both decode, or neither, is refused rather
 // than guessed: decoded the wrong way, its names would pass as mojibake.
 // So is one with NUL bytes, which UTF-16 without a byte order mark has
 // and UTF-8 lets through.
-func decodeText(content []byte) (string, error) {
+func DecodeText(content []byte) (string, error) {
 	if bytes.HasPrefix(content, []byte{0xFF, 0xFE}) || bytes.HasPrefix(content, []byte{0xFE, 0xFF}) {
 		return decodeStrict(unicode.UTF16(unicode.BigEndian, unicode.ExpectBOM), content)
 	}
