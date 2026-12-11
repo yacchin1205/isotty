@@ -157,9 +157,40 @@ change means running `isotty host google enable` on the host again.
 * the `isotty-google` skill for each agent in `agent.yaml`, under
   `~/.claude/skills/` for Claude and `~/.codex/skills/` for Codex
 
-Tools must accept the token from that variable. For the `googleapis` Node
-library that is an `OAuth2` client with `setCredentials({access_token})` in
+Tools must accept the token from that variable, or find it through
+Application Default Credentials. For the `googleapis` Node library the
+former is an `OAuth2` client with `setCredentials({access_token})` in
 place of `GoogleAuth`; the shinshu-workflow CLIs get that change.
+
+The Firebase CLI reads only its own login, a long-lived refresh token, a
+key file, or Application Default Credentials, so `exec` also sets
+`GCE_METADATA_HOST` and `GCE_METADATA_IP` to the gateway, which answers
+under `/computeMetadata/v1` as Compute Engine's metadata server does: the
+pinned service account's address and the same tokens `/token` gives.
+Decisions:
+
+* The metadata server, and not a key file or a refresh token, because it
+  is the one way into Application Default Credentials that takes a
+  short-lived token from somewhere else; the other two would put a
+  long-lived credential in the VM.
+* Only under `exec`, so that a tool run outside it still finds nothing,
+  as before.
+* The token carries the pinned scopes whatever scopes the client asks
+  for, as the real server's carries the instance's. The Firebase CLI needs
+  `cloud-platform`.
+* A token handed there lasts at least 30 minutes more, minted anew when
+  the one in hand does not, where `/token` hands one on until 5 minutes
+  before it expires. The Firebase CLI takes its token once for the whole
+  command and cannot renew it from Application Default Credentials, so a
+  deploy that outlasted its token would fail halfway.
+* The project is not answered: the gateway does not know which project a
+  tool means, and the Firebase CLI takes it from `--project` or
+  `.firebaserc`.
+* A request without `Metadata-Flavor: Google` is refused, as the real
+  server refuses it.
+
+The `firebase` tool bundle (see [TOOLS.md](TOOLS.md)) installs the
+Firebase CLI.
 
 ## Audit
 

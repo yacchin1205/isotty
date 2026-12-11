@@ -79,3 +79,12 @@ python3 -c "import pdfplumber; print(pdfplumber.__version__)"
 New bundles are registered in `internal/isotty/runtime/tools.go` (`builtinTools`).
 Each bundle declares a summary, its apt packages, and optional follow-up
 commands. Only registered bundle names are accepted by `tools enable`.
+
+### `firebase`
+
+The Firebase CLI, for deploying and reading logs, run as the project's
+Google service account with `isotty-google exec -- firebase ...` (see
+[GOOGLE.md](GOOGLE.md)). It is installed with npm into the prefix the
+agents' CLIs are installed in, owned by the VM's user so that it can
+update itself, and linked into `/usr/local/bin` as theirs are. It needs
+Node.js, which a project with an agent has.

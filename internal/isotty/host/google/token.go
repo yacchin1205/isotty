@@ -114,9 +114,15 @@ func (e RecordError) Error() string {
 // recorded first, under the lock, and kept for reuse only once recorded, so
 // no request, a retry or a concurrent one, gets a token the log lacks.
 func (i *Issuer) Issue(record func(Token) error) (Token, error) {
+	return i.IssueLasting(tokenReuseMargin, record)
+}
+
+// IssueLasting returns a token that lasts at least life more, minting one
+// when the one in hand does not.
+func (i *Issuer) IssueLasting(life time.Duration, record func(Token) error) (Token, error) {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	if i.token != "" && i.now().Add(tokenReuseMargin).Before(i.expires) {
+	if i.token != "" && i.now().Add(life).Before(i.expires) {
 		return i.current(), nil
 	}
 	access, expiresIn, err := i.mint()

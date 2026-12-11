@@ -301,7 +301,7 @@ func TestSetupCommand(t *testing.T) {
 	if strings.Contains(SetupCommand(nil), "SKILL.md") {
 		t.Fatal("SetupCommand() should not install the skill without an agent")
 	}
-	if rendered := render(clientScript); !strings.Contains(rendered, "http://127.0.0.1:61001/google") || strings.Contains(rendered, "__ISOTTY_") {
+	if rendered := render(clientScript); !strings.Contains(rendered, "'127.0.0.1:61001'") || strings.Contains(rendered, "__ISOTTY_") {
 		t.Fatalf("rendered client script not substituted:\n%s", rendered)
 	}
 }
@@ -439,5 +439,82 @@ func TestIssueKeepsNoTokenItCouldNotRecord(t *testing.T) {
 	var recorded int
 	if _, err := issuer.Issue(func(Token) error { recorded++; return nil }); err != nil || recorded != 1 || len(endpoint.claims) != 2 {
 		t.Fatalf("retry: err %v, recorded %d, mints %d", err, recorded, len(endpoint.claims))
+	}
+}
+
+func metadataGet(t *testing.T, url string, flavor bool) (int, http.Header, string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if flavor {
+		req.Header.Set("Metadata-Flavor", "Google")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, resp.Header, string(body)
+}
+
+func TestMetadataAnswersAsTheServer(t *testing.T) {
+	issuer, _, _ := newTestIssuer(t)
+	var mints []MintEvent
+	server := httptest.NewServer(MetadataHandler(issuer, func(e MintEvent) error { mints = append(mints, e); return nil }))
+	defer server.Close()
+	base := server.URL + MetadataPath
+
+	status, header, _ := metadataGet(t, base+"/instance", true)
+	if status != 200 || header.Get("Metadata-Flavor") != "Google" {
+		t.Fatalf("ping = %d %v", status, header)
+	}
+	if status, _, body := metadataGet(t, base+"/instance/service-accounts/default/email", true); status != 200 || body != testAccount {
+		t.Fatalf("email = %d %q", status, body)
+	}
+	status, _, body := metadataGet(t, base+"/instance/service-accounts/default/token?scopes=https://www.googleapis.com/auth/cloud-platform", true)
+	var token struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int    `json:"expires_in"`
+		TokenType   string `json:"token_type"`
+	}
+	if status != 200 || json.Unmarshal([]byte(body), &token) != nil || token.AccessToken != "ya29.test" || token.TokenType != "Bearer" || token.ExpiresIn <= 0 {
+		t.Fatalf("token = %d %s", status, body)
+	}
+	if len(mints) != 1 || mints[0].ServiceAccount != testAccount {
+		t.Fatalf("mints = %+v", mints)
+	}
+	if status, header, _ := metadataGet(t, base+"/project/project-id", true); status != 404 || header.Get("Metadata-Flavor") != "Google" {
+		t.Fatalf("project = %d", status)
+	}
+	if status, _, _ := metadataGet(t, base+"/instance/service-accounts/default/token", false); status != http.StatusForbidden {
+		t.Fatalf("without the header = %d", status)
+	}
+}
+
+func TestMetadataTokenLastsForADeploy(t *testing.T) {
+	issuer, endpoint, _ := newTestIssuer(t)
+	now := time.Date(2026, 10, 26, 12, 0, 0, 0, time.UTC)
+	issuer.now = func() time.Time { return now }
+	var mints []MintEvent
+	server := httptest.NewServer(MetadataHandler(issuer, func(e MintEvent) error { mints = append(mints, e); return nil }))
+	defer server.Close()
+	tokenURL := server.URL + MetadataPath + "/instance/service-accounts/default/token"
+
+	if _, err := issuer.Issue(noRecord); err != nil {
+		t.Fatal(err)
+	}
+	// Twenty minutes left: /token would hand it on, a deploy needs more.
+	now = now.Add(40 * time.Minute)
+	status, _, body := metadataGet(t, tokenURL, true)
+	if status != 200 || !strings.Contains(body, `"expires_in":3600`) || len(mints) != 1 || len(endpoint.claims) != 2 {
+		t.Fatalf("token = %d %s, mints %d, calls %d", status, body, len(mints), len(endpoint.claims))
+	}
+	// Forty minutes left: reused.
+	now = now.Add(20 * time.Minute)
+	if status, _, body := metadataGet(t, tokenURL, true); status != 200 || !strings.Contains(body, `"expires_in":2400`) || len(mints) != 1 {
+		t.Fatalf("token = %d %s, mints %d", status, body, len(mints))
 	}
 }
