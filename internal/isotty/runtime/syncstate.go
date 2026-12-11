@@ -57,7 +57,7 @@ func SyncClientCommand(agents []string) string {
 		if !ok {
 			panic(fmt.Sprintf("unsupported agent %q", agent))
 		}
-		parts = append(parts, fmt.Sprintf("mkdir -p \"$(dirname %s)\" && python3 %s hooks %s /tmp/isotty-sync-hooks.json '%s'", file, gateway.MergeScriptPath, file, hook))
+		parts = append(parts, fmt.Sprintf("mkdir -p \"$(dirname %s)\" && /usr/bin/python3 %s hooks %s /tmp/isotty-sync-hooks.json '%s'", file, gateway.MergeScriptPath, file, hook))
 	}
 	return strings.Join(append(parts, "rm /tmp/isotty-sync-hooks.json"), " && ")
 }

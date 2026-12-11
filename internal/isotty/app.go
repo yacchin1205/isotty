@@ -194,22 +194,19 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host opeco enable")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host opeco disable")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host opeco show")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime apt add <package>...")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime apt remove <package>...")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime apt list")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime service enable <name>...")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime service disable <name>...")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime service list")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime apt add|remove <package>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime apt clear|show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime npm enable --node <major>")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime npm add|remove <package[@version]>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime npm disable|clear|show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime pip enable --python <version>")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime pip add|remove <requirement>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime pip disable|clear|show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime container add|remove docker")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime container clear|show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime agent add|remove <name>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime agent clear|show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime post-install path")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime node set <major>")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime node show")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime agent add <name>...")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime agent remove <name>...")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime agent list")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime tools enable <name>...")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime tools disable <name>...")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime tools list")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] runtime tools available")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] vm gcp show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] vm gcp set [--machine-type <type>] [--boot-disk-size <size>] [--image-family <family>] [--image-project <project>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] status")
@@ -1628,7 +1625,7 @@ func (a *App) runStatus(args []string) error {
 
 func (a *App) runRuntime(args []string) error {
 	if len(args) == 0 {
-		return errors.New("runtime requires a subcommand: apt, service, post-install, node, agent, or tools")
+		return errors.New("runtime requires a subcommand: apt, npm, pip, container, agent, or post-install")
 	}
 
 	projectPath, err := filepath.Abs(".")
@@ -1638,13 +1635,15 @@ func (a *App) runRuntime(args []string) error {
 
 	switch args[0] {
 	case "apt":
-		return runtimecfg.RunApt(projectPath, args[1:], a.stdout, a.stderr)
-	case "service":
-		return runtimecfg.RunService(projectPath, args[1:], a.stdout, a.stderr)
+		return runtimecfg.AptList.Run(projectPath, args[1:], a.stdout, nil)
+	case "npm":
+		return runtimecfg.RunNpm(projectPath, args[1:], a.stdout, a.stderr)
+	case "pip":
+		return runtimecfg.RunPip(projectPath, args[1:], a.stdout, a.stderr)
+	case "container":
+		return runtimecfg.ContainerList.Run(projectPath, args[1:], a.stdout, nil)
 	case "post-install":
 		return runtimecfg.RunPostInstall(projectPath, args[1:], a.stdout, a.stderr)
-	case "node":
-		return runtimecfg.RunNode(projectPath, args[1:], a.stdout, a.stderr)
 	case "agent":
 		if err := runtimecfg.RunAgent(projectPath, args[1:], a.stdout, a.stderr); err != nil {
 			return err
@@ -1653,8 +1652,6 @@ func (a *App) runRuntime(args []string) error {
 			return runtimecfg.RemoveAgentAuth(projectPath, args[2:])
 		}
 		return nil
-	case "tools":
-		return runtimecfg.RunTools(projectPath, args[1:], a.stdout, a.stderr)
 	default:
 		return fmt.Errorf("unknown runtime subcommand %q", args[0])
 	}

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Reach the machines on the host's network that the human named, through
 the IsoTTY gateway.
 

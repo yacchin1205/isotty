@@ -139,7 +139,7 @@ func TestClientStatusListsThePinnedRepositories(t *testing.T) {
 func TestClientPullSaysWhenTheVMHasNoDocker(t *testing.T) {
 	engine := &fakeEngine{refs: map[string]string{}, registry: map[string]string{pinnedRef: "config+layer"}}
 	out, _, err := runClientIn(t, false, engine, "pull", pinnedRef)
-	if err == nil || !strings.Contains(out, "isotty runtime service enable docker") {
+	if err == nil || !strings.Contains(out, "isotty-runtime container add docker") {
 		t.Fatalf("pull in a VM without docker: %v\n%s", err, out)
 	}
 	if len(engine.calls) != 0 {

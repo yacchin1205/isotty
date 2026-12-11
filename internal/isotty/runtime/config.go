@@ -1,68 +1,47 @@
 package runtimecfg
 
-import (
-	"regexp"
-)
+import "errors"
 
 type RuntimeConfig struct {
 	AptPackages []string
-	NodeVersion string
-	Agents      []string
-	Services    []string
-	Tools       []string
+	// NodeVersion and PythonVersion are "" when npm and pip are not enabled.
+	NodeVersion   string
+	NpmPackages   []string
+	PythonVersion string
+	PipPackages   []string
+	Containers    []string
+	Agents        []string
 }
-
-var nodeMajorVersionPattern = regexp.MustCompile(`^[0-9]+$`)
 
 func Load(projectPath string) (RuntimeConfig, error) {
-	aptPackages, err := ListAptPackages(projectPath)
-	if err != nil {
+	var cfg RuntimeConfig
+	var err error
+	if cfg.AptPackages, err = AptList.Load(projectPath); err != nil {
 		return RuntimeConfig{}, err
 	}
-	nodeVersion, err := NodeVersion(projectPath)
-	if err != nil {
+	if cfg.NodeVersion, err = NodeVersion(projectPath); err != nil {
 		return RuntimeConfig{}, err
 	}
-	agents, err := ListAgents(projectPath)
-	if err != nil {
+	if cfg.NpmPackages, err = NpmList.Load(projectPath); err != nil {
 		return RuntimeConfig{}, err
 	}
-	services, err := ListServices(projectPath)
-	if err != nil {
+	if cfg.PythonVersion, err = PythonVersion(projectPath); err != nil {
 		return RuntimeConfig{}, err
 	}
-	tools, err := ListTools(projectPath)
-	if err != nil {
+	if cfg.PipPackages, err = PipList.Load(projectPath); err != nil {
 		return RuntimeConfig{}, err
 	}
-	return RuntimeConfig{
-		AptPackages: aptPackages,
-		NodeVersion: nodeVersion,
-		Agents:      agents,
-		Services:    services,
-		Tools:       tools,
-	}, nil
-}
-
-// AptInstallPackages returns every apt package to install in one pass: the
-// packages from apt.txt followed by those contributed by enabled tool bundles,
-// de-duplicated while preserving order.
-func AptInstallPackages(cfg RuntimeConfig) []string {
-	seen := make(map[string]struct{})
-	var packages []string
-	for _, pkg := range cfg.AptPackages {
-		if _, ok := seen[pkg]; ok {
-			continue
-		}
-		seen[pkg] = struct{}{}
-		packages = append(packages, pkg)
+	if cfg.Containers, err = ContainerList.Load(projectPath); err != nil {
+		return RuntimeConfig{}, err
 	}
-	for _, pkg := range ToolAptPackages(cfg) {
-		if _, ok := seen[pkg]; ok {
-			continue
-		}
-		seen[pkg] = struct{}{}
-		packages = append(packages, pkg)
+	if cfg.Agents, err = ListAgents(projectPath); err != nil {
+		return RuntimeConfig{}, err
 	}
-	return packages
+	if len(cfg.NpmPackages) > 0 && cfg.NodeVersion == "" {
+		return RuntimeConfig{}, errors.New(NpmList.Path(projectPath) + " lists packages, but npm is not enabled; run `isotty runtime npm enable --node <major>`")
+	}
+	if len(cfg.PipPackages) > 0 && cfg.PythonVersion == "" {
+		return RuntimeConfig{}, errors.New(PipList.Path(projectPath) + " lists requirements, but pip is not enabled; run `isotty runtime pip enable --python <version>`")
+	}
+	return cfg, nil
 }

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Change DNS records through the IsoTTY gateway.
 
 The gateway runs in the host's isotty daemon and calls Cloud DNS with

@@ -44,7 +44,7 @@ for pid in os.listdir("/proc"):
 
 // RunningUpStepsCommand lists what earlier ups left running in the VM.
 func RunningUpStepsCommand() string {
-	return fmt.Sprintf(`script=$(printf %%s %s | base64 -d) && python3 -c "$script" && sudo python3 -c "$script"`,
+	return fmt.Sprintf(`script=$(printf %%s %s | base64 -d) && /usr/bin/python3 -c "$script" && sudo /usr/bin/python3 -c "$script"`,
 		base64.StdEncoding.EncodeToString([]byte(runningScript)))
 }
 

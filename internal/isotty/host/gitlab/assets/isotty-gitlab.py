@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Work with the project's GitLab projects through the IsoTTY relay.
 
 The relay runs in the host's isotty daemon and is reachable only while

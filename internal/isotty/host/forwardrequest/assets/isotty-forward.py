@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """See the ports of this VM forwarded to the human's host, and ask for one
 more.
 

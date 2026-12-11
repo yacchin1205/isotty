@@ -124,30 +124,17 @@ func validateAgent(agent string) error {
 	}
 }
 
-// AgentPrefix is npm's global prefix in the VM, owned by the VM's user,
-// where the agents' CLIs are installed. The agents update themselves, with
-// npm's global install, and so need to write there; npm's own prefix is
-// root's. It is outside the home, which down saves and up restores, so the
-// CLIs are not carried with it.
-const AgentPrefix = "/opt/isotty/npm"
-
-var agentBins = map[string]string{
-	"claude": "claude",
-	"codex":  "codex",
-}
-
-// AgentCheck holds when npm installs globally into AgentPrefix, every
-// configured agent's package is there, and its command is linked into
-// /usr/local/bin.
+// AgentCheck holds when every configured agent's package is installed
+// globally, into NpmPrefix, which the Node.js step makes npm's, and none is
+// left under npm's own prefix, where an earlier up installed them as root.
 func AgentCheck(cfg RuntimeConfig) (string, error) {
 	packages, err := agentPackageNames(cfg)
 	if err != nil {
 		return "", err
 	}
-	check := fmt.Sprintf("test \"$(env PATH=/usr/local/bin:$PATH npm config get prefix)\" = %s && env PATH=/usr/local/bin:$PATH npm ls -g --depth=0 %s > /dev/null",
-		AgentPrefix, shellJoin(packages))
-	for _, agent := range cfg.Agents {
-		check += fmt.Sprintf(" && test \"$(readlink /usr/local/bin/%s)\" = %s/bin/%s", agentBins[agent], AgentPrefix, agentBins[agent])
+	check := fmt.Sprintf(`env PATH=/usr/local/bin:$PATH npm ls -g --depth=0 %s > /dev/null && own="$(dirname "$(dirname "$(command -v node)")")"`, shellJoin(packages))
+	for _, pkg := range packages {
+		check += fmt.Sprintf(` && ! test -e "$own/lib/node_modules/%s"`, pkg)
 	}
 	return check, nil
 }
@@ -164,31 +151,24 @@ func agentPackageNames(cfg RuntimeConfig) ([]string, error) {
 	return packages, nil
 }
 
-// AgentBootstrapCommand installs the agents into AgentPrefix as the VM's
-// user and links their commands into /usr/local/bin. An install by an
-// earlier up, as root under npm's own prefix, is taken away first, so only
-// one copy of each agent is left.
+// AgentBootstrapCommand installs the agents into NpmPrefix as the VM's
+// user. An install by an earlier up, as root under npm's own prefix, is
+// taken away first, so only one copy of each agent is left.
 func AgentBootstrapCommand(cfg RuntimeConfig) (string, error) {
 	packages, err := agentPackageNames(cfg)
 	if err != nil {
 		return "", err
 	}
 	npm := "env PATH=/usr/local/bin:$PATH npm"
-	steps := []string{
+	return strings.Join([]string{
 		fmt.Sprintf("sudo %s uninstall -g --prefix \"$(dirname \"$(dirname \"$(command -v node)\")\")\" %s", npm, shellJoin(packages)),
-		fmt.Sprintf("sudo install -d -o \"$(id -un)\" -g \"$(id -gn)\" %s", AgentPrefix),
-		fmt.Sprintf("sudo %s config set prefix %s --location=global", npm, AgentPrefix),
 		fmt.Sprintf("%s install -g %s", npm, shellJoin(packages)),
-	}
-	for _, agent := range cfg.Agents {
-		steps = append(steps, fmt.Sprintf("sudo ln -sfn %s/bin/%s /usr/local/bin/%s", AgentPrefix, agentBins[agent], agentBins[agent]))
-	}
-	return strings.Join(steps, " && "), nil
+	}, " && "), nil
 }
 
 func RunAgent(projectPath string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("runtime agent requires a subcommand: add, remove, or list")
+		return errors.New("runtime agent requires a subcommand: add, remove, clear, or show")
 	}
 
 	switch args[0] {
@@ -196,8 +176,13 @@ func RunAgent(projectPath string, args []string, stdout, stderr io.Writer) error
 		return runAgentAdd(projectPath, args[1:], stdout, stderr)
 	case "remove":
 		return runAgentRemove(projectPath, args[1:], stdout, stderr)
-	case "list":
-		return runAgentList(projectPath, args[1:], stdout, stderr)
+	case "clear":
+		if len(args) != 1 {
+			return errors.New("runtime agent clear takes no arguments")
+		}
+		return saveAgents(projectPath, nil)
+	case "show":
+		return runAgentShow(projectPath, args[1:], stdout, stderr)
 	default:
 		return fmt.Errorf("unknown runtime agent subcommand %q", args[0])
 	}
@@ -235,14 +220,14 @@ func runAgentRemove(projectPath string, args []string, stdout, stderr io.Writer)
 	return nil
 }
 
-func runAgentList(projectPath string, args []string, stdout, stderr io.Writer) error {
-	fs := flag.NewFlagSet("runtime agent list", flag.ContinueOnError)
+func runAgentShow(projectPath string, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("runtime agent show", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return errors.New("runtime agent list does not accept arguments")
+		return errors.New("runtime agent show does not accept arguments")
 	}
 	agents, err := ListAgents(projectPath)
 	if err != nil {

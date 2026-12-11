@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Build, test, archive and upload the project's Apple platform apps, and
 install them on the human's devices, with the host's Xcode.
 

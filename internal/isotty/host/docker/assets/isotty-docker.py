@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Pull and push images of pinned repositories through the IsoTTY gateway.
 
 The gateway runs in the host's isotty daemon. The host's Docker
@@ -97,8 +97,8 @@ def vm_platform():
     except FileNotFoundError:
         raise SystemExit(
             'isotty-docker: this VM has no docker command, and images travel between its Docker '
-            "and the host's. The human enables Docker for the project on the host with "
-            '`isotty runtime service enable docker` and runs `isotty up`.'
+            "and the host's. `isotty-runtime container add docker` installs it, for every "
+            '`isotty up` too.'
         )
     except subprocess.CalledProcessError:
         # docker has said why on stderr.

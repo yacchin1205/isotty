@@ -12,7 +12,8 @@ import (
 // TestAgentsCanUpdateThemselves guards that the agents' CLIs are the VM
 // user's to update: up installs them where npm's global installs go and the
 // VM's user owns, which is how Claude Code and Codex update themselves, and
-// their commands are on the PATH. A VM an earlier up installed them in as
+// their commands are on the PATH of a login shell, which the attach and tmux
+// start. A VM an earlier up installed them in as
 // root is moved over on the next up, leaving one copy of each.
 func TestAgentsCanUpdateThemselves(t *testing.T) {
 	h := newHarness(t)
@@ -32,8 +33,8 @@ func TestAgentsCanUpdateThemselves(t *testing.T) {
 				t.Fatalf("%s is owned by %s", pkg, owner)
 			}
 		}
-		h.mustVM("claude --version")
-		h.mustVM("codex --version")
+		h.mustVM("bash -lc 'claude --version'")
+		h.mustVM("bash -lc 'codex --version'")
 		// What an agent's own update runs, as the VM's user.
 		h.mustVM("npm install -g @openai/codex")
 	}
@@ -41,7 +42,7 @@ func TestAgentsCanUpdateThemselves(t *testing.T) {
 
 	// Lay the VM out as an earlier up did: the agents installed by root
 	// under npm's own prefix.
-	h.mustVM("sudo npm config delete prefix --location=global && sudo rm /usr/local/bin/claude /usr/local/bin/codex" +
+	h.mustVM("sudo npm config delete prefix --location=global" +
 		" && sudo npm install -g @anthropic-ai/claude-code @openai/codex && test -x /usr/bin/claude")
 	h.isotty("up", "--no-attach")
 	installed()

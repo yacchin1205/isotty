@@ -54,10 +54,10 @@ The agents update themselves, as they do on any machine: Claude Code and
 Codex install their new version with npm's global install when they start
 or run. `up` installs them once and leaves their version to them.
 
-So the CLIs are the VM user's to write. `up` installs them as that user
-under `/opt/isotty/npm`, sets npm's global prefix there, and links their
-commands into `/usr/local/bin`. npm's own global prefix is root's, which
-the agents cannot write, and an update there fails. The user can install
+So the CLIs are the VM user's to write. npm's global prefix in the VM is
+`/opt/isotty/npm`, owned by that user, and `up` installs them there as
+that user (see [Runtime design](RUNTIME.md)). npm's own global prefix is
+root's, which the agents cannot write, and an update there fails. The user can install
 as root anyway with sudo, so this gives the agents nothing they could not
 already do; it only lets their updaters do it.
 

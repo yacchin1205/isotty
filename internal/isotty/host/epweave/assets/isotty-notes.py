@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Read and write ep_weave pads through the IsoTTY gateway.
 
 The gateway runs in the host's isotty daemon and is reachable only while

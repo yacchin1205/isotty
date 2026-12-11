@@ -189,8 +189,8 @@ Decisions:
 * A request without `Metadata-Flavor: Google` is refused, as the real
   server refuses it.
 
-The `firebase` tool bundle (see [TOOLS.md](TOOLS.md)) installs the
-Firebase CLI.
+`isotty runtime npm add firebase-tools`, with npm enabled, installs the
+Firebase CLI (see [RUNTIME.md](RUNTIME.md)).
 
 ## Audit
 

@@ -459,7 +459,7 @@ func VMEventCommand(record VMEventRecord) (string, error) {
 		return "", fmt.Errorf("marshal VM event: %w", err)
 	}
 	return fmt.Sprintf(
-		"sudo python3 -c %s %s %s",
+		"sudo /usr/bin/python3 -c %s %s %s",
 		shellJoin([]string{vmEventScript("json.loads(sys.argv[2])")}),
 		shellJoin([]string{vmEventLogPath}),
 		shellJoin([]string{string(data)}),
@@ -469,7 +469,7 @@ func VMEventCommand(record VMEventRecord) (string, error) {
 // VMEventInputCommand records the event its stdin carries as JSON, for an
 // event larger than one command-line argument may be.
 func VMEventInputCommand() string {
-	return fmt.Sprintf("sudo python3 -c %s %s",
+	return fmt.Sprintf("sudo /usr/bin/python3 -c %s %s",
 		shellJoin([]string{vmEventScript("json.load(sys.stdin)")}),
 		shellJoin([]string{vmEventLogPath}))
 }
@@ -516,7 +516,7 @@ func queryAuditKey(target RemoteTarget, key, start string) (string, error) {
 }
 
 func queryVMEvents(target RemoteTarget) ([]AuditEvent, error) {
-	output, err := target.Capture(`sudo python3 -c 'import os,sys; path=sys.argv[1]; 
+	output, err := target.Capture(`sudo /usr/bin/python3 -c 'import os,sys; path=sys.argv[1]; 
 if os.path.exists(path):
     with open(path, "r", encoding="utf-8") as handle:
         sys.stdout.write(handle.read())' /var/log/isotty/events.jsonl`)
