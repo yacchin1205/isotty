@@ -163,8 +163,8 @@ Stored in:
 ./.isotty/tools.yaml
 ```
 
-The first bundle is `doc-tools`, for reading PDF announcements, checking Word
-templates, and organizing submitted documents. See [Tools design](docs/TOOLS.md).
+The bundles are `doc-tools`, for reading PDF announcements, checking Word
+templates, and organizing submitted documents, and `firebase`, the Firebase CLI. See [Tools design](docs/TOOLS.md).
 
 Port forwards:
 
@@ -364,6 +364,12 @@ Inside the VM, tools that read `GOOGLE_OAUTH_ACCESS_TOKEN` run through the clien
 
 ```bash
 isotty-google exec -- node tools/document-cli.js get <document-id>
+```
+
+Tools that read Application Default Credentials, such as the Firebase CLI, run the same way; `isotty runtime tools enable firebase` installs the CLI, and the service account needs `cloud-platform` among its scopes and the roles the deploy needs:
+
+```bash
+isotty-google exec -- firebase deploy --only hosting --project <project-id>
 ```
 
 See [Google design](docs/GOOGLE.md).

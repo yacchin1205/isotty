@@ -46,6 +46,18 @@ var builtinTools = map[string]toolBundle{
 		},
 		Check: "python3 -c 'import pypdf, pdfplumber, fitz, docx'",
 	},
+	"firebase": {
+		Summary: "The Firebase CLI, authenticated as the project's Google service account through `isotty-google exec`",
+		// Into the npm prefix the agents' CLIs are installed in, owned by the
+		// VM's user so that the CLI can update itself, and linked onto the
+		// PATH as theirs are. Node.js is installed before the tools.
+		Commands: []string{
+			fmt.Sprintf("sudo install -d -o \"$(id -un)\" -g \"$(id -gn)\" %s", AgentPrefix),
+			fmt.Sprintf("env PATH=/usr/local/bin:$PATH npm install -g --prefix %s firebase-tools", AgentPrefix),
+			fmt.Sprintf("sudo ln -sfn %s/bin/firebase /usr/local/bin/firebase", AgentPrefix),
+		},
+		Check: fmt.Sprintf("test \"$(readlink /usr/local/bin/firebase)\" = %s/bin/firebase", AgentPrefix),
+	},
 }
 
 type toolsConfig struct {

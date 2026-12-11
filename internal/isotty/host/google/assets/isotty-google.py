@@ -13,7 +13,8 @@ import sys
 import urllib.error
 import urllib.request
 
-GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/google'
+GATEWAY_HOST = '127.0.0.1:__ISOTTY_GATEWAY_PORT__'
+GATEWAY = 'http://' + GATEWAY_HOST + '/google'
 TOKEN_ENV = 'GOOGLE_OAUTH_ACCESS_TOKEN'
 
 UNREACHABLE = (
@@ -50,6 +51,11 @@ def cmd_exec(args):
     token = call('/token')
     env = dict(os.environ)
     env[TOKEN_ENV] = token['access_token']
+    # A tool that finds its credential only through Application Default
+    # Credentials, such as the Firebase CLI, asks the metadata server; the
+    # gateway answers as one, with the same service account's tokens.
+    env['GCE_METADATA_HOST'] = GATEWAY_HOST
+    env['GCE_METADATA_IP'] = GATEWAY_HOST
     # Nothing else in the VM may answer as a Google credential.
     env.pop('GOOGLE_APPLICATION_CREDENTIALS', None)
     os.execvpe(args.command[0], args.command, env)
@@ -62,7 +68,8 @@ def main():
     p.set_defaults(func=cmd_status)
     p = sub.add_parser('token', help='print an access token, for a tool that cannot read it from the environment')
     p.set_defaults(func=cmd_token)
-    p = sub.add_parser('exec', help=f'run a command with {TOKEN_ENV} set: isotty-google exec -- <command> [arguments]')
+    p = sub.add_parser('exec', help=f'run a command with {TOKEN_ENV} set, and Application Default Credentials answered by the gateway: '
+                       'isotty-google exec -- <command> [arguments]')
     p.add_argument('command', nargs=argparse.REMAINDER)
     p.set_defaults(func=cmd_exec)
     args = parser.parse_args()

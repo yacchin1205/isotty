@@ -827,11 +827,12 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 		services = append(services, "Docker")
 	}
 	if googleCfg != nil {
-		handler, err := a.googleHandler(*googleCfg, projectHash, record)
+		handler, metadata, err := a.googleHandler(*googleCfg, projectHash, record)
 		if err != nil {
 			return nil, nil, err
 		}
 		mux.Handle("/google/", http.StripPrefix("/google", handler))
+		mux.Handle(google.MetadataPath+"/", metadata)
 		services = append(services, "Google")
 	}
 	if awsCfg != nil {
@@ -1146,22 +1147,26 @@ func forgeRecorder(projectHash, kind string, record func(runtimecfg.VMEventRecor
 
 // googleHandler issues tokens for the pinned service account from the key on
 // the host, recording every mint in the VM event log.
-func (a *App) googleHandler(cfg google.ProjectConfig, projectHash string, record func(runtimecfg.VMEventRecord) error) (http.Handler, error) {
+// googleHandler serves the pinned service account's tokens under /google,
+// and the same tokens as the metadata server answers them, for the tools
+// that read only Application Default Credentials.
+func (a *App) googleHandler(cfg google.ProjectConfig, projectHash string, record func(runtimecfg.VMEventRecord) error) (http.Handler, http.Handler, error) {
 	homeDir, err := isottyHome()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	issuer, err := google.LoadIssuer(homeDir, cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return google.Handler(issuer, func(event google.MintEvent) error {
+	onMint := func(event google.MintEvent) error {
 		vmEvent, err := runtimecfg.NewGoogleVMEvent(projectHash, event.ServiceAccount, event.Scopes)
 		if err != nil {
 			return err
 		}
 		return record(vmEvent)
-	}), nil
+	}
+	return google.Handler(issuer, onMint), google.MetadataHandler(issuer, onMint), nil
 }
 
 // awsHandler hands out credentials of the pinned role, assumed with the
