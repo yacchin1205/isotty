@@ -13,7 +13,7 @@ import (
 
 func Run(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("host requires a subcommand: forward, epweave, github, gitlab, bitbucket, redmine, gmail, docker, google, google-user, aws, gas, dns, children, ssh, or opeco")
+		return errors.New("host requires a subcommand: forward, epweave, github, gitlab, bitbucket, redmine, gmail, docker, google, google-user, aws, gas, dns, children, xcode, ssh, extcommand, or opeco")
 	}
 
 	switch args[0] {
@@ -49,6 +49,8 @@ func Run(projectPath, projectHash, homeDir string, args []string, stdout, stderr
 		return runXcode(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
 	case "ssh":
 		return runSSH(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
+	case "extcommand":
+		return runExtcommand(projectHash, homeDir, args[1:], stdout, stderr)
 	case "opeco":
 		return runOpeco(projectPath, homeDir, args[1:], stdout, stderr)
 	default:

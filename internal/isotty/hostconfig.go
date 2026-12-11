@@ -12,6 +12,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
+	"github.com/yazawa/isotty/internal/isotty/host/extcommand"
 	"github.com/yazawa/isotty/internal/isotty/host/gas"
 	"github.com/yazawa/isotty/internal/isotty/host/github"
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
@@ -27,21 +28,22 @@ import (
 // hostConfig is what the daemon serves a project with: its forwards and the
 // relays of its gateway, as the host agreed to them.
 type hostConfig struct {
-	forwards  host.ForwardConfig
-	epweave   *epweave.ProjectConfig
-	github    *github.ProjectConfig
-	gitlab    *gitlab.ProjectConfig
-	bitbucket *bitbucket.ProjectConfig
-	redmine   *redmine.ProjectConfig
-	gmail     *gmail.ProjectConfig
-	docker    *docker.ProjectConfig
-	google    *google.ProjectConfig
-	aws       *aws.ProjectConfig
-	gas       *gas.ProjectConfig
-	dns       *dns.ProjectConfig
-	child     *child.ProjectConfig
-	xcode     *xcode.ProjectConfig
-	ssh       *sshhost.ProjectConfig
+	forwards   host.ForwardConfig
+	epweave    *epweave.ProjectConfig
+	github     *github.ProjectConfig
+	gitlab     *gitlab.ProjectConfig
+	bitbucket  *bitbucket.ProjectConfig
+	redmine    *redmine.ProjectConfig
+	gmail      *gmail.ProjectConfig
+	docker     *docker.ProjectConfig
+	google     *google.ProjectConfig
+	aws        *aws.ProjectConfig
+	gas        *gas.ProjectConfig
+	dns        *dns.ProjectConfig
+	child      *child.ProjectConfig
+	xcode      *xcode.ProjectConfig
+	ssh        *sshhost.ProjectConfig
+	extcommand *extcommand.Config
 	// refused names what is not served, and why: a pin the synced file no
 	// longer matches, or a file that cannot be read.
 	refused map[string]error
@@ -132,6 +134,10 @@ func loadHostConfig(projectPath string, state State, homeDir string) hostConfig 
 	})
 	load("SSH hosts", func() (err error) {
 		cfg.ssh, err = host.LoadSSHProjectConfig(projectPath, state.ProjectHash, homeDir)
+		return err
+	})
+	load("external commands", func() (err error) {
+		cfg.extcommand, err = extcommand.Load(homeDir, state.ProjectHash)
 		return err
 	})
 	load("opeco", func() error {

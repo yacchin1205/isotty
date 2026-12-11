@@ -14,6 +14,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
+	"github.com/yazawa/isotty/internal/isotty/host/extcommand"
 	"github.com/yazawa/isotty/internal/isotty/host/gas"
 	"github.com/yazawa/isotty/internal/isotty/host/github"
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
@@ -152,6 +153,21 @@ func hostClientStep(name, label string, pinned func(Config) bool, extra []string
 	}
 }
 
+// extcommandStep installs the client, a link to it for each command the
+// host registered and each one's skill, read again from the host.
+func extcommandStep() upStep {
+	step := hostClientStep("extcommand", "Installing external commands", func(c Config) bool { return c.Extcommand != nil }, nil,
+		[]string{".skill a .extcommand"}, nil)
+	step.run = func(e *upEnv) error {
+		command, err := extcommand.SetupCommand(*e.cfg.Extcommand, e.cfg.Runtime.Agents)
+		if err != nil {
+			return err
+		}
+		return e.vm("extcommand", command)
+	}
+	return step
+}
+
 // sshHostStep installs the SSH host client, and hands the VM the keys of
 // the machines on its standard input rather than on the command line.
 func sshHostStep() upStep {
@@ -283,6 +299,7 @@ func upSteps() []upStep {
 		hostClientStep("xcode", "Installing Xcode client", func(c Config) bool { return c.Xcode != nil }, nil,
 			[]string{".skill a .xcode"}, func(c Config) string { return xcode.SetupCommand(c.Runtime.Agents) }),
 		sshHostStep(),
+		extcommandStep(),
 		{label: "Preparing tmux", tag: "tmux", kind: kindStep, base: []string{`.pkg "tmux"`, ".tmuxConf"}, cond: always, rerun: true,
 			run: func(e *upEnv) error { return e.vm("tmux", runtimecfg.TmuxSetupCommand()) }},
 		{label: "Making the agents ring the terminal bell", tag: "notify", kind: kindStep, base: mergeScriptRes,

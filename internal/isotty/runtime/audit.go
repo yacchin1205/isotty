@@ -367,6 +367,26 @@ func NewSSHVMEvent(projectHash, operation, name, address string, sent, received 
 	return record, nil
 }
 
+// NewExtcommandVMEvent records a run of a command the human registered
+// on the host: its start, with the arguments and the directory the VM gave,
+// and its end, with how long it took and how it ended.
+func NewExtcommandVMEvent(projectHash, operation, name string, args []string, dir string, seconds int, result string) (VMEventRecord, error) {
+	record, err := newVMEvent(projectHash, "extcommand-"+operation)
+	if err != nil {
+		return VMEventRecord{}, err
+	}
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return VMEventRecord{}, err
+	}
+	record.Name = name
+	record.Parameters = string(encoded)
+	record.Target = dir
+	record.Seconds = seconds
+	record.Result = result
+	return record, nil
+}
+
 // NewDockerVMEvent records an image the host's Docker pushed for the VM,
 // with the tag it went under and the digest the registry has it as.
 func NewDockerVMEvent(projectHash, repo, tag, digest string) (VMEventRecord, error) {

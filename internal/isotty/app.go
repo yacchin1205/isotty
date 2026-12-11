@@ -24,6 +24,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
+	"github.com/yazawa/isotty/internal/isotty/host/extcommand"
 	"github.com/yazawa/isotty/internal/isotty/host/forge"
 	"github.com/yazawa/isotty/internal/isotty/host/gas"
 	"github.com/yazawa/isotty/internal/isotty/host/github"
@@ -186,6 +187,9 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host ssh add <name> --host <host> --user <user> [--port <port>] [--key-type ed25519|ecdsa]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host ssh remove <name> [--force]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host ssh show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host extcommand add <name> --skill <SKILL.md> -- <command> [arguments]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host extcommand remove <name>")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host extcommand show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host opeco enable")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host opeco disable")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host opeco show")
@@ -768,7 +772,7 @@ func (a *App) bell() {
 
 // gatewayHandler mounts the host services the VM may use, which the daemon
 // serves while the VM runs.
-func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
+func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, extcommandCfg *extcommand.Config, record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
 	mux := http.NewServeMux()
 	var services []string
 	if epweaveCfg != nil {
@@ -883,6 +887,22 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 			}
 		})))
 		services = append(services, "SSH hosts")
+	}
+	if extcommandCfg != nil {
+		if files == nil {
+			return nil, nil, errors.New("external commands run in the host's copy of the project, and this attach has none")
+		}
+		relay := extcommand.NewRelay(*extcommandCfg, extcommand.Host, files.Workspace, files.Project, files.Flush)
+		mux.Handle("/extcommand/", http.StripPrefix("/extcommand", extcommand.Handler(relay, func(event extcommand.Event) {
+			vmEvent, err := runtimecfg.NewExtcommandVMEvent(projectHash, event.Operation, event.Name, event.Args, event.Dir, event.Seconds, event.Result)
+			if err == nil {
+				err = record(vmEvent)
+			}
+			if err != nil {
+				fail(fmt.Errorf("record extcommand-%s event for %s: %w", event.Operation, event.Name, err))
+			}
+		})))
+		services = append(services, "external commands")
 	}
 	mux.Handle("/open", browser.Handler(browser.OpenInBrowser, func(target string) {
 		event, err := runtimecfg.NewOpenVMEvent(projectHash, target)
