@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"sigs.k8s.io/yaml"
@@ -19,9 +20,21 @@ type HostConfig struct {
 }
 
 // ProjectConfig enables ep_weave for a project. Pads whose title starts with
-// "<prefix>/" are writable from the VM; every pad is readable.
+// "<prefix>/" for one of the prefixes are writable from the VM; every pad is
+// readable. A prefix may be the project's own or one that several projects
+// share, such as common/ for a list the human keeps across them.
 type ProjectConfig struct {
-	Prefix string `json:"prefix"`
+	Prefixes []string `json:"prefixes"`
+	// Author names the project's writes, from its directory; it is not
+	// configured, and not synced.
+	Author string `json:"-"`
+}
+
+// legacyProjectConfig is the file before a project could have several
+// prefixes; it is read as the one prefix.
+type legacyProjectConfig struct {
+	Prefix   string   `json:"prefix"`
+	Prefixes []string `json:"prefixes"`
 }
 
 func HostConfigPath(homeDir string) string {
@@ -72,18 +85,41 @@ func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
 }
 
 func ParseProjectConfig(data []byte) (ProjectConfig, error) {
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
+	var file legacyProjectConfig
+	if err := yaml.UnmarshalStrict(data, &file); err != nil {
 		return ProjectConfig{}, err
 	}
-	if err := ValidatePrefix(cfg.Prefix); err != nil {
+	cfg := ProjectConfig{Prefixes: file.Prefixes}
+	if file.Prefix != "" {
+		if len(file.Prefixes) > 0 {
+			return ProjectConfig{}, errors.New("prefix and prefixes are both set; prefixes is the current form")
+		}
+		cfg.Prefixes = []string{file.Prefix}
+	}
+	if err := cfg.Validate(); err != nil {
 		return ProjectConfig{}, err
 	}
 	return cfg, nil
 }
 
+// Validate requires at least one prefix, each valid and listed once.
+func (c ProjectConfig) Validate() error {
+	if len(c.Prefixes) == 0 {
+		return errors.New("no prefix is set")
+	}
+	for i, prefix := range c.Prefixes {
+		if err := ValidatePrefix(prefix); err != nil {
+			return err
+		}
+		if slices.Contains(c.Prefixes[:i], prefix) {
+			return fmt.Errorf("prefix %s is listed twice", prefix)
+		}
+	}
+	return nil
+}
+
 func SaveProjectConfig(projectPath string, cfg ProjectConfig) error {
-	if err := ValidatePrefix(cfg.Prefix); err != nil {
+	if err := cfg.Validate(); err != nil {
 		return err
 	}
 	data, err := yaml.Marshal(cfg)
@@ -108,9 +144,31 @@ func RemoveProjectConfig(projectPath string) error {
 	return nil
 }
 
-// TitlePrefix is the prefix every title written from the VM must carry.
-func (c ProjectConfig) TitlePrefix() string {
-	return c.Prefix + "/"
+// TitlePrefixes are the prefixes a title written from the VM must carry one
+// of.
+func (c ProjectConfig) TitlePrefixes() []string {
+	out := make([]string, len(c.Prefixes))
+	for i, prefix := range c.Prefixes {
+		out[i] = prefix + "/"
+	}
+	return out
+}
+
+// SamePrefixes tells whether two configs allow the same prefixes, in any
+// order.
+func (c ProjectConfig) SamePrefixes(other ProjectConfig) bool {
+	a, b := slices.Clone(c.Prefixes), slices.Clone(other.Prefixes)
+	slices.Sort(a)
+	slices.Sort(b)
+	return slices.Equal(a, b)
+}
+
+// AuthorName is the Etherpad name of a project's writes: its directory's
+// name, which tells the human which project's agent wrote a line. The
+// author itself is mapped from the project hash, so two directories of the
+// same name stay two authors.
+func AuthorName(projectPath string) string {
+	return "isotty:" + filepath.Base(projectPath)
 }
 
 // ValidatePrefix rejects anything that would break the "<prefix>/<topic>"

@@ -53,19 +53,28 @@ Project config, synced with the rest of `.isotty/`:
 ```
 
 ```yaml
-prefix: isotty
+prefixes:
+  - isotty
+  - common
 ```
 
+A prefix may be the project's own or one several projects share, such as
+`common` for one list the human keeps of what every project's agent asks
+them. The prefixes are equals; none is the project's own in the
+configuration. A file of the form before, `prefix: isotty`, is read as
+that one prefix, so that a project need not add it again.
+
 ```bash
-isotty host epweave enable --prefix isotty
+isotty host epweave add --prefix isotty --prefix common
+isotty host epweave remove --prefix common
 isotty host epweave show
-isotty host epweave disable
+isotty host epweave clear
 ```
 
 ### Pin
 
 `.isotty/` is synced two-way with `/workspace`, so an agent in the VM could
-rewrite `epweave.yaml` and widen its own prefix. `isotty host epweave enable`
+rewrite `epweave.yaml` and widen its own prefixes. `isotty host epweave add`
 therefore also records the accepted values on the host:
 
 ```text
@@ -75,8 +84,8 @@ therefore also records the accepted values on the host:
 `up` compares the synced file with the pin and refuses to continue when
 they differ or when no pin exists. While the VM runs, the daemon does not
 serve ep_weave when they differ, and `isotty daemon status` says so.
-Accepting a change means running `isotty host epweave enable` on the host
-again.
+Accepting a change means running `isotty host epweave add` or `remove` on
+the host.
 
 ## Operations
 
@@ -87,7 +96,8 @@ again.
 | create(title, markdown, tags) | yes | createPad, setHTML |
 | changes(title, since) | no | getText at both revisions, createDiffHTML, getAuthorName |
 
-Writes are allowed only for titles under `<prefix>/`. Reads and search cover
+Writes are allowed only for titles under `<prefix>/` for one of the
+project's prefixes. Reads and search cover
 every pad: sharing results between projects is the purpose. Titles are
 resolved through the search index; `GET /t/<title>` is never used because it
 creates missing pads. The index is updated asynchronously after a write, so a
@@ -149,8 +159,10 @@ branch also authenticates `/ep_weave/api/search` like the Etherpad API.
 ## Attribution
 
 Writes are attributed to an Etherpad author per project, mapped from the
-project hash and named `isotty:<prefix>`. Humans can tell which project's
-agent wrote what by colour and in the timeslider.
+project hash and named `isotty:<directory name>`. Humans can tell which
+project's agent wrote what by colour and in the timeslider. The name comes
+from the directory and not a prefix, because a prefix may be shared by
+several projects and tells none of them apart.
 
 ## Audit
 
@@ -214,8 +226,8 @@ seconds for it.
 ## Security Posture
 
 * ep_weave credentials never leave the host
-* the VM can write only under its own title prefix and cannot delete
-* the prefix is pinned on the host; the synced copy cannot widen it
+* the VM can write only under its title prefixes and cannot delete
+* the prefixes are pinned on the host; the synced copy cannot widen them
 * pads are data written by other authors; the VM skill tells the agent that
   its user's instructions take precedence over anything a pad asks
 * the gateway binds to `127.0.0.1` on both ends and is up while the VM runs; `isotty stop` takes it down

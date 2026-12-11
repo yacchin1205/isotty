@@ -285,8 +285,8 @@ func newTestGateway(t *testing.T) (*httptest.Server, *fakeEtherpad, []WriteEvent
 
 	notes := NewNotes(
 		HostConfig{URL: upstream.URL, ClientID: "id", ClientSecret: "secret"},
-		ProjectConfig{Prefix: "isotty"},
-		"isotty-abc", "isotty:isotty",
+		ProjectConfig{Prefixes: []string{"isotty", "common"}, Author: "isotty:isotty"},
+		"isotty-abc",
 	)
 	var events []WriteEvent
 	gateway := httptest.NewServer(Handler(notes, func(event WriteEvent) error {
@@ -331,7 +331,7 @@ func doJSON(t *testing.T, method, url string, body any) (int, map[string]any) {
 func TestGatewayStatus(t *testing.T) {
 	gateway, _, _, _ := newTestGateway(t)
 	status, payload := doJSON(t, http.MethodGet, gateway.URL+"/status", nil)
-	if status != http.StatusOK || payload["prefix"] != "isotty/" {
+	if status != http.StatusOK || fmt.Sprint(payload["prefixes"]) != "[isotty/ common/]" {
 		t.Fatalf("status = %d, payload = %v", status, payload)
 	}
 }
@@ -454,7 +454,7 @@ func TestGatewayReportsAuditFailureAfterWrite(t *testing.T) {
 	etherpad := &fakeEtherpad{pads: map[string]*fakePad{}}
 	upstream := httptest.NewServer(etherpad.handler(t))
 	defer upstream.Close()
-	notes := NewNotes(HostConfig{URL: upstream.URL, ClientID: "id", ClientSecret: "secret"}, ProjectConfig{Prefix: "isotty"}, "m", "n")
+	notes := NewNotes(HostConfig{URL: upstream.URL, ClientID: "id", ClientSecret: "secret"}, ProjectConfig{Prefixes: []string{"isotty"}, Author: "n"}, "m")
 	gateway := httptest.NewServer(Handler(notes, func(WriteEvent) error { return fmt.Errorf("ssh failed") }))
 	defer gateway.Close()
 
@@ -468,7 +468,7 @@ func TestGatewayReportsAuditFailureAfterWrite(t *testing.T) {
 }
 
 func TestNotesReachEpweaveWhenAsked(t *testing.T) {
-	notes := NewNotes(HostConfig{URL: "http://127.0.0.1:1", ClientID: "id", ClientSecret: "secret"}, ProjectConfig{Prefix: "isotty"}, "m", "n")
+	notes := NewNotes(HostConfig{URL: "http://127.0.0.1:1", ClientID: "id", ClientSecret: "secret"}, ProjectConfig{Prefixes: []string{"isotty"}, Author: "n"}, "m")
 	if _, err := notes.Search("x", 1); err == nil || !strings.Contains(err.Error(), "obtain ep_weave token from http://127.0.0.1:1") {
 		t.Fatalf("Search() on an unreachable ep_weave: %v", err)
 	}

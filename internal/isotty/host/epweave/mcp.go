@@ -14,7 +14,7 @@ import (
 )
 
 // mcpWriteTools are the ep_ai_mcp tools that change a pad. The relay writes
-// them as the project's author, only under the title prefix, and records
+// them as the project's author, only under the title prefixes, and records
 // them in the audit log.
 var mcpWriteTools = map[string]bool{"edit_pad": true, "create_pad": true, "send_chat_message": true}
 
@@ -123,7 +123,7 @@ func (m *mcpRelay) post(w http.ResponseWriter, r *http.Request, body []byte) {
 		}
 		switch {
 		case hiddenTools[call.Name]:
-			toolError(w, msg.ID, fmt.Sprintf("%s is not available here; `isotty-notes search 'title:%s*'` lists the pads under this project's prefix, and `isotty-notes search` finds any pad by title", call.Name, m.notes.prefix))
+			toolError(w, msg.ID, fmt.Sprintf("%s is not available here; `isotty-notes search 'title:<prefix>*'` lists the pads under one of this project's prefixes (%s), and `isotty-notes search` finds any pad by title", call.Name, strings.Join(m.notes.prefixes, ", ")))
 		case call.Name == waitTool:
 			m.wait(w, msg.ID, call.Arguments)
 		case mcpWriteTools[call.Name]:

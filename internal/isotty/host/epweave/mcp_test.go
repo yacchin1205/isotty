@@ -107,7 +107,7 @@ func TestMCPRelayRefusesWritesOutsideThePrefix(t *testing.T) {
 			if text != "padId is required" {
 				t.Fatalf("%s without padId: %q", call.name, text)
 			}
-		} else if !strings.Contains(text, `outside the writable prefix "isotty/"`) {
+		} else if !strings.Contains(text, `outside the writable prefixes isotty/, common/`) {
 			t.Fatalf("%s: %q", call.name, text)
 		}
 	}
@@ -207,7 +207,7 @@ func TestMCPRelayHidesTheListingTools(t *testing.T) {
 
 	status, _, answer = mcpCall(t, gateway.URL, "list_pads", map[string]any{})
 	text, isError := toolText(t, answer)
-	if status != http.StatusOK || !isError || !strings.Contains(text, "isotty-notes search 'title:isotty/*'") {
+	if status != http.StatusOK || !isError || !strings.Contains(text, "isotty-notes search 'title:<prefix>*'") || !strings.Contains(text, "isotty/, common/") {
 		t.Fatalf("list_pads: status = %d, answer = %v", status, answer)
 	}
 	if len(etherpad.mcpCalls) != 0 {
@@ -259,5 +259,18 @@ func TestMCPRelayWaitsForEditsToSettle(t *testing.T) {
 	_, _, answer = mcpCall(t, gateway.URL, "wait_for_edits", map[string]any{"padId": "pad1", "settleSeconds": -1})
 	if text, isError := toolText(t, answer); !isError || text != "settleSeconds must be a non-negative integer" {
 		t.Fatalf("answer = %v", answer)
+	}
+}
+
+func TestMCPRelayEditsAPadUnderASharedPrefix(t *testing.T) {
+	gateway, etherpad, _, events := newTestGateway(t)
+	etherpad.pads["todo"] = &fakePad{html: "<!DOCTYPE HTML><html><body>common/TODO<br>first<br></body></html>"}
+
+	status, _, answer := mcpCall(t, gateway.URL, "edit_pad", map[string]any{"padId": "todo", "action": "append", "text": "\nx"})
+	if _, isError := toolText(t, answer); status != http.StatusOK || isError {
+		t.Fatalf("status = %d, answer = %v", status, answer)
+	}
+	if len(etherpad.mcpCalls) != 1 || etherpad.mcpCalls[0].Arguments["authorName"] != "isotty:isotty" || len(*events) != 1 {
+		t.Fatalf("calls = %v, events = %v", etherpad.mcpCalls, *events)
 	}
 }

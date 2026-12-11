@@ -130,8 +130,9 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host forward add <name> --local-port <port> --remote-port <port>")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host forward list")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host forward remove <name>")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host epweave enable --prefix <name>")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host epweave disable")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host epweave add --prefix <name>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host epweave remove --prefix <name>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host epweave clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host epweave show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host github add [--remote <name>]... [--repo <owner/name>]... [--allow read|comment|write|admin]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host github remove [--remote <name>]... [--repo <owner/name>]...")
@@ -992,7 +993,7 @@ func (a *App) epweaveHandler(cfg epweave.ProjectConfig, projectHash string, reco
 	if err != nil {
 		return nil, err
 	}
-	return epweave.Handler(epweave.NewNotes(hostCfg, cfg, "isotty-"+projectHash, "isotty:"+cfg.Prefix), func(event epweave.WriteEvent) error {
+	return epweave.Handler(epweave.NewNotes(hostCfg, cfg, "isotty-"+projectHash), func(event epweave.WriteEvent) error {
 		vmEvent, err := runtimecfg.NewEpweaveVMEvent(projectHash, event.Operation, event.Title, event.PadID)
 		if err != nil {
 			return err

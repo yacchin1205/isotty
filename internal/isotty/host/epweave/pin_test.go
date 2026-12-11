@@ -9,7 +9,7 @@ import (
 
 func TestVerifyPinned(t *testing.T) {
 	home := t.TempDir()
-	synced := ProjectConfig{Prefix: "isotty"}
+	synced := ProjectConfig{Prefixes: []string{"isotty", "common"}}
 
 	if _, err := VerifyPinned(home, "abc", synced); err == nil || !strings.Contains(err.Error(), "not pinned") {
 		t.Fatalf("unpinned error = %v", err)
@@ -18,11 +18,15 @@ func TestVerifyPinned(t *testing.T) {
 	if err := pin.Save(home, "abc", PinKind, synced); err != nil {
 		t.Fatalf("pin.Save() error = %v", err)
 	}
-	if got, err := VerifyPinned(home, "abc", synced); err != nil || got.Prefix != "isotty" {
+	if got, err := VerifyPinned(home, "abc", synced); err != nil || strings.Join(got.Prefixes, ",") != "isotty,common" {
 		t.Fatalf("VerifyPinned() = %#v, %v", got, err)
 	}
 
-	if _, err := VerifyPinned(home, "abc", ProjectConfig{Prefix: "other"}); err == nil || !strings.Contains(err.Error(), "differs from the prefix pinned") {
+	// The same prefixes in another order are the same.
+	if _, err := VerifyPinned(home, "abc", ProjectConfig{Prefixes: []string{"common", "isotty"}}); err != nil {
+		t.Fatalf("reordered prefixes error = %v", err)
+	}
+	if _, err := VerifyPinned(home, "abc", ProjectConfig{Prefixes: []string{"isotty", "common", "other"}}); err == nil || !strings.Contains(err.Error(), "differs from the prefixes pinned") {
 		t.Fatalf("tampered prefix error = %v", err)
 	}
 
@@ -34,6 +38,16 @@ func TestVerifyPinned(t *testing.T) {
 	}
 	if err := pin.Remove(home, "abc", PinKind); err != nil {
 		t.Fatalf("second pin.Remove() error = %v", err)
+	}
+}
+
+func TestVerifyPinnedReadsThePinOfOnePrefix(t *testing.T) {
+	home := t.TempDir()
+	if err := pin.Save(home, "abc", PinKind, map[string]string{"prefix": "isotty"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := VerifyPinned(home, "abc", ProjectConfig{Prefixes: []string{"isotty"}}); err != nil {
+		t.Fatalf("VerifyPinned() error = %v", err)
 	}
 }
 
