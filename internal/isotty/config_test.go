@@ -45,9 +45,9 @@ func TestLoadAptPackages(t *testing.T) {
 		t.Fatalf("write apt.txt: %v", err)
 	}
 
-	packages, err := runtimecfg.ListAptPackages(projectDir)
+	packages, err := runtimecfg.AptList.Load(projectDir)
 	if err != nil {
-		t.Fatalf("ListAptPackages() error = %v", err)
+		t.Fatalf("AptList.Load() error = %v", err)
 	}
 	if len(packages) != 2 {
 		t.Fatalf("len(packages) = %d, want 2", len(packages))
@@ -145,43 +145,6 @@ func TestLoadAgentsFailsOnUnsupportedAgent(t *testing.T) {
 	_, err := runtimecfg.ListAgents(projectDir)
 	if err == nil {
 		t.Fatal("ListAgents() should fail on unsupported agent")
-	}
-}
-
-func TestLoadServices(t *testing.T) {
-	projectDir := t.TempDir()
-	configDir := filepath.Join(projectDir, ".isotty")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("create config dir: %v", err)
-	}
-	content := "services:\n  docker: {}\n"
-	if err := os.WriteFile(filepath.Join(configDir, "service.yaml"), []byte(content), 0o644); err != nil {
-		t.Fatalf("write service.yaml: %v", err)
-	}
-
-	services, err := runtimecfg.ListServices(projectDir)
-	if err != nil {
-		t.Fatalf("ListServices() error = %v", err)
-	}
-	if len(services) != 1 || services[0] != "docker" {
-		t.Fatalf("services = %v, want [docker]", services)
-	}
-}
-
-func TestLoadServicesFailsOnUnsupportedService(t *testing.T) {
-	projectDir := t.TempDir()
-	configDir := filepath.Join(projectDir, ".isotty")
-	if err := os.MkdirAll(configDir, 0o755); err != nil {
-		t.Fatalf("create config dir: %v", err)
-	}
-	content := "services:\n  unknown: {}\n"
-	if err := os.WriteFile(filepath.Join(configDir, "service.yaml"), []byte(content), 0o644); err != nil {
-		t.Fatalf("write service.yaml: %v", err)
-	}
-
-	_, err := runtimecfg.ListServices(projectDir)
-	if err == nil {
-		t.Fatal("ListServices() should fail on unsupported service")
 	}
 }
 

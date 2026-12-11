@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Run Google-API tools as the project's service account through the IsoTTY gateway.
 
 The gateway runs in the host's isotty daemon and hands out one-hour

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Ask the host to open a URL, or a file of this workspace, for the human,
 and read the comments the human left on files shown that way.
 

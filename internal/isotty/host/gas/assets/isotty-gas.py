@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Run functions of the project's Apps Script through the IsoTTY gateway.
 
 The gateway runs in the host's isotty daemon and calls scripts.run as

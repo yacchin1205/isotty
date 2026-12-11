@@ -132,39 +132,21 @@ isotty --debug up
 
 `isotty up` brings the VM to what these files say on every run, a VM it creates and a VM that exists alike: what is missing is installed, and what is installed keeps its version; the agents update themselves (see [Agent design](docs/AGENT.md#updates)). What is removed from them stays in the VM until `down`. An `up` that stopped part way leaves nothing the next `up` does not finish; it first waits for what the stopped one left running in the VM, up to 10 minutes, and `isotty up --ignore-running` goes on without waiting. See [VM design](docs/VM.md#up).
 
-Optional apt packages:
+Packages:
 
-```text
-./.isotty/apt.txt
-```
-
-Example:
-
-```text
-ripgrep
-jq
-```
-
-Tool bundles:
-
-Tool bundles are curated environments you select by name instead of listing
-every package yourself. Each bundle installs a set of apt packages plus any
-follow-up setup (for example a Python virtualenv).
+What the VM installs with apt, npm and pip, and its container engine, are lists in `.isotty/`, one entry a line. You edit them on the host, and the agent records what it installs in the VM with `isotty-runtime`, so the next `up` installs it again; both show in the project's diff.
 
 ```bash
-isotty runtime tools available
-isotty runtime tools enable doc-tools
-isotty runtime tools list
+isotty runtime apt add ripgrep jq                 # .isotty/apt.txt
+isotty runtime npm enable --node 22               # .isotty/node.txt: Node.js from NodeSource
+isotty runtime npm add firebase-tools@15          # .isotty/npm.txt: npm install -g
+isotty runtime pip enable --python 3.12           # .isotty/python.txt: the environment python3 and pip run
+isotty runtime pip add 'pypdf==4.*' pdfplumber    # .isotty/pip.txt
+isotty runtime container add docker               # .isotty/container.txt
+isotty runtime npm show
 ```
 
-Stored in:
-
-```text
-./.isotty/tools.yaml
-```
-
-The bundles are `doc-tools`, for reading PDF announcements, checking Word
-templates, and organizing submitted documents, and `firebase`, the Firebase CLI. See [Tools design](docs/TOOLS.md).
+Each takes `add`, `remove`, `clear` and `show`; npm and pip are enabled first with the version they run on, and `disable` forgets their list too. An entry may name a version, as its installer reads it. See [Runtime design](docs/RUNTIME.md).
 
 Port forwards:
 
@@ -368,7 +350,7 @@ Inside the VM, tools that read `GOOGLE_OAUTH_ACCESS_TOKEN` run through the clien
 isotty-google exec -- node tools/document-cli.js get <document-id>
 ```
 
-Tools that read Application Default Credentials, such as the Firebase CLI, run the same way; `isotty runtime tools enable firebase` installs the CLI, and the service account needs `cloud-platform` among its scopes and the roles the deploy needs:
+Tools that read Application Default Credentials, such as the Firebase CLI, run the same way; `isotty runtime npm add firebase-tools` installs the CLI, and the service account needs `cloud-platform` among its scopes and the roles the deploy needs:
 
 ```bash
 isotty-google exec -- firebase deploy --only hosting --project <project-id>
@@ -569,19 +551,15 @@ The agent is reminded to pair as you hand it work, unless that is only a quick q
 
 See [opeco design](docs/OPECO.md).
 
-Optional Node.js runtime version:
-
-```text
-./.isotty/node.txt
-```
-
-Put only a Node.js major version in this file, for example `22`.
-Node.js is installed from the NodeSource apt repository when `node.txt` is present.
-
 Optional agent install config:
 
 ```text
 ./.isotty/agent.yaml
+```
+
+```bash
+isotty runtime agent add claude
+isotty runtime agent show
 ```
 
 Optional post-install script:
@@ -595,26 +573,6 @@ It runs with `sudo`. A script that must do something only once checks for itself
 
 ```bash
 isotty runtime post-install path
-```
-
-Optional services:
-
-```text
-./.isotty/service.yaml
-```
-
-Example:
-
-```yaml
-services:
-  docker: {}
-```
-
-Or update it from the CLI:
-
-```bash
-isotty runtime service enable docker
-isotty runtime service list
 ```
 
 Optional GCP VM shape:
@@ -697,5 +655,5 @@ IsoTTY stores local state under:
 * [Wake design](docs/WAKE.md)
 * [Audit design](docs/AUDIT.md)
 * [Agent design](docs/AGENT.md)
-* [Tools design](docs/TOOLS.md)
+* [Runtime design](docs/RUNTIME.md)
 * [Contributing](CONTRIBUTING.md)

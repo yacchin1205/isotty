@@ -10,8 +10,10 @@ def before : List (Template Config) :=
   , perName .pkg .pkg (fun _ => rfl) (·.pkgs)
   , step [.nodeRepo, .pkg "nodejs"] (cond := (·.node))
   , step [] (each := fun a => [.agentCli a]) (cond := (!·.agents.isEmpty))
-  , perName .tool .tool (fun _ => rfl) (·.tools)
-  , perName .service .service (fun _ => rfl) (·.services)
+  , perName .npmPkg .npmPkg (fun _ => rfl) (·.npms)
+  , step [.python] (cond := (·.python))
+  , perName .pipPkg .pipPkg (fun _ => rfl) (·.pips)
+  , perName .container .container (fun _ => rfl) (·.containers)
   ]
 
 /-- The steps of up after the restore, in order. -/
@@ -44,6 +46,7 @@ def after : List (Template Config) :=
   , step [.client .forward] (each := fun a => [.skill a .forward]) (rerun := true)
   , opecoT
   , step [.client .sync, .mergeScript, .pkg "python3-tomli-w"] (each := fun a => [.skill a .sync, .hook a .sync]) (rerun := true)
+  , step [.client .runtime] (each := fun a => [.skill a .runtime]) (rerun := true)
   , step [.mutagen] (rerun := true)
   , step [.postInstall] (cond := (·.postInstall)) (rerun := true)
   ]

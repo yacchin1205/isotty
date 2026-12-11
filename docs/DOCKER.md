@@ -242,9 +242,10 @@ the audit record was not. Pulls are not recorded.
 * the `isotty-docker` skill for each agent in `agent.yaml`
 
 Docker itself is not part of this: the VM gets it from the project's
-`docker` service (`isotty runtime service enable docker`) or any other way
-the project installs it. Pinning a repository does not install Docker, and
-`isotty-docker` in a VM without it says so and names that command. Both
+container engine (`isotty runtime container add docker`, or the agent's
+`isotty-runtime container add docker`) or any other way the project
+installs it. Pinning a repository does not install Docker, and
+`isotty-docker` in a VM without it says so and names the agent's command. Both
 sides read the archive layout Docker has written since version 25.
 
 ## Lifecycle

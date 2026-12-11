@@ -157,7 +157,7 @@ func PortFreeCommand(wait time.Duration) string {
 
 func portFreeCommand(port int, wait time.Duration) string {
 	encoded := base64.StdEncoding.EncodeToString([]byte(portFree))
-	return fmt.Sprintf("printf %%s %s | base64 -d | python3 - %d %g %d", encoded, port, wait.Seconds(), PortHeld)
+	return fmt.Sprintf("printf %%s %s | base64 -d | /usr/bin/python3 - %d %g %d", encoded, port, wait.Seconds(), PortHeld)
 }
 
 // WriteFileCommand ships the content as base64 so no shell quoting applies to it.
@@ -197,9 +197,9 @@ func MergeScriptCommands() []string {
 func DefaultSettingCommand(agent, key, valueJSON string) string {
 	switch agent {
 	case "claude":
-		return fmt.Sprintf("python3 %s json-default \"$HOME\"/.claude/settings.json %s '%s'", MergeScriptPath, key, valueJSON)
+		return fmt.Sprintf("/usr/bin/python3 %s json-default \"$HOME\"/.claude/settings.json %s '%s'", MergeScriptPath, key, valueJSON)
 	case "codex":
-		return fmt.Sprintf("python3 %s toml-default \"$HOME\"/.codex/config.toml tui %s '%s'", MergeScriptPath, key, valueJSON)
+		return fmt.Sprintf("/usr/bin/python3 %s toml-default \"$HOME\"/.codex/config.toml tui %s '%s'", MergeScriptPath, key, valueJSON)
 	}
 	panic("unsupported agent " + agent)
 }
@@ -214,9 +214,9 @@ func MCPServerCommands(agents []string, name, url string) []string {
 	for _, agent := range agents {
 		switch agent {
 		case "claude":
-			parts = append(parts, fmt.Sprintf("python3 %s mcp-json-url \"$HOME\"/.claude.json %s %s", MergeScriptPath, name, url))
+			parts = append(parts, fmt.Sprintf("/usr/bin/python3 %s mcp-json-url \"$HOME\"/.claude.json %s %s", MergeScriptPath, name, url))
 		case "codex":
-			parts = append(parts, fmt.Sprintf("python3 %s mcp-toml-url \"$HOME\"/.codex/config.toml %s %s '{\"tool_timeout_sec\": 3600}'", MergeScriptPath, name, url))
+			parts = append(parts, fmt.Sprintf("/usr/bin/python3 %s mcp-toml-url \"$HOME\"/.codex/config.toml %s %s '{\"tool_timeout_sec\": 3600}'", MergeScriptPath, name, url))
 		}
 	}
 	return parts

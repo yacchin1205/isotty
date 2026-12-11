@@ -75,7 +75,7 @@ func IdleStopCommand(agents []string, after time.Duration, opecoSession, opecoDi
 		tmp := "/tmp/isotty-idle-hooks-" + agent + ".json"
 		parts = append(parts,
 			fmt.Sprintf(`printf %%s %s | base64 -d > %s`, base64.StdEncoding.EncodeToString(hooks), tmp),
-			fmt.Sprintf("mkdir -p \"$(dirname %s)\" && python3 %s hooks %s %s '%s'", file, gateway.MergeScriptPath, file, tmp, idleHookCommand(agent)),
+			fmt.Sprintf("mkdir -p \"$(dirname %s)\" && /usr/bin/python3 %s hooks %s %s '%s'", file, gateway.MergeScriptPath, file, tmp, idleHookCommand(agent)),
 			"rm "+tmp)
 	}
 	return strings.Join(parts, " && ")

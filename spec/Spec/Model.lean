@@ -12,12 +12,12 @@ deriving DecidableEq, Repr
 def allAgents : List Agent := [.claude, .codex]
 
 inductive Client | epweave | github | gitlab | bitbucket | redmine | gmail | docker | google | aws | gas | dns | child | xcode
-  | ssh | extcommand | «open» | forward | sync | opeco | audit | idle | wake
+  | ssh | extcommand | «open» | forward | sync | runtime | opeco | audit | idle | wake
 deriving DecidableEq, Repr
 
 def allClients : List Client :=
   [.epweave, .github, .gitlab, .bitbucket, .redmine, .gmail, .docker, .google, .aws, .gas, .dns, .child, .xcode,
-   .ssh, .extcommand, .open, .forward, .sync, .opeco, .audit, .idle, .wake]
+   .ssh, .extcommand, .open, .forward, .sync, .runtime, .opeco, .audit, .idle, .wake]
 
 /-- The paths of an agent's home that its saved state restores. -/
 inductive HomePath | claudeDir | claudeJson | codexDir
@@ -27,7 +27,8 @@ def allPaths : List HomePath := [.claudeDir, .claudeJson, .codexDir]
 
 inductive Res
   | vm | hostState | sshConfig | sshWrappers | workspace | auditd
-  | pkg (name : String) | nodeRepo | agentCli (a : Agent) | tool (name : String) | service (name : String)
+  | pkg (name : String) | nodeRepo | agentCli (a : Agent) | npmPkg (name : String) | python | pipPkg (name : String)
+  | container (name : String)
   | auditArchives | mergeScript | keepalive | tmuxConf | mutagen | postInstall
   | client (c : Client)
   /-- The path exists: what the restore observes. -/
@@ -56,7 +57,7 @@ def Res.written (r : Res) : List Res := r :: (r.path.map .pathExists).toList
 order of the steps is checked by computation. -/
 inductive Kind
   | vm | hostState | sshConfig | sshWrappers | workspace | auditd
-  | pkg | nodeRepo | agentCli | tool | service
+  | pkg | nodeRepo | agentCli | npmPkg | python | pipPkg | container
   | auditArchives | mergeScript | keepalive | tmuxConf | mutagen | postInstall
   | client (c : Client) | pathExists (p : HomePath) | login (p : HomePath)
   | homeFile (p : Option HomePath)
@@ -68,7 +69,7 @@ def Res.kind : Res → Kind
   | .vm => .vm | .hostState => .hostState | .sshConfig => .sshConfig
   | .sshWrappers => .sshWrappers | .workspace => .workspace | .auditd => .auditd
   | .pkg _ => .pkg | .nodeRepo => .nodeRepo | .agentCli _ => .agentCli
-  | .tool _ => .tool | .service _ => .service
+  | .npmPkg _ => .npmPkg | .python => .python | .pipPkg _ => .pipPkg | .container _ => .container
   | .auditArchives => .auditArchives | .mergeScript => .mergeScript | .keepalive => .keepalive
   | .tmuxConf => .tmuxConf | .mutagen => .mutagen | .postInstall => .postInstall
   | .client c => .client c | .pathExists p => .pathExists p | .login p => .login p
@@ -213,8 +214,11 @@ structure Config where
   /-- Node.js is wanted: by an agent, or by its own setting. -/
   node : Bool
   pkgs : List String
-  tools : List String
-  services : List String
+  npms : List String
+  /-- A Python environment is wanted. -/
+  python : Bool
+  pips : List String
+  containers : List String
   clients : List Client
   opeco : Bool
   postInstall : Bool

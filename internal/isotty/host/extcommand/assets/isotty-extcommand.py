@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Run a command the human registered on the host, through the IsoTTY
 gateway.
 

@@ -210,10 +210,10 @@ func upSteps() []upStep {
 			}},
 		{label: "Installing packages", tag: "apt", kind: kindPerName, perName: [3]string{".pkg", ".pkg", "pkgs"}, cond: always,
 			inPlace: inVM(func(e *upEnv) (string, error) {
-				return orTrue(runtimecfg.AptInstallPackages(e.cfg.Runtime), runtimecfg.AptCheck), nil
+				return orTrue(e.cfg.Runtime.AptPackages, runtimecfg.AptCheck), nil
 			}),
 			run: func(e *upEnv) error {
-				return e.vm("apt", runtimecfg.AptCommand(runtimecfg.AptInstallPackages(e.cfg.Runtime)))
+				return e.vm("apt", runtimecfg.AptCommand(e.cfg.Runtime.AptPackages))
 			}},
 		{label: "Installing Node.js", tag: "node", kind: kindStep, base: []string{".nodeRepo", `.pkg "nodejs"`},
 			cond:    cond{"(·.node)", func(e *upEnv) bool { return runtimecfg.NeedsNodeRuntime(e.cfg.Runtime) }},
@@ -228,24 +228,23 @@ func upSteps() []upStep {
 				}
 				return e.vm("agents", command)
 			}},
-		{label: "Installing tools", tag: "tools", kind: kindPerName, perName: [3]string{".tool", ".tool", "tools"}, cond: always,
-			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.ToolCheck(e.cfg.Runtime) }),
-			run: func(e *upEnv) error {
-				command, err := runtimecfg.ToolBootstrapCommand(e.cfg.Runtime)
-				if err != nil {
-					return err
-				}
-				return e.vm("tools", command)
-			}},
-		{label: "Installing services", tag: "services", kind: kindPerName, perName: [3]string{".service", ".service", "services"}, cond: always,
-			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.ServiceCheck(e.cfg.Runtime) }),
-			run: func(e *upEnv) error {
-				command, err := runtimecfg.ServiceBootstrapCommand(e.cfg.Runtime)
-				if err != nil {
-					return err
-				}
-				return e.vm("services", command)
-			}},
+		{label: "Installing npm packages", tag: "npm", kind: kindPerName, perName: [3]string{".npmPkg", ".npmPkg", "npms"}, cond: always,
+			inPlace: inVM(func(e *upEnv) (string, error) {
+				return orTrue(e.cfg.Runtime.NpmPackages, func([]string) string { return runtimecfg.NpmCheck(e.cfg.Runtime) }), nil
+			}),
+			run: func(e *upEnv) error { return e.vm("npm", runtimecfg.NpmCommand(e.cfg.Runtime)) }},
+		{label: "Installing Python", tag: "python", kind: kindStep, base: []string{".python"},
+			cond:    cond{"(·.python)", func(e *upEnv) bool { return e.cfg.Runtime.PythonVersion != "" }},
+			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.PythonCheck(e.cfg.Runtime), nil }),
+			run:     func(e *upEnv) error { return e.vm("python", runtimecfg.PythonCommand(e.cfg.Runtime)) }},
+		{label: "Installing pip requirements", tag: "pip", kind: kindPerName, perName: [3]string{".pipPkg", ".pipPkg", "pips"}, cond: always,
+			inPlace: inVM(func(e *upEnv) (string, error) {
+				return orTrue(e.cfg.Runtime.PipPackages, func([]string) string { return runtimecfg.PipCheck(e.cfg.Runtime) }), nil
+			}),
+			run: func(e *upEnv) error { return e.vm("pip", runtimecfg.PipCommand(e.cfg.Runtime)) }},
+		{label: "Installing container engines", tag: "container", kind: kindPerName, perName: [3]string{".container", ".container", "containers"}, cond: always,
+			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.ContainerCheck(e.cfg.Runtime), nil }),
+			run:     func(e *upEnv) error { return e.vm("container", runtimecfg.ContainerCommand(e.cfg.Runtime)) }},
 		{label: "Restoring saved agent homes", kind: kindSpecial, special: "restoreT", run: func(e *upEnv) error { return e.a.restoreAgentHomes(e) }},
 		// After the restore: copied before it, ~/.isotty/home would create
 		// ~/.claude and the restore would take the saved home as there.
@@ -328,6 +327,11 @@ func upSteps() []upStep {
 		{label: "Installing sync status client", tag: "sync", kind: kindStep, base: append([]string{".client .sync"}, mergeScriptRes...),
 			each: []string{".skill a .sync", ".hook a .sync"}, cond: always, rerun: true,
 			run: func(e *upEnv) error { return e.vm("sync", runtimecfg.SyncClientCommand(e.cfg.Runtime.Agents)) }},
+		{label: "Installing runtime client", tag: "runtime", kind: kindStep, base: []string{".client .runtime"}, each: []string{".skill a .runtime"},
+			cond: always, rerun: true,
+			run: func(e *upEnv) error {
+				return e.vm("runtime", runtimecfg.RuntimeClientCommand(e.cfg.Runtime.Agents, e.state.RemoteWorkspacePath))
+			}},
 		// up does not wait for the sync: the attach tells the VM how it stands.
 		{label: "Starting sync session", tag: "mutagen", kind: kindStep, base: []string{".mutagen"}, cond: always, rerun: true,
 			run: func(e *upEnv) error {

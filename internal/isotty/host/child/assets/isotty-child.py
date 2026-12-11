@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Create and use child VMs through the IsoTTY gateway.
 
 The gateway runs in the host's isotty daemon and creates VMs next to

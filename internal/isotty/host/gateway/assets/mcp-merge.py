@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Merge an MCP server, its agent hooks, or a default setting into agent config files, or take
 the server and its hooks out again.
 

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Power the VM off once no agent has had work for a while.
 
 The agents' hooks call `isotty-idle hook <agent>` as a session starts a

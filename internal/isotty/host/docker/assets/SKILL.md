@@ -48,8 +48,8 @@ of the last hours, and pulling an image back that was pushed in the last
 hours moves nothing.
 
 Both commands work with the Docker of this VM. When the VM has none, they
-say so; tell the human, who enables it on the host with
-`isotty runtime service enable docker`.
+say so; `isotty-runtime container add docker` installs it, and every
+`isotty up` after.
 
 ## What you may reach
 

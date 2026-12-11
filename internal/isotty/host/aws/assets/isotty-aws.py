@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Run AWS tools as the project's IAM role through the IsoTTY gateway.
 
 The gateway runs in the host's isotty daemon and hands out one-hour

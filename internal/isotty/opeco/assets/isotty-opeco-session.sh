@@ -23,7 +23,7 @@ esac
 status=$?
 if [ "$status" -ne 0 ]; then
   echo "opeco $command failed: $output" >&2
-  sudo python3 -c 'import datetime, json, sys; entry = {"time": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"), "type": "opeco-" + sys.argv[2], "result": sys.argv[3]}; handle = open(sys.argv[1], "a", encoding="utf-8"); handle.write(json.dumps(entry, separators=(",", ":")) + "\n"); handle.close()' \
+  sudo /usr/bin/python3 -c 'import datetime, json, sys; entry = {"time": datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"), "type": "opeco-" + sys.argv[2], "result": sys.argv[3]}; handle = open(sys.argv[1], "a", encoding="utf-8"); handle.write(json.dumps(entry, separators=(",", ":")) + "\n"); handle.close()' \
     "__EVENT_LOG__" "$command" "$output"
 fi
 exit 0

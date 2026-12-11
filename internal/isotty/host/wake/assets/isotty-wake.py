@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Ask the host to wake this conversation later.
 
 `isotty-wake in 1h "<prompt>"` asks the host to resume this agent

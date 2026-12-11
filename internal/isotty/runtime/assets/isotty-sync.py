@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Tell how the sync of /workspace from the host stands.
 
 The host's isotty daemon writes the state to __ISOTTY_SYNC_STATE__ every
