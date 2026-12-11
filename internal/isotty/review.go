@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -68,6 +69,12 @@ func (a *App) runReview(args []string) error {
 // reviewAll walks the waiting answers until each is decided or the human
 // leaves, and says what was done.
 func reviewAll(client reviewer, p *pager, pending []review.Summary) (string, error) {
+	return reviewAllWith(client, p, pending, portFree)
+}
+
+// reviewAllWith is reviewAll with free telling whether a port on this host
+// is free.
+func reviewAllWith(client reviewer, p *pager, pending []review.Summary, free func(port int) error) (string, error) {
 	approved, withheld := 0, 0
 	summary := func() string {
 		return fmt.Sprintf("Approved %d, withheld %d, left %d waiting.", approved, withheld, len(pending)-approved-withheld)
@@ -94,7 +101,18 @@ func reviewAll(client reviewer, p *pager, pending []review.Summary) (string, err
 				}
 				continue
 			case pagerApprove, pagerWithhold:
-				if err := client.decide(item.ID, action == pagerApprove); err != nil {
+				answer := ""
+				if action == pagerApprove && rendered.Ask == review.AskPort {
+					port, ok, err := p.askPort(free)
+					if err != nil {
+						return summary(), err
+					}
+					if !ok {
+						continue
+					}
+					answer = port
+				}
+				if err := client.decide(item.ID, action == pagerApprove, answer); err != nil {
 					return summary(), err
 				}
 				if action == pagerApprove {
@@ -113,7 +131,17 @@ func reviewAll(client reviewer, p *pager, pending []review.Summary) (string, err
 type reviewer interface {
 	show(id int) (review.Rendered, error)
 	hide(word string) error
-	decide(id int, approve bool) error
+	decide(id int, approve bool, answer string) error
+}
+
+// portFree tells whether this host can listen on the port of its
+// loopback, where a forward binds.
+func portFree(port int) error {
+	l, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return err
+	}
+	return l.Close()
 }
 
 type reviewClient struct {
@@ -170,6 +198,6 @@ func (c reviewClient) hide(word string) error {
 	return c.call(http.MethodPost, "/reviews/hide", map[string]string{"word": word}, nil)
 }
 
-func (c reviewClient) decide(id int, approve bool) error {
-	return c.call(http.MethodPost, "/reviews/"+strconv.Itoa(id)+"/decide", map[string]bool{"approve": approve}, nil)
+func (c reviewClient) decide(id int, approve bool, answer string) error {
+	return c.call(http.MethodPost, "/reviews/"+strconv.Itoa(id)+"/decide", map[string]any{"approve": approve, "answer": answer}, nil)
 }

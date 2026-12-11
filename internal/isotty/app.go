@@ -26,6 +26,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
 	"github.com/yazawa/isotty/internal/isotty/host/extcommand"
 	"github.com/yazawa/isotty/internal/isotty/host/forge"
+	"github.com/yazawa/isotty/internal/isotty/host/forwardrequest"
 	"github.com/yazawa/isotty/internal/isotty/host/gas"
 	"github.com/yazawa/isotty/internal/isotty/host/github"
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
@@ -772,7 +773,7 @@ func (a *App) bell() {
 
 // gatewayHandler mounts the host services the VM may use, which the daemon
 // serves while the VM runs.
-func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, extcommandCfg *extcommand.Config, record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
+func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, extcommandCfg *extcommand.Config, reload func(), record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
 	mux := http.NewServeMux()
 	var services []string
 	if epweaveCfg != nil {
@@ -903,6 +904,20 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 			}
 		})))
 		services = append(services, "external commands")
+	}
+	if files != nil {
+		homeDir, err := isottyHome()
+		if err != nil {
+			return nil, nil, err
+		}
+		mux.Handle("/forward/", http.StripPrefix("/forward", forwardrequest.Handler(files.Project, review.For(homeDir, projectHash), reload, func(event forwardrequest.Event) error {
+			vmEvent, err := runtimecfg.NewForwardVMEvent(projectHash, event.Request.Name, event.Request.RemotePort, event.LocalPort, event.Request.Reason, event.Result)
+			if err != nil {
+				return err
+			}
+			return record(vmEvent)
+		})))
+		services = append(services, "forward requests")
 	}
 	mux.Handle("/open", browser.Handler(browser.OpenInBrowser, func(target string) {
 		event, err := runtimecfg.NewOpenVMEvent(projectHash, target)

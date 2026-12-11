@@ -2,6 +2,7 @@ package isotty
 
 import (
 	"bufio"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -12,6 +13,8 @@ import (
 type fakeReviewer struct {
 	hidden  []string
 	decided map[int]bool
+	answers []string
+	ask     string
 }
 
 func (f *fakeReviewer) show(id int) (review.Rendered, error) {
@@ -19,7 +22,7 @@ func (f *fakeReviewer) show(id int) (review.Rendered, error) {
 	for _, w := range f.hidden {
 		text = strings.ReplaceAll(text, w, "[hidden]")
 	}
-	return review.Rendered{Display: text}, nil
+	return review.Rendered{Display: text, Ask: f.ask}, nil
 }
 
 func (f *fakeReviewer) hide(word string) error {
@@ -27,8 +30,9 @@ func (f *fakeReviewer) hide(word string) error {
 	return nil
 }
 
-func (f *fakeReviewer) decide(id int, approve bool) error {
+func (f *fakeReviewer) decide(id int, approve bool, answer string) error {
 	f.decided[id] = approve
+	f.answers = append(f.answers, answer)
 	return nil
 }
 
@@ -131,4 +135,25 @@ func (k *keystrokes) Read(b []byte) (int, error) {
 		*k = (*k)[1:]
 	}
 	return n, nil
+}
+
+func TestReviewAsksThePortOfAForward(t *testing.T) {
+	f := &fakeReviewer{decided: map[int]bool{}, ask: review.AskPort}
+	// a, then a word that is no port, a port in use, Escape back to the
+	// request; a again, and a free port.
+	keys := "a" + "x\r" + "80\r" + "\x1b" + "a" + "18888\r"
+	p := &pager{keys: bufio.NewReader(strings.NewReader(keys)), out: io.Discard, size: func() (int, int) { return 40, 10 }}
+	free := func(port int) error {
+		if port == 80 {
+			return errors.New("in use")
+		}
+		return nil
+	}
+	summary, err := reviewAllWith(f, p, []review.Summary{{ID: 1}}, free)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !f.decided[1] || len(f.answers) != 1 || f.answers[0] != "18888" || summary != "Approved 1, withheld 0, left 0 waiting." {
+		t.Fatalf("decided = %v, answers = %q, summary = %q", f.decided, f.answers, summary)
+	}
 }

@@ -181,6 +181,8 @@ Stored in:
 ./.isotty/forward.yaml
 ```
 
+The agent can ask for a forward itself when it has something for you to open, with `isotty-forward request <port>` in the VM. The request waits for you in `isotty review`: approve it with `a` and give the port on your host, or press Enter for a free one, or decline it with `r`. An approved forward is written to `forward.yaml` and held at once, without `up`; `isotty host forward remove` takes it away. See [Forward design](docs/FORWARD.md#requests-from-the-agent).
+
 ep_weave notes:
 
 The agent in the VM can read and write pads in the [ep_weave](https://github.com/NII-cloud-operation/ep_weave) running on the host, through a gateway that the host's daemon provides.

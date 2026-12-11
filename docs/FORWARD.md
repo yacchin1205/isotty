@@ -27,6 +27,35 @@ isotty host forward list
 isotty host forward remove <name>
 ```
 
+## Requests from the Agent
+
+The agent is often the one that knows a service is up in the VM and that
+the human should look at it. Without a way to ask, it tells the human to
+run `ssh -L` or `docker -p`, which isotty does not use. So the agent asks
+for a forward, and the human decides.
+
+* `isotty-forward request <port> [--name <name>] [--reason <text>]` in the
+  VM puts the request in the project's `isotty review` queue, with the
+  Gmail reads, and holds it open up to 10 minutes as they are held.
+  `isotty-forward list` shows the forwards there are, with the URL on the
+  host; a request for a port already forwarded is answered with it at once.
+* Forwarding takes the human's approval: it opens a service of the VM on
+  the host, where the human's browser and the host's other programs reach
+  it.
+* The human gives the port on the host as they approve, or none for one
+  the daemon finds free: the host's ports are the human's to arrange, and a
+  port the agent picked might be taken. `isotty review` checks that the
+  port given is free on the host before it sends the decision.
+* An approved forward is written to `forward.yaml`, as `isotty host forward
+  add` writes it, so it lasts as other forwards do, `isotty host forward
+  list` shows it and `remove` takes it away. It is held at once: the daemon
+  reads the project again, as at the end of `up`, without waiting for one.
+  Holding the changed forwards starts them all again, so a connection
+  through another forward of the project is cut then.
+* Each decision is recorded in the VM event log as `forward-request`, with
+  the port, the agent's reason and the port on the host; a forward the
+  record cannot be written for is taken out of `forward.yaml` again.
+
 ## The Host Daemon
 
 The connection that carries the forwards and the host gateway is held by

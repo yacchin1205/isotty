@@ -367,6 +367,23 @@ func NewSSHVMEvent(projectHash, operation, name, address string, sent, received 
 	return record, nil
 }
 
+// NewForwardVMEvent records a forward the agent asked for and the human
+// decided: approved with the port on the host, or declined.
+func NewForwardVMEvent(projectHash, name string, remotePort, localPort int, reason, result string) (VMEventRecord, error) {
+	record, err := newVMEvent(projectHash, "forward-request")
+	if err != nil {
+		return VMEventRecord{}, err
+	}
+	record.Name = name
+	record.Target = fmt.Sprintf("VM port %d", remotePort)
+	if localPort != 0 {
+		record.After = fmt.Sprintf("host port %d", localPort)
+	}
+	record.Content = reason
+	record.Result = result
+	return record, nil
+}
+
 // NewExtcommandVMEvent records a run of a command the human registered
 // on the host: its start, with the arguments and the directory the VM gave,
 // and its end, with how long it took and how it ended.

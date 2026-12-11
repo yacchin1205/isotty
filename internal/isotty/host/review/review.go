@@ -29,7 +29,14 @@ type Rendered struct {
 	Marks       []redact.Mark `json:"marks,omitempty"`
 	// Display is the answer laid out for the human to read.
 	Display string `json:"display"`
+	// Ask is what the human answers when approving, AskPort or none.
+	Ask string `json:"ask,omitempty"`
+	// Answer is what the human answered, in an approved item.
+	Answer string `json:"answer,omitempty"`
 }
+
+// AskPort asks the human for a port on the host, or none for a free one.
+const AskPort = "port"
 
 // Render makes the answer with the words to hide as they are now, so that
 // a word the human adds while reading takes effect at once.
@@ -234,8 +241,8 @@ func (q *Queue) Show(id int) (Rendered, error) {
 
 // Decide approves the item or withholds it. An approved answer is rendered
 // now, with the words to hide as the human last saw them, and that is what
-// the VM receives.
-func (q *Queue) Decide(id int, approve bool) error {
+// the VM receives, with what the human answered to its Ask.
+func (q *Queue) Decide(id int, approve bool, answer string) error {
 	q.mu.Lock()
 	it, err := q.find(id)
 	q.mu.Unlock()
@@ -251,6 +258,7 @@ func (q *Queue) Decide(id int, approve bool) error {
 		if final, err = it.render(hidden); err != nil {
 			return err
 		}
+		final.Answer = answer
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()

@@ -656,7 +656,7 @@ func TestReadWaitsForTheHumansApproval(t *testing.T) {
 	if shown, _ := tr.reviews.Show(item.ID); strings.Contains(shown.Display, "見積もり") || !strings.Contains(shown.Display, "[hidden]") {
 		t.Fatalf("the hidden word shows: %q", shown.Display)
 	}
-	if err := tr.reviews.Decide(item.ID, true); err != nil {
+	if err := tr.reviews.Decide(item.ID, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	got := <-done
@@ -679,7 +679,7 @@ func TestWithheldReadReachesTheVMAsARefusal(t *testing.T) {
 		done <- status
 	}()
 	item := waitReview(t, tr.reviews)
-	if err := tr.reviews.Decide(item.ID, false); err != nil {
+	if err := tr.reviews.Decide(item.ID, false, ""); err != nil {
 		t.Fatal(err)
 	}
 	if status := <-done; status != http.StatusForbidden {
@@ -708,7 +708,7 @@ func TestReadNotYetReviewedTellsTheVMToAsk(t *testing.T) {
 	}()
 	item := waitReview(t, tr.reviews)
 	time.Sleep(50 * time.Millisecond)
-	if err := tr.reviews.Decide(item.ID, true); err != nil {
+	if err := tr.reviews.Decide(item.ID, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	if status := <-done; status != 200 {

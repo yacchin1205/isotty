@@ -15,6 +15,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
 	"github.com/yazawa/isotty/internal/isotty/host/extcommand"
+	"github.com/yazawa/isotty/internal/isotty/host/forwardrequest"
 	"github.com/yazawa/isotty/internal/isotty/host/gas"
 	"github.com/yazawa/isotty/internal/isotty/host/github"
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
@@ -320,6 +321,9 @@ func upSteps() []upStep {
 		{label: "Installing browser opener", tag: "open", kind: kindStep, base: []string{".client .open"}, each: []string{".skill a .open"},
 			cond: always, rerun: true,
 			run: func(e *upEnv) error { return e.vm("open", browser.SetupCommand(e.cfg.Runtime.Agents)) }},
+		{label: "Installing forward client", tag: "forward", kind: kindStep, base: []string{".client .forward"}, each: []string{".skill a .forward"},
+			cond: always, rerun: true,
+			run: func(e *upEnv) error { return e.vm("forward", forwardrequest.SetupCommand(e.cfg.Runtime.Agents)) }},
 		{label: "opeco", kind: kindSpecial, special: "opecoT", run: func(e *upEnv) error { return e.a.applyOpeco(e) }},
 		{label: "Installing sync status client", tag: "sync", kind: kindStep, base: append([]string{".client .sync"}, mergeScriptRes...),
 			each: []string{".skill a .sync", ".hook a .sync"}, cond: always, rerun: true,
