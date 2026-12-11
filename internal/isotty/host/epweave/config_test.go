@@ -13,14 +13,14 @@ func TestProjectConfigRoundTrip(t *testing.T) {
 		t.Fatalf("LoadProjectConfig() = enabled %v, err %v; want disabled", enabled, err)
 	}
 
-	if err := SaveProjectConfig(dir, ProjectConfig{Prefix: "isotty"}); err != nil {
+	if err := SaveProjectConfig(dir, ProjectConfig{Prefixes: []string{"isotty", "common"}}); err != nil {
 		t.Fatalf("SaveProjectConfig() error = %v", err)
 	}
 	cfg, enabled, err := LoadProjectConfig(dir)
 	if err != nil || !enabled {
 		t.Fatalf("LoadProjectConfig() = enabled %v, err %v", enabled, err)
 	}
-	if cfg.Prefix != "isotty" || cfg.TitlePrefix() != "isotty/" {
+	if strings.Join(cfg.TitlePrefixes(), ",") != "isotty/,common/" {
 		t.Fatalf("cfg = %#v", cfg)
 	}
 
@@ -33,14 +33,17 @@ func TestProjectConfigRoundTrip(t *testing.T) {
 }
 
 func TestParseProjectConfig(t *testing.T) {
+	// The file before a project could have several prefixes.
 	cfg, err := ParseProjectConfig([]byte("prefix: demo\n"))
-	if err != nil {
-		t.Fatalf("ParseProjectConfig() error = %v", err)
+	if err != nil || strings.Join(cfg.Prefixes, ",") != "demo" {
+		t.Fatalf("ParseProjectConfig() = %#v, %v", cfg, err)
 	}
-	if cfg.Prefix != "demo" {
-		t.Fatalf("cfg = %#v", cfg)
+	cfg, err = ParseProjectConfig([]byte("prefixes: [demo, common]\n"))
+	if err != nil || strings.Join(cfg.Prefixes, ",") != "demo,common" {
+		t.Fatalf("ParseProjectConfig() = %#v, %v", cfg, err)
 	}
-	for _, data := range []string{"", "prefix: ''\n", "prefix: a/b\n", "prefix: '#x'\n", "prefix: 'a b'\n", "prefix: ok\nvm_port: 61001\n"} {
+	for _, data := range []string{"", "prefix: ''\n", "prefix: a/b\n", "prefix: '#x'\n", "prefix: 'a b'\n", "prefix: ok\nvm_port: 61001\n",
+		"prefixes: []\n", "prefixes: [a, a]\n", "prefixes: [a, 'b/c']\n", "prefix: a\nprefixes: [b]\n"} {
 		if _, err := ParseProjectConfig([]byte(data)); err == nil {
 			t.Fatalf("ParseProjectConfig(%q) should fail", data)
 		}
@@ -83,20 +86,20 @@ func TestMarkdownToHTML(t *testing.T) {
 }
 
 func TestSetupCommand(t *testing.T) {
-	command := SetupCommand(ProjectConfig{Prefix: "demo"}, []string{"claude", "codex"})
+	command := SetupCommand(ProjectConfig{Prefixes: []string{"demo", "common"}}, []string{"claude", "codex"})
 	for _, want := range []string{"set -euo pipefail", "sudo tee " + ClientPath, "sudo chmod 755 " + ClientPath, "sshd_config.d/00-isotty.conf", "systemctl reload ssh", ".claude/skills/" + SkillName + "/SKILL.md", ".codex/skills/" + SkillName + "/SKILL.md"} {
 		if !strings.Contains(command, want) {
 			t.Fatalf("SetupCommand() missing %q:\n%s", want, command)
 		}
 	}
-	if strings.Contains(SetupCommand(ProjectConfig{Prefix: "demo"}, nil), "SKILL.md") {
+	if strings.Contains(SetupCommand(ProjectConfig{Prefixes: []string{"demo", "common"}}, nil), "SKILL.md") {
 		t.Fatal("SetupCommand() should not install the skill without an agent")
 	}
-	rendered := render(notesClientScript, ProjectConfig{Prefix: "demo"})
+	rendered := render(notesClientScript, ProjectConfig{Prefixes: []string{"demo", "common"}})
 	if !strings.Contains(rendered, "http://127.0.0.1:61001/epweave") || strings.Contains(rendered, "__ISOTTY_") {
 		t.Fatalf("rendered client script not substituted:\n%s", rendered)
 	}
-	skill := render(notesSkill, ProjectConfig{Prefix: "demo"})
+	skill := render(notesSkill, ProjectConfig{Prefixes: []string{"demo", "common"}})
 	if !strings.Contains(skill, "'demo/<topic>'") || strings.Contains(skill, "__ISOTTY_") {
 		t.Fatalf("rendered skill not substituted:\n%s", skill)
 	}

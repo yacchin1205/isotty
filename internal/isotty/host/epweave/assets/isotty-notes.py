@@ -43,7 +43,7 @@ def call(method, path, params=None, body=None):
 
 def cmd_status(args):
     status = call('GET', '/status')
-    print(f"ep_weave is reachable through the isotty gateway; writable title prefix: {status['prefix']}")
+    print(f"ep_weave is reachable through the isotty gateway; writable title prefixes: {', '.join(status['prefixes'])}")
     print(f"pad URLs such as {status['url']}/p/<id> are for humans on the host; this VM cannot open them")
 
 
@@ -85,7 +85,7 @@ def cmd_changes(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
-    p = sub.add_parser('status', help='check that the gateway is reachable and show the writable prefix')
+    p = sub.add_parser('status', help='check that the gateway is reachable and show the writable prefixes')
     p.set_defaults(func=cmd_status)
     p = sub.add_parser('search', help='search pads (ep_search query syntax, e.g. hash:"#tag" or title:foo*)')
     p.add_argument('query')

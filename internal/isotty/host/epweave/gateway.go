@@ -35,7 +35,7 @@ func Handler(notes *Notes, onWrite func(WriteEvent) error) http.Handler {
 			writeNotesError(w, err)
 			return
 		}
-		gateway.WriteJSON(w, http.StatusOK, map[string]string{"url": notes.URL(), "prefix": notes.Prefix()})
+		gateway.WriteJSON(w, http.StatusOK, map[string]any{"url": notes.URL(), "prefixes": notes.Prefixes()})
 	})
 
 	mux.HandleFunc("GET /search", func(w http.ResponseWriter, r *http.Request) {

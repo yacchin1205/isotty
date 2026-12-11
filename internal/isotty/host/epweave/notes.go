@@ -15,23 +15,23 @@ var (
 	ErrPadExists   = errors.New("a pad with that title already exists; add to it with edit_pad")
 )
 
-// PrefixError reports a write outside the project's title prefix.
+// PrefixError reports a write outside the project's title prefixes.
 type PrefixError struct {
-	Title  string
-	Prefix string
+	Title    string
+	Prefixes []string
 }
 
 func (e PrefixError) Error() string {
-	return fmt.Sprintf("title %q is outside the writable prefix %q", e.Title, e.Prefix)
+	return fmt.Sprintf("title %q is outside the writable prefixes %s", e.Title, strings.Join(e.Prefixes, ", "))
 }
 
 // Notes is the operation set the gateway exposes to the VM: read anything,
-// write only under the project prefix, never delete or replace wholesale.
+// write only under the project's prefixes, never delete or replace wholesale.
 type Notes struct {
 	client       *Client
 	authorMapper string
 	authorName   string
-	prefix       string
+	prefixes     []string
 
 	mu       sync.Mutex
 	authorID string
@@ -63,12 +63,12 @@ type ChangesResult struct {
 
 // NewNotes reaches ep_weave only when the VM asks for something, so that an
 // attach does not depend on it being reachable.
-func NewNotes(host HostConfig, project ProjectConfig, authorMapper, authorName string) *Notes {
+func NewNotes(host HostConfig, project ProjectConfig, authorMapper string) *Notes {
 	return &Notes{
 		client:       NewClient(host),
 		authorMapper: authorMapper,
-		authorName:   authorName,
-		prefix:       project.TitlePrefix(),
+		authorName:   project.Author,
+		prefixes:     project.TitlePrefixes(),
 	}
 }
 
@@ -96,8 +96,8 @@ func (n *Notes) URL() string {
 	return n.client.URL
 }
 
-func (n *Notes) Prefix() string {
-	return n.prefix
+func (n *Notes) Prefixes() []string {
+	return n.prefixes
 }
 
 func (n *Notes) padURL(padID string) string {
@@ -219,10 +219,12 @@ func (n *Notes) lookup(title string) (string, error) {
 }
 
 func (n *Notes) checkPrefix(title string) error {
-	if !strings.HasPrefix(title, n.prefix) || len(title) == len(n.prefix) {
-		return PrefixError{Title: title, Prefix: n.prefix}
+	for _, prefix := range n.prefixes {
+		if strings.HasPrefix(title, prefix) && len(title) > len(prefix) {
+			return nil
+		}
 	}
-	return nil
+	return PrefixError{Title: title, Prefixes: n.prefixes}
 }
 
 // newPadID returns a random UUID-shaped id, matching the pads ep_weave creates itself.

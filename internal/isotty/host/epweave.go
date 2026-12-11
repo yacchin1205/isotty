@@ -5,6 +5,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
+	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
@@ -12,14 +14,16 @@ import (
 
 func runEpweave(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("host epweave requires a subcommand: enable, disable, or show")
+		return errors.New("host epweave requires a subcommand: add, remove, clear, or show")
 	}
 
 	switch args[0] {
-	case "enable":
-		return runEpweaveEnable(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
-	case "disable":
-		return runEpweaveDisable(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
+	case "add":
+		return runEpweaveAdd(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
+	case "remove":
+		return runEpweaveRemove(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
+	case "clear":
+		return runEpweaveClear(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
 	case "show":
 		return runEpweaveShow(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
 	default:
@@ -27,40 +31,98 @@ func runEpweave(projectPath, projectHash, homeDir string, args []string, stdout,
 	}
 }
 
-func runEpweaveEnable(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	fs := flag.NewFlagSet("host epweave enable", flag.ContinueOnError)
+func epweavePrefixFlags(name string, args []string, stderr io.Writer, usage string) ([]string, error) {
+	fs := flag.NewFlagSet("host epweave "+name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	prefix := fs.String("prefix", "", "title prefix the VM may write under (titles become <prefix>/<topic>)")
+	var prefixes specs
+	fs.Var(&prefixes, "prefix", usage)
 	if err := fs.Parse(args); err != nil {
-		return err
+		return nil, err
 	}
 	if fs.NArg() != 0 {
-		return errors.New("host epweave enable does not accept arguments")
+		return nil, fmt.Errorf("host epweave %s does not accept arguments", name)
 	}
-	if *prefix == "" {
-		return errors.New("host epweave enable requires --prefix")
+	if len(prefixes) == 0 {
+		return nil, fmt.Errorf("host epweave %s requires --prefix", name)
 	}
+	for _, prefix := range prefixes {
+		if err := epweave.ValidatePrefix(prefix); err != nil {
+			return nil, err
+		}
+	}
+	return prefixes, nil
+}
 
-	cfg := epweave.ProjectConfig{Prefix: *prefix}
+// currentEpweave is the project's prefixes as this host pinned them, or
+// none.
+func currentEpweave(homeDir, projectHash string) (epweave.ProjectConfig, error) {
+	cfg, _, err := epweave.LoadPin(homeDir, projectHash)
+	return cfg, err
+}
+
+func saveEpweave(projectPath, projectHash, homeDir string, cfg epweave.ProjectConfig) error {
 	if err := epweave.SaveProjectConfig(projectPath, cfg); err != nil {
 		return err
 	}
-	if err := pin.Save(homeDir, projectHash, epweave.PinKind, cfg); err != nil {
+	return pin.Save(homeDir, projectHash, epweave.PinKind, cfg)
+}
+
+func runEpweaveAdd(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
+	prefixes, err := epweavePrefixFlags("add", args, stderr, "a title prefix the VM may write under, titles becoming <prefix>/<topic>; one of the project's own, or one several projects share (repeatable)")
+	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "Enabled ep_weave: titles under %s are writable from the VM\n", cfg.TitlePrefix())
+	cfg, err := currentEpweave(homeDir, projectHash)
+	if err != nil {
+		return err
+	}
+	for _, prefix := range prefixes {
+		if !slices.Contains(cfg.Prefixes, prefix) {
+			cfg.Prefixes = append(cfg.Prefixes, prefix)
+		}
+	}
+	if err := saveEpweave(projectPath, projectHash, homeDir, cfg); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "ep_weave: titles under %s are writable from the VM\n", strings.Join(cfg.TitlePrefixes(), ", "))
 	fmt.Fprintf(stdout, "Run `isotty up` to install the client in the VM.\n")
 	return nil
 }
 
-func runEpweaveDisable(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	fs := flag.NewFlagSet("host epweave disable", flag.ContinueOnError)
+func runEpweaveRemove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
+	prefixes, err := epweavePrefixFlags("remove", args, stderr, "a writable title prefix to remove (repeatable)")
+	if err != nil {
+		return err
+	}
+	cfg, err := currentEpweave(homeDir, projectHash)
+	if err != nil {
+		return err
+	}
+	for _, prefix := range prefixes {
+		i := slices.Index(cfg.Prefixes, prefix)
+		if i < 0 {
+			return fmt.Errorf("prefix %s is not writable for this project", prefix)
+		}
+		cfg.Prefixes = slices.Delete(cfg.Prefixes, i, i+1)
+	}
+	if len(cfg.Prefixes) == 0 {
+		return errors.New("that leaves no prefix; run `isotty host epweave clear` to stop using ep_weave")
+	}
+	if err := saveEpweave(projectPath, projectHash, homeDir, cfg); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "ep_weave: titles under %s are writable from the VM\n", strings.Join(cfg.TitlePrefixes(), ", "))
+	return nil
+}
+
+func runEpweaveClear(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("host epweave clear", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
-		return errors.New("host epweave disable does not accept arguments")
+		return errors.New("host epweave clear does not accept arguments")
 	}
 	if err := epweave.RemoveProjectConfig(projectPath); err != nil {
 		return err
@@ -68,7 +130,7 @@ func runEpweaveDisable(projectPath, projectHash, homeDir string, args []string, 
 	if err := pin.Remove(homeDir, projectHash, epweave.PinKind); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "Disabled ep_weave for this project.")
+	fmt.Fprintln(stdout, "ep_weave is not used by this project any more.")
 	return nil
 }
 
@@ -86,14 +148,18 @@ func runEpweaveShow(projectPath, projectHash, homeDir string, args []string, std
 		return err
 	}
 	if cfg == nil {
-		fmt.Fprintln(stdout, "ep_weave is not enabled for this project.")
+		fmt.Fprintln(stdout, "ep_weave is not used by this project.")
 		return nil
 	}
 	hostCfg, err := epweave.LoadHostConfig(homeDir)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stdout, "prefix: %s\n", cfg.Prefix)
+	fmt.Fprintln(stdout, "prefixes:")
+	for _, prefix := range cfg.Prefixes {
+		fmt.Fprintf(stdout, "  %s\n", prefix)
+	}
+	fmt.Fprintf(stdout, "author: %s\n", cfg.Author)
 	fmt.Fprintf(stdout, "pinned: %s\n", pin.Path(homeDir, projectHash, epweave.PinKind))
 	fmt.Fprintf(stdout, "url: %s\n", hostCfg.URL)
 	fmt.Fprintf(stdout, "client_id: %s\n", hostCfg.ClientID)

@@ -58,7 +58,8 @@ func Run(projectPath, projectHash, homeDir string, args []string, stdout, stderr
 
 // LoadEpweaveProjectConfig returns the synced project config once it has
 // been checked against the pin this host recorded at `isotty host epweave
-// enable`, or nil when the project has not enabled ep_weave.
+// add`, with the project's author name, or nil when the project does not
+// use ep_weave.
 func LoadEpweaveProjectConfig(projectPath, projectHash, homeDir string) (*epweave.ProjectConfig, error) {
 	synced, enabled, err := epweave.LoadProjectConfig(projectPath)
 	if err != nil {
@@ -71,5 +72,6 @@ func LoadEpweaveProjectConfig(projectPath, projectHash, homeDir string) (*epweav
 	if err != nil {
 		return nil, err
 	}
+	cfg.Author = epweave.AuthorName(projectPath)
 	return &cfg, nil
 }

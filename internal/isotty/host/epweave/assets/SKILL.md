@@ -31,19 +31,19 @@ search` and the stderr line of `read` give you; a title alone is not enough.
   line last, `replace` it with your text followed by the hashtag line again;
   `append` would put your text after it. Every write goes as this project's
   author; the gateway sets that, whatever `authorName` you pass, and refuses
-  pads outside `__ISOTTY_EPWEAVE_PREFIX__` before ep_weave sees them.
+  pads outside __ISOTTY_EPWEAVE_PREFIXES__ before ep_weave sees them.
 - Reading: `get_pad_text`, `get_pad_authorship` (who wrote each paragraph),
   `get_pad_diff`, `get_pad_contributors`, `get_pad_activity`. The pads you
-  may write are `isotty-notes search 'title:__ISOTTY_EPWEAVE_PREFIX__*'`;
-  there is no listing tool.
+  may write are those `isotty-notes search 'title:<prefix>*'` finds for
+  each prefix; there is no listing tool.
 - Waiting for a review: `wait_for_edits` with the pad id and the revision
   you last saw returns once someone has edited the pad and it has been
   quiet for `settleSeconds` (default 180), with the added lines and their
   authors; `timed_out` is true after `maxWaitSeconds` (default 1800)
   without that. Use it instead of polling.
 - `edit_pad` with `replace` or `insert` changes existing text, including a
-  human's lines when the pad is under your prefix. Append unless the human
-  asked for a correction.
+  human's lines when the pad is under a prefix you may write. Append unless
+  the human asked for a correction.
 
 ## Input and output formats
 
@@ -79,8 +79,12 @@ error. Writes are never queued, so a failed write did not happen.
 
 ## What you may write
 
-- Only titles under `__ISOTTY_EPWEAVE_PREFIX__` can be created or edited.
+- Only titles under __ISOTTY_EPWEAVE_PREFIXES__ can be created or edited.
   Every pad can be read and searched.
+- A prefix may be shared with other projects' agents, such as one for a
+  list the human keeps across projects. In a pad there, add your lines with
+  `edit_pad` and leave the others' lines as they are: they are other
+  projects' work. Create a pad there only when the human asks for it.
 - There is no delete and no whole-pad rewrite.
 - Do not edit `/workspace/.isotty/`. It is synced to the host, and the host
   stops serving ep_weave while `epweave.yaml` differs from what the human
