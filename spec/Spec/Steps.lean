@@ -35,6 +35,7 @@ def after : List (Template Config) :=
   , step [.client .child, .keepalive] (each := fun a => [.skill a .child]) (cond := (fun cfg => decide (.child ∈ cfg.clients))) (rerun := true)
   , step [.client .xcode, .keepalive] (each := fun a => [.skill a .xcode]) (cond := (fun cfg => decide (.xcode ∈ cfg.clients))) (rerun := true)
   , step [.client .ssh, .keepalive] (each := fun a => [.skill a .ssh]) (cond := (fun cfg => decide (.ssh ∈ cfg.clients))) (rerun := true)
+  , step [.client .extcommand, .keepalive] (each := fun a => [.skill a .extcommand]) (cond := (fun cfg => decide (.extcommand ∈ cfg.clients))) (rerun := true)
   , step [.pkg "tmux", .tmuxConf] (rerun := true)
   , step [.mergeScript, .pkg "python3-tomli-w"] (each := fun a => [.notifySetting a]) (cond := (!·.agents.isEmpty)) (rerun := true)
   , step [.client .idle, .mergeScript, .pkg "python3-tomli-w"] (each := fun a => [.hook a .idle]) (cond := (!·.agents.isEmpty)) (rerun := true)

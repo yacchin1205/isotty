@@ -16,6 +16,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
+	"github.com/yazawa/isotty/internal/isotty/host/extcommand"
 	"github.com/yazawa/isotty/internal/isotty/host/gas"
 	"github.com/yazawa/isotty/internal/isotty/host/github"
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
@@ -64,8 +65,10 @@ type Config struct {
 	// Xcode is nil when the project has no Xcode relay.
 	Xcode *xcode.ProjectConfig
 	// SSH is nil when the project names no machine to log in to.
-	SSH   *sshhost.ProjectConfig
-	Opeco opeco.Settings
+	SSH *sshhost.ProjectConfig
+	// Extcommand is nil when the host registered no command for the project.
+	Extcommand *extcommand.Config
+	Opeco      opeco.Settings
 }
 
 func LoadConfig(projectPath string) (Config, error) {
@@ -148,6 +151,10 @@ func LoadConfig(projectPath string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	extcommandConfig, err := extcommand.Load(homeDir, projectHash)
+	if err != nil {
+		return Config{}, err
+	}
 
 	opecoSettings, err := opeco.LoadSettings(homeDir, projectPath)
 	if err != nil {
@@ -176,6 +183,7 @@ func LoadConfig(projectPath string) (Config, error) {
 		Children:     childConfig,
 		Xcode:        xcodeConfig,
 		SSH:          sshConfig,
+		Extcommand:   extcommandConfig,
 		Opeco:        opecoSettings,
 	}, nil
 }
