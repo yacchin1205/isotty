@@ -491,13 +491,22 @@ func (h *hold) ended(ctx context.Context, target runtimecfg.RemoteTarget, forwar
 	return fmt.Errorf("the connection ended: %s", result)
 }
 
+// requestReload has the hold read the project again, as `up` does at its
+// end; a forward the human approved is held then.
+func (h *hold) requestReload() {
+	select {
+	case h.reload <- struct{}{}:
+	default:
+	}
+}
+
 // serve puts the project's relays, as read, behind the gateway.
 func (h *hold) serve(cfg hostConfig, state State, conn vmcfg.GCPConnection, files *browser.Files, gw *swappable, record func(runtimecfg.VMEventRecord) error, fail func(error)) (*sshRelayCloser, error) {
 	relay := &sshRelayCloser{}
 	if cfg.ssh != nil {
 		relay.relay = sshhost.NewRelay(*cfg.ssh)
 	}
-	handler, services, err := h.d.a.gatewayHandler(conn, state.ProjectHash, files, cfg.epweave, cfg.github, cfg.gitlab, cfg.bitbucket, cfg.redmine, cfg.gmail, cfg.docker, cfg.google, cfg.aws, cfg.gas, cfg.dns, cfg.child, cfg.xcode, relay.relay, cfg.extcommand, record, fail)
+	handler, services, err := h.d.a.gatewayHandler(conn, state.ProjectHash, files, cfg.epweave, cfg.github, cfg.gitlab, cfg.bitbucket, cfg.redmine, cfg.gmail, cfg.docker, cfg.google, cfg.aws, cfg.gas, cfg.dns, cfg.child, cfg.xcode, relay.relay, cfg.extcommand, h.requestReload, record, fail)
 	if err != nil {
 		relay.Close()
 		return nil, err

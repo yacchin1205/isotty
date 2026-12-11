@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -305,6 +306,33 @@ func (p *pager) dropString() error {
 }
 
 // prompt reads a line on the status line; Esc or Ctrl-C cancels it.
+// askPort asks the human, on approving a forward, for the port on this
+// host: a number that free says is free, or nothing for a free one the
+// daemon picks. Escape goes back to the request.
+func (p *pager) askPort(free func(port int) error) (string, bool, error) {
+	lead := "Port on this host (Enter for a free one): "
+	for {
+		columns, lines := p.size()
+		input, ok, err := p.prompt(lead, columns, lines)
+		if err != nil || !ok {
+			return "", false, err
+		}
+		input = strings.TrimSpace(input)
+		if input == "" {
+			return "", true, nil
+		}
+		port, err := strconv.Atoi(input)
+		switch {
+		case err != nil || port < 1 || port > 65535:
+			lead = input + " is not a port; port (Enter for a free one): "
+		case free(port) != nil:
+			lead = input + " is in use here; port (Enter for a free one): "
+		default:
+			return input, true, nil
+		}
+	}
+}
+
 func (p *pager) prompt(lead string, columns, lines int) (string, bool, error) {
 	var input []rune
 	for {

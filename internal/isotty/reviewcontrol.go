@@ -63,13 +63,14 @@ func reviewControl(mux *http.ServeMux, homeDir string) {
 			return
 		}
 		var in struct {
-			Approve bool `json:"approve"`
+			Approve bool   `json:"approve"`
+			Answer  string `json:"answer"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
 			gateway.WriteError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		if err := queue(r).Decide(id, in.Approve); err != nil {
+		if err := queue(r).Decide(id, in.Approve, in.Answer); err != nil {
 			gateway.WriteError(w, http.StatusConflict, err.Error())
 			return
 		}

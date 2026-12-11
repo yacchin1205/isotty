@@ -3,7 +3,10 @@
 What a filtering relay would hand the VM waits for the human to read it
 on the host, with `isotty review`, unless the project approved its reads
 in advance. While reading, the human can name words to hide, which the
-filter missed. Gmail uses it; Redmine's relay is to follow.
+filter missed. Gmail uses it; Redmine's relay is to follow. A forward the
+agent asks for waits there too, and the human gives the port on the host
+as they approve it (see [Forward design](FORWARD.md#requests-from-the-agent)):
+one place on the host holds what waits for the human.
 
 ## Purpose
 
