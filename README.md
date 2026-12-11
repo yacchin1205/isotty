@@ -26,7 +26,15 @@ IsoTTY trusts the agent and distrusts mistakes: it is not a cage for a hostile a
 
 ## Install
 
-Download a release binary from GitHub Releases and place it somewhere on your `PATH`:
+On macOS, with Homebrew:
+
+```bash
+brew install --cask yacchin1205/tap/isotty
+```
+
+`brew upgrade --cask yacchin1205/tap/isotty` takes a later release. The release binaries are not signed, and the cask clears macOS's quarantine on the one it installs.
+
+Otherwise, download a release binary from GitHub Releases and place it somewhere on your `PATH`:
 
 * https://github.com/yacchin1205/isotty/releases
 
