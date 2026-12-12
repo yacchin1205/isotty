@@ -56,14 +56,15 @@ func (f *Filter) pseudonym(id int) string {
 	return "Person-" + hex.EncodeToString(mac.Sum(nil))[:6]
 }
 
-// JSON filters a whole Redmine answer.
-func (f *Filter) JSON(data []byte) ([]byte, []Mark, error) {
+// JSON filters a whole Redmine answer, after hiding the words the human
+// listed in their review.
+func (f *Filter) JSON(data []byte, hidden []string) ([]byte, []Mark, error) {
 	var value any
 	if err := json.Unmarshal(data, &value); err != nil {
 		return nil, nil, fmt.Errorf("the Redmine answered something that is not JSON: %w", err)
 	}
 	var marks []Mark
-	filtered, err := f.walk(value, "", "", &marks)
+	filtered, err := f.walk(value, "", "", hidden, &marks)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -76,7 +77,7 @@ func (f *Filter) JSON(data []byte) ([]byte, []Mark, error) {
 
 // walk filters the value at path; key is the JSON key it sits under, which
 // says whether an object is a person.
-func (f *Filter) walk(value any, key, path string, marks *[]Mark) (any, error) {
+func (f *Filter) walk(value any, key, path string, hidden []string, marks *[]Mark) (any, error) {
 	switch v := value.(type) {
 	case map[string]any:
 		_, hasID := v["id"]
@@ -108,7 +109,7 @@ func (f *Filter) walk(value any, key, path string, marks *[]Mark) (any, error) {
 			if path != "" {
 				childPath = path + "." + k
 			}
-			filtered, err := f.walk(child, k, childPath, marks)
+			filtered, err := f.walk(child, k, childPath, hidden, marks)
 			if err != nil {
 				return nil, err
 			}
@@ -117,7 +118,7 @@ func (f *Filter) walk(value any, key, path string, marks *[]Mark) (any, error) {
 		return v, nil
 	case []any:
 		for i, child := range v {
-			filtered, err := f.walk(child, key, fmt.Sprintf("%s[%d]", path, i), marks)
+			filtered, err := f.walk(child, key, fmt.Sprintf("%s[%d]", path, i), hidden, marks)
 			if err != nil {
 				return nil, err
 			}
@@ -125,7 +126,7 @@ func (f *Filter) walk(value any, key, path string, marks *[]Mark) (any, error) {
 		}
 		return v, nil
 	case string:
-		text, found := f.Text(v)
+		text, found := f.TextHiding(v, hidden)
 		for _, m := range found {
 			m.Field = path
 			*marks = append(*marks, m)

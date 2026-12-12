@@ -7,7 +7,10 @@ the projects pinned in .isotty/redmine.yaml with the host's key; this VM
 holds none. What comes back is filtered on the host: the people Redmine
 names are pseudonyms (Person- and six hex digits, the same for the same
 user), and names, e-mail addresses, phone numbers and secrets in the text
-are [name], [email], [phone] and [secret]. The filter misses some.
+are [name], [email], [phone] and [secret], and the words the human hid
+are [hidden]. The filter misses some. Unless the project approved its
+reads in advance, the human reviews every answer but the status on the
+host before it comes back.
 """
 import argparse
 import json
@@ -24,13 +27,16 @@ UNREACHABLE = (
     'Retry once the host is back, and tell the human.'
 )
 
+# A read may wait this long on the host for the human's review.
+REVIEW_WAIT = 600
+
 
 def api(path, params=None, raw=False):
     url = RELAY + path
     if params:
         url += '?' + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
     try:
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=600) as res:
+        with urllib.request.urlopen(urllib.request.Request(url), timeout=REVIEW_WAIT + 60) as res:
             content = res.read()
             content_type = res.headers.get_content_type()
     except urllib.error.HTTPError as e:
@@ -71,6 +77,10 @@ def cmd_status(args):
     print('projects:')
     for project in status['projects']:
         print(f"  {project['identifier']}\t{project['name']}")
+    if status.get('review'):
+        print('review: every read waits until the human approves it in `isotty review` on the host')
+    else:
+        print('review: none')
 
 
 def list_issues(project, status, limit):

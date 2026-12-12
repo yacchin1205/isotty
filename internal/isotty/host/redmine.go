@@ -85,31 +85,33 @@ history. Logging in again replaces the URL and the key.
 	return nil
 }
 
-func redmineProjectFlags(name string, args []string, stderr io.Writer) ([]string, bool, error) {
+func redmineProjectFlags(name, approveUsage string, args []string, stderr io.Writer) ([]string, bool, bool, error) {
 	var projects specs
+	var approve bool
 	fs, ok, err := redmineFlags(name, args, stderr, func(fs *flag.FlagSet) {
 		fs.Var(&projects, "project", "identifier of a project to "+name+" (repeatable)")
+		fs.BoolVar(&approve, "approve", false, approveUsage)
 	})
 	if err != nil || !ok {
-		return nil, ok, err
+		return nil, false, ok, err
 	}
 	if fs.NArg() != 0 {
-		return nil, false, fmt.Errorf("host redmine %s does not accept arguments", name)
+		return nil, false, false, fmt.Errorf("host redmine %s does not accept arguments", name)
 	}
-	if len(projects) == 0 {
-		return nil, false, errors.New("name at least one project with --project <identifier>")
+	if len(projects) == 0 && !approve {
+		return nil, false, false, errors.New("name at least one project with --project <identifier>, or --approve")
 	}
 	for _, identifier := range projects {
 		if err := redmine.ValidateIdentifier(identifier); err != nil {
-			return nil, false, fmt.Errorf("--project: %w", err)
+			return nil, false, false, fmt.Errorf("--project: %w", err)
 		}
 	}
-	return projects, true, nil
+	return projects, approve, true, nil
 }
 
 // runRedmineAdd pins the named projects, each read with the host key first.
 func runRedmineAdd(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	projects, ok, err := redmineProjectFlags("add", args, stderr)
+	projects, approve, ok, err := redmineProjectFlags("add", "hand the VM what it reads without your review in `isotty review`", args, stderr)
 	if err != nil || !ok {
 		return err
 	}
@@ -121,6 +123,9 @@ func runRedmineAdd(projectPath, projectHash, homeDir string, args []string, stdo
 	if err != nil {
 		return err
 	}
+	if len(projects) == 0 && len(cfg.Projects) == 0 {
+		return errors.New("--approve applies to pinned projects; name at least one with --project <identifier>")
+	}
 	for _, identifier := range projects {
 		project, err := redmine.Verify(hostCfg, identifier)
 		if err != nil {
@@ -128,6 +133,10 @@ func runRedmineAdd(projectPath, projectHash, homeDir string, args []string, stdo
 		}
 		cfg.Put(project.Identifier)
 		fmt.Fprintf(stdout, "Pinned %s (%s)\n", project.Identifier, project.Name)
+	}
+	if approve && !cfg.Approve {
+		cfg.Approve = true
+		fmt.Fprintln(stdout, "The VM reads without your review from now on")
 	}
 	if err := redmine.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
@@ -139,7 +148,7 @@ func runRedmineAdd(projectPath, projectHash, homeDir string, args []string, stdo
 }
 
 func runRedmineRemove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	projects, ok, err := redmineProjectFlags("remove", args, stderr)
+	projects, approve, ok, err := redmineProjectFlags("remove", "have every read wait for your review again", args, stderr)
 	if err != nil || !ok {
 		return err
 	}
@@ -152,6 +161,16 @@ func runRedmineRemove(projectPath, projectHash, homeDir string, args []string, s
 			return fmt.Errorf("project %s is not pinned for this project", identifier)
 		}
 		fmt.Fprintf(stdout, "Removed %s\n", identifier)
+	}
+	if approve {
+		if !cfg.Approve {
+			return errors.New("reads already wait for your review in this project")
+		}
+		cfg.Approve = false
+		fmt.Fprintln(stdout, "Every read waits for your review from now on")
+	}
+	if len(cfg.Projects) == 0 {
+		cfg.Approve = false
 	}
 	if err := redmine.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
@@ -199,6 +218,11 @@ func runRedmineShow(projectPath, projectHash, homeDir string, args []string, std
 	}
 	fmt.Fprintln(stdout, "projects:")
 	printProjects(stdout, *cfg)
+	if cfg.Approve {
+		fmt.Fprintln(stdout, "review: none; the VM reads without your review")
+	} else {
+		fmt.Fprintln(stdout, "review: every read but the status waits for `isotty review`")
+	}
 	fmt.Fprintf(stdout, "redmine: %s\n", hostCfg.URL)
 	fmt.Fprintf(stdout, "pinned: %s\n", redmine.PinPath(homeDir, projectHash))
 	fmt.Fprintf(stdout, "credential: %s\n", redmine.HostConfigPath(homeDir))

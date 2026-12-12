@@ -35,6 +35,8 @@ The host filters everything before it reaches this VM:
   `[email]`, phone numbers by `[phone]`, and tokens, keys and other
   secrets by `[secret]`. A `[name]` in the text is not tied to any
   `Person-` pseudonym and may be anyone.
+- A `[hidden]` is a word the human told the host to hide, for the same
+  reason.
 
 There is no way to learn who anyone is from here, and no reason to try;
 refer to people by their pseudonym or as "the person mentioned", and
@@ -44,6 +46,22 @@ forms it does not know. If you see a real name, an address, a phone
 number or a secret, the filter missed it: do not repeat it, do not use
 it, and tell the human it slipped through. Every answer is recorded on
 the host's behalf in the VM event log.
+
+## Waiting for the human's review
+
+Unless the project approved its reads in advance (`isotty-redmine
+status` says `review: none`), the human reads every answer on the host
+before it reaches you: every command but `status` waits, up to 10
+minutes, until they approve it. A command that reads several times, such
+as `issue related`, a long `issue list`, or `attachment get`, which reads
+the issue or page first, waits for each read in turn. If the human has
+not decided by then, the command says the answer waits for review: ask
+the human to run `isotty review` in the project on the host, go on with
+other work, and run the same command again once they say they have. If
+the human withheld the answer, the command says so: do not try to read
+the same thing another way, and ask the human what they want instead.
+
+## Attachments
 
 A PDF or image attachment arrives as the text the host read from it
 (OCR for scans and images), filtered like any text, and never as the

@@ -60,6 +60,13 @@ func TestPinnedProjects(t *testing.T) {
 	if _, err := LoadPinned(project, "hash", home); err == nil || !strings.Contains(err.Error(), "differs from the projects pinned") {
 		t.Fatalf("edited file error = %v", err)
 	}
+	// The VM cannot let itself read without review either.
+	if err := os.WriteFile(ProjectConfigPath(project), []byte("projects:\n  - infra\n  - helpdesk\napprove: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadPinned(project, "hash", home); err == nil || !strings.Contains(err.Error(), "differs from the projects pinned") {
+		t.Fatalf("approve set in the VM: %v", err)
+	}
 	if !cfg.Delete("helpdesk") || cfg.Delete("helpdesk") {
 		t.Fatal("Delete")
 	}

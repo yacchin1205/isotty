@@ -278,7 +278,7 @@ func TestVMEventFromInput(t *testing.T) {
 	if !strings.Contains(VMEventInputCommand(), vmEventLogPath) {
 		t.Fatalf("command does not write the event log: %s", VMEventInputCommand())
 	}
-	record, err := NewRedmineVMEvent("hash", "/issues/101", strings.Repeat("x", 200<<10), json.RawMessage(`[{"field":"issue.subject","start":0,"end":6,"kind":"name"}]`))
+	record, err := NewRelayVMEvent("hash", "redmine-read", "/issues/101", strings.Repeat("x", 200<<10), json.RawMessage(`[{"field":"issue.subject","start":0,"end":6,"kind":"name"}]`))
 	if err != nil {
 		t.Fatal(err)
 	}

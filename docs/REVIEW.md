@@ -3,7 +3,7 @@
 What a filtering relay would hand the VM waits for the human to read it
 on the host, with `isotty review`, unless the project approved its reads
 in advance. While reading, the human can name words to hide, which the
-filter missed. Gmail uses it; Redmine's relay is to follow. A forward the
+filter missed. The Gmail and Redmine relays use it. A forward the
 agent asks for waits there too, and the human gives the port on the host
 as they approve it (see [Forward design](FORWARD.md#requests-from-the-agent)):
 one place on the host holds what waits for the human.
@@ -20,12 +20,20 @@ then on, in this answer and every later one.
 
 ## Decisions
 
-* Reviewing is the default, and `isotty host gmail add --approve` turns
-  it off for a project: a project whose labels hold only mail the human
-  is at ease with need not wait for them.
-* The reads wait: `list`, `view` and `attachment get`. `status` holds no
-  mail. A draft is not reviewed: the human reads it in Gmail before
-  sending it anyway, and its record already holds what the VM wrote.
+* Reviewing is the default, and `isotty host gmail add --approve` or
+  `isotty host redmine add --approve` turns it off for a project: a
+  project whose labels or Redmine projects hold only what the human is at
+  ease with need not wait for them.
+* The reads wait: in Gmail `list`, `view` and `attachment get`, in
+  Redmine every read but `status`, the lists too, since a subject or a
+  title can hold a name. `status` holds only what the human pinned, and
+  the words they hid are hidden there all the same. A draft is not
+  reviewed: the human reads it in Gmail before sending it anyway, and its
+  record already holds what the VM wrote.
+* Each read is reviewed on its own, also when one command of the VM's
+  client reads several times, as Redmine's `issue related` does: the
+  relay sees reads, not commands, and gathering them would have it know
+  the client's commands.
 * The relay holds the VM's request open for up to 10 minutes, so that a
   human at the host answers it in one step. After that the VM is told to
   ask the human, and the same read again joins the item still waiting,

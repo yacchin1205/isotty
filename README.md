@@ -299,6 +299,8 @@ isotty-redmine issue list --status open
 isotty-redmine issue view 101
 ```
 
+As with Gmail below, every answer but the status waits for you in `isotty review` on the host, unless you pinned the project with `--approve`.
+
 See [Redmine design](docs/REDMINE.md).
 
 Gmail:
