@@ -61,7 +61,7 @@ func TestGoogleEnablePinsNothingWhenNoTokenIsIssued(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "nothing was pinned") {
 		t.Fatalf("enable: %v", err)
 	}
-	if !strings.Contains(stderr.String(), "roles/iam.serviceAccountTokenCreator") {
+	if !strings.Contains(stderr.String(), "Service Account Token Creator") {
 		t.Fatalf("the guide was not shown:\n%s", stderr.String())
 	}
 	if _, err := os.Stat(google.ProjectConfigPath(project)); !os.IsNotExist(err) {

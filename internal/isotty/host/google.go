@@ -134,20 +134,28 @@ alone changes the scopes.
 	return nil
 }
 
-const googleGuide = `Make the service account ready, in any Google Cloud project:
+const googleGuide = `Make the service account ready in the Google Cloud console, in any project
+(https://console.cloud.google.com/iam-admin/serviceaccounts):
 
-  1. Create it, or pick one:
-       gcloud iam service-accounts create <name> --project <project>
-  2. For --impersonate, let your gcloud account issue its tokens:
-       gcloud iam service-accounts add-iam-policy-binding <service-account> \
-           --member user:<your account> --role roles/iam.serviceAccountTokenCreator
-     If the check says the IAM Service Account Credentials API is disabled,
-     enable iamcredentials.googleapis.com in the project it names.
-     For --key, create a key and keep it outside the project directory:
-       gcloud iam service-accounts keys create <file> --iam-account <service-account>
-     An organization created since 2024 forbids keys by default.
-  3. What the agent may reach is what you share with the service account
-     and the roles you grant it; grant those as you would for anyone.
+  1. Create it, or pick one: Create service account, give it a name, and
+     skip the optional steps. Its address (<name>@<project>.iam.gserviceaccount.com)
+     is what --impersonate takes.
+  2. For --impersonate, open the service account, then Principals with
+     access > Grant access: add your own Google account as the principal,
+     with the role Service Account Token Creator. The host asks as the
+     account gcloud is logged in with now; check that it is the one you
+     granted:
+       gcloud config get account
+     If the check says the IAM Service Account Credentials API is
+     disabled, enable it in the project the error names:
+       https://console.cloud.google.com/apis/library/iamcredentials.googleapis.com
+     A new grant can take a few minutes to take effect.
+     For --key instead, open the service account, then Keys > Add key >
+     Create new key > JSON, and keep the file outside the project
+     directory. An organization created since 2024 forbids keys by default.
+  3. What the agent may reach is what you share with the service account's
+     address and the roles you grant it in IAM; grant those as you would
+     for anyone.
 
 `
 

@@ -41,6 +41,8 @@ type Issuer struct {
 	// By impersonation.
 	iamEndpoint string
 	humanToken  func() (string, error)
+	// humanAccount names that account, for a refusal.
+	humanAccount func() (string, error)
 
 	mu      sync.Mutex
 	token   string
@@ -81,11 +83,11 @@ const iamCredentialsEndpoint = "https://iamcredentials.googleapis.com/v1"
 // active gcloud account, which must hold
 // roles/iam.serviceAccountTokenCreator on it.
 func NewImpersonatingIssuer(cfg ProjectConfig) *Issuer {
-	return newImpersonatingIssuer(cfg, iamCredentialsEndpoint, gcloud.AccessToken)
+	return newImpersonatingIssuer(cfg, iamCredentialsEndpoint, gcloud.AccessToken, gcloud.Account)
 }
 
-func newImpersonatingIssuer(cfg ProjectConfig, endpoint string, humanToken func() (string, error)) *Issuer {
-	i := &Issuer{cfg: cfg, client: &http.Client{Timeout: 30 * time.Second}, now: time.Now, iamEndpoint: endpoint, humanToken: humanToken}
+func newImpersonatingIssuer(cfg ProjectConfig, endpoint string, humanToken, humanAccount func() (string, error)) *Issuer {
+	i := &Issuer{cfg: cfg, client: &http.Client{Timeout: 30 * time.Second}, now: time.Now, iamEndpoint: endpoint, humanToken: humanToken, humanAccount: humanAccount}
 	i.mint = i.mintByImpersonation
 	return i
 }
@@ -165,6 +167,15 @@ func (i *Issuer) mintByImpersonation() (string, time.Duration, error) {
 	answer, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return "", 0, fmt.Errorf("read impersonation response: %w", err)
+	}
+	if resp.StatusCode == http.StatusForbidden {
+		// Who asked is what the human most often has wrong, and the
+		// refusal does not say.
+		account, err := i.humanAccount()
+		if err != nil {
+			return "", 0, fmt.Errorf("impersonating %s was refused (403), and the gcloud account that asked could not be read (%v): %s", i.cfg.ServiceAccount, err, strings.TrimSpace(string(answer)))
+		}
+		return "", 0, fmt.Errorf("impersonating %s as %s, the active gcloud account, was refused (403). Grant %s the role Service Account Token Creator on the service account, or switch gcloud to the account that holds it; a grant takes a few minutes to take effect, so try again if you just made it: %s", i.cfg.ServiceAccount, account, account, strings.TrimSpace(string(answer)))
 	}
 	if resp.StatusCode != http.StatusOK {
 		return "", 0, fmt.Errorf("impersonating %s was refused (%d): %s", i.cfg.ServiceAccount, resp.StatusCode, strings.TrimSpace(string(answer)))
