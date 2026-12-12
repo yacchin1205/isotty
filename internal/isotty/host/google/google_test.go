@@ -391,7 +391,8 @@ func TestImpersonatingIssuerAsksIAMCredentialsWithTheHumanToken(t *testing.T) {
 	}))
 	defer server.Close()
 	cfg := ProjectConfig{ServiceAccount: testAccount, Credential: CredentialImpersonation, Scopes: []string{"cloud-platform"}}
-	issuer := newImpersonatingIssuer(cfg, server.URL, func() (string, error) { return "human-token", nil })
+	human := func() (string, error) { return "human@example.org", nil }
+	issuer := newImpersonatingIssuer(cfg, server.URL, func() (string, error) { return "human-token", nil }, human)
 	issuer.now = func() time.Time { return now }
 
 	token, err := issuer.Issue(noRecord)
@@ -406,10 +407,11 @@ func TestImpersonatingIssuerAsksIAMCredentialsWithTheHumanToken(t *testing.T) {
 	}
 	refuse = true
 	now = now.Add(2 * time.Hour)
-	if _, err := issuer.Issue(noRecord); err == nil || !strings.Contains(err.Error(), "PERMISSION_DENIED") {
+	// The refusal names who asked, which it does not say itself.
+	if _, err := issuer.Issue(noRecord); err == nil || !strings.Contains(err.Error(), "PERMISSION_DENIED") || !strings.Contains(err.Error(), "as human@example.org") || !strings.Contains(err.Error(), "Token Creator") {
 		t.Fatalf("a refused impersonation: %v", err)
 	}
-	failing := newImpersonatingIssuer(cfg, server.URL, func() (string, error) { return "", errors.New("gcloud is not logged in") })
+	failing := newImpersonatingIssuer(cfg, server.URL, func() (string, error) { return "", errors.New("gcloud is not logged in") }, human)
 	if _, err := failing.Issue(noRecord); err == nil || !strings.Contains(err.Error(), "not logged in") {
 		t.Fatalf("no human login: %v", err)
 	}
