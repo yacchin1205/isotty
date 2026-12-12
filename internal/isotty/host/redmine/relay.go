@@ -10,9 +10,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 	"github.com/yazawa/isotty/internal/isotty/host/redact"
+	"github.com/yazawa/isotty/internal/isotty/host/review"
 )
 
 // maxAttachment bounds what is downloaded for one attachment.
@@ -24,11 +26,13 @@ var issueListParams = map[string]bool{"status_id": true, "tracker_id": true, "so
 
 // relay serves the pinned projects, every answer filtered and recorded.
 type relay struct {
-	api    *api
-	cfg    HostConfig
-	pins   []string
-	filter *Filter
-	record func(Delivery) error
+	api     *api
+	cfg     HostConfig
+	pins    []string
+	approve bool
+	reviews *review.Queue
+	filter  *Filter
+	record  func(Delivery) error
 
 	mu       sync.Mutex
 	resolved []Project
@@ -38,20 +42,26 @@ type relay struct {
 // VM asked for it, the filtered content and where the filter replaced
 // something in it.
 type Delivery struct {
-	Target  string
-	Content string
-	Marks   []Mark
+	// Reviewed: the human approved the answer in their review. Withheld:
+	// they kept it from the VM, and the record carries no content.
+	Reviewed bool
+	Withheld bool
+	Target   string
+	Content  string
+	Marks    []Mark
 }
 
 // Handler serves reads of the pinned projects with the host key; the host
 // gateway mounts it under /redmine. Every answer is passed to record
-// before the VM gets it, and withheld when that fails.
-func Handler(cfg HostConfig, pins ProjectConfig, salt []byte, record func(Delivery) error) (http.Handler, error) {
+// before the VM gets it, and withheld when that fails. Reads but status
+// wait for the human in reviews unless the project approved them in
+// advance; the words the human listed there are hidden either way.
+func Handler(cfg HostConfig, pins ProjectConfig, salt []byte, reviews *review.Queue, record func(Delivery) error) (http.Handler, error) {
 	filter, err := NewFilter(salt)
 	if err != nil {
 		return nil, err
 	}
-	r := &relay{api: newAPI(cfg), cfg: cfg, pins: pins.Projects, filter: filter, record: record}
+	r := &relay{api: newAPI(cfg), cfg: cfg, pins: pins.Projects, approve: pins.Approve, reviews: reviews, filter: filter, record: record}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", r.status)
 	mux.HandleFunc("GET /projects/{identifier}", r.project)
@@ -90,17 +100,24 @@ func (r *relay) status(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	body, err := json.Marshal(map[string]any{"url": r.cfg.URL, "projects": projects})
+	body, err := json.Marshal(map[string]any{"url": r.cfg.URL, "projects": projects, "review": !r.approve})
 	if err != nil {
 		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	filtered, marks, err := r.filter.JSON(body)
+	// The status holds the projects the human pinned, so it does not wait
+	// for the review; the words they hid are hidden here too.
+	hidden, err := r.reviews.Hidden()
+	if err != nil {
+		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	filtered, marks, err := r.filter.JSON(body, hidden)
 	if err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	r.deliver(w, req, "application/json", string(filtered), marks)
+	r.deliver(w, req, review.Rendered{ContentType: "application/json", Content: string(filtered), Marks: marks}, false)
 }
 
 // pinned returns the pinned project named in the path, or answers 403.
@@ -117,8 +134,9 @@ func (r *relay) identifiers() string {
 }
 
 // fetch reads a JSON path from the Redmine and answers the VM with it,
-// filtered. prepare sees the raw answer first and may refuse or trim it.
-func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, params url.Values, prepare func([]byte) ([]byte, error)) {
+// filtered, laid out for the review by display. prepare sees the raw
+// answer first and may refuse or trim it.
+func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, params url.Values, prepare func([]byte) ([]byte, error), display func(map[string]any) string) {
 	body, status, err := r.api.get(path, params)
 	if err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, "the Redmine could not be reached: "+err.Error())
@@ -134,22 +152,69 @@ func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, par
 			return
 		}
 	}
-	filtered, marks, err := r.filter.JSON(body)
+	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
+		filtered, marks, err := r.filter.JSON(body, hidden)
+		if err != nil {
+			return review.Rendered{}, err
+		}
+		var answer map[string]any
+		if err := json.Unmarshal(filtered, &answer); err != nil {
+			return review.Rendered{}, err
+		}
+		return review.Rendered{ContentType: "application/json", Content: string(filtered), Marks: marks, Display: display(answer)}, nil
+	})
+}
+
+// reviewWait is how long a read waits for the human's review before the VM
+// is told to ask for it; the same read again finds the decision.
+var reviewWait = 10 * time.Minute
+
+// answer hands the VM the answer to its read: at once when the project
+// approved its reads in advance, and otherwise once the human approved it
+// in `isotty review`. The answer is rendered once first, so that one that
+// cannot be made fails now and not before the human.
+func (r *relay) answer(w http.ResponseWriter, req *http.Request, render review.Render) {
+	hidden, err := r.reviews.Hidden()
+	if err != nil {
+		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	rendered, err := render(hidden)
 	if err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	r.deliver(w, req, "application/json", string(filtered), marks)
+	if r.approve {
+		r.deliver(w, req, rendered, false)
+		return
+	}
+	final, outcome, id, err := r.reviews.Wait(req.Context(), req.URL.RequestURI(), render, reviewWait)
+	if err != nil {
+		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	switch outcome {
+	case review.Approved:
+		r.deliver(w, req, final, true)
+	case review.Withheld:
+		if err := r.record(Delivery{Withheld: true, Target: req.URL.RequestURI()}); err != nil {
+			gateway.WriteError(w, http.StatusBadGateway, "the audit record of the refusal could not be written: "+err.Error())
+			return
+		}
+		gateway.WriteError(w, http.StatusForbidden, "the human withheld this answer in their review; do not try to read it another way")
+	default:
+		gateway.WriteError(w, http.StatusConflict, fmt.Sprintf("the answer waits for the human's review (#%d); ask the human to run `isotty review` in the project on the host, and read it again once they have", id))
+	}
 }
 
 // deliver records the answer and only then gives it to the VM.
-func (r *relay) deliver(w http.ResponseWriter, req *http.Request, contentType, content string, marks []Mark) {
-	if err := r.record(Delivery{Target: req.URL.RequestURI(), Content: content, Marks: marks}); err != nil {
+func (r *relay) deliver(w http.ResponseWriter, req *http.Request, rendered review.Rendered, reviewed bool) {
+	if err := r.record(Delivery{Reviewed: reviewed, Target: req.URL.RequestURI(), Content: rendered.Content, Marks: rendered.Marks}); err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, "the answer is withheld because its audit record could not be written: "+err.Error())
 		return
 	}
-	w.Header().Set("Content-Type", contentType)
-	w.Write([]byte(content))
+	w.Header().Set("Content-Type", rendered.ContentType)
+	w.Write([]byte(rendered.Content))
 }
 
 func (r *relay) project(w http.ResponseWriter, req *http.Request) {
@@ -157,7 +222,7 @@ func (r *relay) project(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.fetch(w, req, "/projects/"+url.PathEscape(project)+".json", nil, nil)
+	r.fetch(w, req, "/projects/"+url.PathEscape(project)+".json", nil, nil, displayJSON)
 }
 
 func (r *relay) issues(w http.ResponseWriter, req *http.Request) {
@@ -173,7 +238,7 @@ func (r *relay) issues(w http.ResponseWriter, req *http.Request) {
 		}
 		params[key] = values
 	}
-	r.fetch(w, req, "/issues.json", params, nil)
+	r.fetch(w, req, "/issues.json", params, nil, displayIssues)
 }
 
 // issueProject reads which project an issue belongs to and refuses one
@@ -210,7 +275,7 @@ func (r *relay) issue(w http.ResponseWriter, req *http.Request) {
 	}
 	r.fetch(w, req, "/issues/"+strconv.Itoa(id)+".json", url.Values{"include": {"children,relations,journals,attachments,watchers"}}, func(body []byte) ([]byte, error) {
 		return r.pinnedIssue(projects, body)
-	})
+	}, displayIssue)
 }
 
 // pinnedIssue refuses an issue outside the pin and drops the subjects of
@@ -247,7 +312,7 @@ func (r *relay) wikiIndex(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/index.json", nil, nil)
+	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/index.json", nil, nil, displayWikiIndex)
 }
 
 func (r *relay) wikiPage(w http.ResponseWriter, req *http.Request) {
@@ -255,7 +320,7 @@ func (r *relay) wikiPage(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/"+url.PathEscape(req.PathValue("title"))+".json", url.Values{"include": {"attachments"}}, nil)
+	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/"+url.PathEscape(req.PathValue("title"))+".json", url.Values{"include": {"attachments"}}, nil, displayWikiPage)
 }
 
 // attachment is what the relay needs of an attachment listed on an issue
@@ -368,6 +433,8 @@ func (r *relay) serveAttachment(w http.ResponseWriter, req *http.Request, listed
 		gateway.WriteError(w, http.StatusBadGateway, fmt.Sprintf("read the text of attachment %s: %s", aid, err))
 		return
 	}
-	filtered, marks := r.filter.Text(text)
-	r.deliver(w, req, "text/plain; charset=utf-8", filtered, marks)
+	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
+		filtered, marks := r.filter.TextHiding(text, hidden)
+		return review.Rendered{ContentType: "text/plain; charset=utf-8", Content: filtered, Marks: marks, Display: filtered}, nil
+	})
 }

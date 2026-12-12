@@ -11,10 +11,13 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"golang.org/x/text/encoding"
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/encoding/unicode"
+
+	"github.com/yazawa/isotty/internal/isotty/host/review"
 )
 
 const token = "ghp_1234567890abcdefghijABCDEFGHIJ123456"
@@ -137,19 +140,27 @@ func person(id int) string {
 type testRelay struct {
 	server  *httptest.Server
 	redmine *fakeRedmine
+	reviews *review.Queue
 	mu      sync.Mutex
 	records []Delivery
 }
 
+// newTestRelay serves the pins with their reads approved in advance, as
+// most tests are about the filter; newReviewedRelay has them wait.
 func newTestRelay(t *testing.T, pins ProjectConfig) *testRelay {
-	tr := &testRelay{redmine: newFakeRedmine(t)}
+	pins.Approve = true
+	return newReviewedRelay(t, pins)
+}
+
+func newReviewedRelay(t *testing.T, pins ProjectConfig) *testRelay {
+	tr := &testRelay{redmine: newFakeRedmine(t), reviews: review.For(t.TempDir(), "p")}
 	record := func(d Delivery) error {
 		tr.mu.Lock()
 		defer tr.mu.Unlock()
 		tr.records = append(tr.records, d)
 		return nil
 	}
-	handler, err := Handler(HostConfig{URL: tr.redmine.server.URL, APIKey: "key"}, pins, testSalt, record)
+	handler, err := Handler(HostConfig{URL: tr.redmine.server.URL, APIKey: "key"}, pins, testSalt, tr.reviews, record)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +192,7 @@ var infraPins = ProjectConfig{Projects: []string{"infra"}}
 
 func TestHandlerReadsThePinnedProjectsWhenAsked(t *testing.T) {
 	none := func(Delivery) error { return nil }
-	unreachable, err := Handler(HostConfig{URL: "http://127.0.0.1:1", APIKey: "key"}, infraPins, testSalt, none)
+	unreachable, err := Handler(HostConfig{URL: "http://127.0.0.1:1", APIKey: "key"}, infraPins, testSalt, review.For(t.TempDir(), "p"), none)
 	if err != nil {
 		t.Fatalf("handler for an unreachable Redmine: %v", err)
 	}
@@ -335,7 +346,7 @@ func TestMarksPointAtTheReplacements(t *testing.T) {
 
 func TestRelayWithholdsWhatItCannotRecord(t *testing.T) {
 	redmine := newFakeRedmine(t)
-	handler, err := Handler(HostConfig{URL: redmine.server.URL, APIKey: "key"}, infraPins, testSalt, func(Delivery) error { return errors.New("the VM did not answer") })
+	handler, err := Handler(HostConfig{URL: redmine.server.URL, APIKey: "key"}, ProjectConfig{Projects: infraPins.Projects, Approve: true}, testSalt, review.For(t.TempDir(), "p"), func(Delivery) error { return errors.New("the VM did not answer") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -440,5 +451,125 @@ func TestRelayNamesTheMissingTool(t *testing.T) {
 	status, body, _ := get(t, tr.server.URL+"/redmine/issues/101/attachments/6/download")
 	if status != 502 || !strings.Contains(body, "pdftotext is not installed on the host") {
 		t.Fatalf("pdf without poppler = %d %s", status, body)
+	}
+}
+
+// waitReview polls the queue until the relay put a read before the human.
+func waitReview(t *testing.T, q *review.Queue) review.Summary {
+	t.Helper()
+	for i := 0; i < 200; i++ {
+		if pending := q.Pending(); len(pending) == 1 {
+			return pending[0]
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("no read waits for review")
+	return review.Summary{}
+}
+
+func TestReadWaitsForTheHumansApproval(t *testing.T) {
+	tr := newReviewedRelay(t, infraPins)
+	type result struct {
+		status int
+		body   string
+	}
+	done := make(chan result)
+	go func() {
+		status, body, _ := get(t, tr.server.URL+"/redmine/issues/101")
+		done <- result{status, body}
+	}()
+	item := waitReview(t, tr.reviews)
+	shown, err := tr.reviews.Show(item.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Laid out as isotty-redmine prints it, with the pseudonyms.
+	if !strings.Contains(shown.Display, "# #101 ") || !strings.Contains(shown.Display, "確認済み") || !strings.Contains(shown.Display, "- author: "+person(12)) {
+		t.Fatalf("display = %q", shown.Display)
+	}
+	if len(tr.records) != 0 {
+		t.Fatalf("recorded before approval: %+v", tr.records)
+	}
+	if err := tr.reviews.Hide("確認済み"); err != nil {
+		t.Fatal(err)
+	}
+	if shown, _ := tr.reviews.Show(item.ID); strings.Contains(shown.Display, "確認済み") || !strings.Contains(shown.Display, "[hidden]") {
+		t.Fatalf("the hidden word shows: %q", shown.Display)
+	}
+	if err := tr.reviews.Decide(item.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	got := <-done
+	if got.status != 200 || strings.Contains(got.body, "確認済み") || !strings.Contains(got.body, "[hidden]") {
+		t.Fatalf("read = %d %s", got.status, got.body)
+	}
+	if last := tr.last(); len(tr.records) != 1 || !last.Reviewed || last.Content != got.body {
+		t.Fatalf("records = %+v", tr.records)
+	}
+	// A word hidden once is hidden in every later answer, the status too.
+	if _, body, _ := get(t, tr.server.URL+"/redmine/status"); strings.Contains(body, "確認済み") {
+		t.Fatalf("status = %s", body)
+	}
+}
+
+func TestWithheldReadReachesTheVMAsARefusal(t *testing.T) {
+	tr := newReviewedRelay(t, infraPins)
+	done := make(chan int)
+	go func() {
+		status, _, _ := get(t, tr.server.URL+"/redmine/projects/infra/wiki/Setup")
+		done <- status
+	}()
+	item := waitReview(t, tr.reviews)
+	if err := tr.reviews.Decide(item.ID, false, ""); err != nil {
+		t.Fatal(err)
+	}
+	if status := <-done; status != http.StatusForbidden {
+		t.Fatalf("status = %d", status)
+	}
+	if last := tr.last(); len(tr.records) != 1 || !last.Withheld || last.Content != "" {
+		t.Fatalf("records = %+v", tr.records)
+	}
+}
+
+func TestReadNotYetReviewedTellsTheVMToAsk(t *testing.T) {
+	saved := reviewWait
+	reviewWait = 50 * time.Millisecond
+	t.Cleanup(func() { reviewWait = saved })
+	tr := newReviewedRelay(t, infraPins)
+	status, body, _ := get(t, tr.server.URL+"/redmine/issues/101/attachments/5/download")
+	if status != http.StatusConflict || !strings.Contains(body, "isotty review") {
+		t.Fatalf("read = %d %s", status, body)
+	}
+	// The same read joins the item still waiting, and gets the decision.
+	done := make(chan int)
+	reviewWait = 5 * time.Second
+	go func() {
+		status, _, _ := get(t, tr.server.URL+"/redmine/issues/101/attachments/5/download")
+		done <- status
+	}()
+	item := waitReview(t, tr.reviews)
+	time.Sleep(50 * time.Millisecond)
+	if err := tr.reviews.Decide(item.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if status := <-done; status != 200 {
+		t.Fatalf("status = %d", status)
+	}
+}
+
+// Every read but the status waits; the status holds only what the human
+// pinned.
+func TestEveryReadButTheStatusWaitsForReview(t *testing.T) {
+	saved := reviewWait
+	reviewWait = 20 * time.Millisecond
+	t.Cleanup(func() { reviewWait = saved })
+	tr := newReviewedRelay(t, infraPins)
+	if status, body, _ := get(t, tr.server.URL+"/redmine/status"); status != 200 {
+		t.Fatalf("status = %d %s", status, body)
+	}
+	for _, path := range []string{"/projects/infra", "/projects/infra/issues", "/issues/101", "/projects/infra/wiki", "/projects/infra/wiki/Setup", "/issues/101/attachments/5/download"} {
+		if status, body, _ := get(t, tr.server.URL+"/redmine"+path); status != http.StatusConflict {
+			t.Errorf("%s = %d %s", path, status, body)
+		}
 	}
 }

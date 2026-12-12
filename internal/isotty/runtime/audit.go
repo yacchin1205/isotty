@@ -221,13 +221,6 @@ func NewForgeVMEvent(projectHash, forge, operation, repo, target string) (VMEven
 	return record, nil
 }
 
-// NewRedmineVMEvent records what the Redmine relay handed the VM for the
-// read at target, after the filter, and where the filter replaced
-// something in it.
-func NewRedmineVMEvent(projectHash, target, content string, replaced json.RawMessage) (VMEventRecord, error) {
-	return NewRelayVMEvent(projectHash, "redmine-read", target, content, replaced)
-}
-
 // NewRelayVMEvent records what passed between a filtering relay and the
 // VM: for a read ("redmine-read", "gmail-read") what the relay handed the
 // VM, after the filter, and where the filter replaced something in it; for

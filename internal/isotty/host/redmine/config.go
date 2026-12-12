@@ -31,6 +31,8 @@ type HostConfig struct {
 // ProjectConfig names the Redmine projects the VM may read, by identifier.
 type ProjectConfig struct {
 	Projects []string `json:"projects"`
+	// Approve hands the VM what it reads without the human's review.
+	Approve bool `json:"approve,omitempty"`
 }
 
 // Redmine identifiers are lower-case letters, digits, dashes and
@@ -173,7 +175,11 @@ func (c *ProjectConfig) Delete(identifier string) bool {
 }
 
 func (c ProjectConfig) summary() string {
-	return strings.Join(c.Projects, ", ")
+	summary := strings.Join(c.Projects, ", ")
+	if c.Approve {
+		summary += ", approved without review"
+	}
+	return summary
 }
 
 // VerifyPinned returns the synced config only when it matches the host pin.
@@ -189,7 +195,7 @@ func VerifyPinned(homeDir, projectHash string, synced ProjectConfig) (ProjectCon
 	sort.Strings(pinned.Projects)
 	sortedSynced := append([]string(nil), synced.Projects...)
 	sort.Strings(sortedSynced)
-	if strings.Join(pinned.Projects, "\n") != strings.Join(sortedSynced, "\n") {
+	if strings.Join(pinned.Projects, "\n") != strings.Join(sortedSynced, "\n") || pinned.Approve != synced.Approve {
 		return ProjectConfig{}, fmt.Errorf(
 			".isotty/redmine.yaml (%s) differs from the projects pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Review it, then run `isotty host redmine add` or `remove` to accept the change",
 			synced.summary(), pinned.summary(),

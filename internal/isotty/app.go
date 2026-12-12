@@ -151,8 +151,8 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host bitbucket clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host bitbucket show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine login <url>")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine add --project <identifier>...")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine remove --project <identifier>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine add --project <identifier>... [--approve]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine remove [--project <identifier>...] [--approve]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail add --account <address> [--label <label>...] [--draft] [--approve]")
@@ -1104,17 +1104,22 @@ func (a *App) redmineHandler(cfg redmine.ProjectConfig, conn vmcfg.GCPConnection
 		if err != nil {
 			return err
 		}
-		event, err := runtimecfg.NewRedmineVMEvent(projectHash, delivery.Target, delivery.Content, marks)
+		eventType := "redmine-read"
+		if delivery.Withheld {
+			eventType = "redmine-withheld"
+		}
+		event, err := runtimecfg.NewRelayVMEvent(projectHash, eventType, delivery.Target, delivery.Content, marks)
 		if err != nil {
 			return err
 		}
+		event.Reviewed = delivery.Reviewed
 		data, err := json.Marshal(event)
 		if err != nil {
 			return err
 		}
 		return vmcfg.RunGCPRemoteCommandWithInput(conn, runtimecfg.VMEventInputCommand(), bytes.NewReader(data))
 	}
-	handler, err := redmine.Handler(hostCfg, cfg, salt, record)
+	handler, err := redmine.Handler(hostCfg, cfg, salt, review.For(homeDir, projectHash), record)
 	if err != nil {
 		return nil, fmt.Errorf("redmine: %w", err)
 	}
