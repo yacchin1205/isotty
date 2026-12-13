@@ -56,8 +56,12 @@ then on, in this answer and every later one.
   moving and searching. What the filter replaced is shown in reverse
   video, so that the human sees what it caught and reads the rest for
   what it did not.
-* The answer is shown laid out as the VM's command prints it, not as
-  JSON, so the human reads what the agent will read.
+* What the human reads is all of what the VM receives: a review of a
+  part would approve the rest unseen, and so would a reviewer's score. A
+  Gmail answer is laid out as the VM's command prints it, which prints it
+  whole. A Redmine answer is shown as YAML of the whole JSON: the VM's
+  command prints some of its fields and the VM gets them all, and a
+  layout that picks fields would miss the ones a Redmine adds.
 * A word added with `:` is hidden at once: the answer is rendered again
   from what the relay fetched, and shown again. The approved answer is
   rendered once more as it is delivered, so the VM gets exactly what the

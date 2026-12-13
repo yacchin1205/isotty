@@ -488,9 +488,12 @@ func TestReadWaitsForTheHumansApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Laid out as isotty-redmine prints it, with the pseudonyms.
-	if !strings.Contains(shown.Display, "# #101 ") || !strings.Contains(shown.Display, "確認済み") || !strings.Contains(shown.Display, "- author: "+person(12)) {
-		t.Fatalf("display = %q", shown.Display)
+	// The whole of what the VM gets is before the human, the fields
+	// isotty-redmine does not print among them, with the pseudonyms.
+	for _, want := range []string{"id: 101", "確認済み", "name: " + person(12), "watchers:", "old_value:", "content_url:"} {
+		if !strings.Contains(shown.Display, want) {
+			t.Fatalf("display lacks %q:\n%s", want, shown.Display)
+		}
 	}
 	if len(tr.records) != 0 {
 		t.Fatalf("recorded before approval: %+v", tr.records)
@@ -615,10 +618,10 @@ func TestReviewerPassesWhatItFindsNothingIn(t *testing.T) {
 	}()
 	item := waitReview(t, tr.reviews)
 	// The reviewer saw "..." for the pseudonyms.
-	if !strings.Contains(shown, "# #101 ") || !strings.Contains(shown, "- author: ...") || strings.Contains(shown, "Person-") {
+	if !strings.Contains(shown, "id: 101") || !strings.Contains(shown, "name: ...") || strings.Contains(shown, "Person-") {
 		t.Fatalf("the reviewer was shown:\n%s", shown)
 	}
-	if shown, err := tr.reviews.Show(item.ID); err != nil || !strings.HasPrefix(shown.Note, "local-jev 0.90 in ") || !strings.Contains(shown.Display, "# #101 ") {
+	if shown, err := tr.reviews.Show(item.ID); err != nil || !strings.HasPrefix(shown.Note, "local-jev 0.90 in ") || !strings.Contains(shown.Display, "id: 101") {
 		t.Fatalf("note = %q, %v", shown.Note, err)
 	}
 	if err := tr.reviews.Decide(item.ID, true, ""); err != nil {

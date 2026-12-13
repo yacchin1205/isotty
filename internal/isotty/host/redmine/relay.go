@@ -137,9 +137,8 @@ func (r *relay) identifiers() string {
 }
 
 // fetch reads a JSON path from the Redmine and answers the VM with it,
-// filtered, laid out for the review by display. prepare sees the raw
-// answer first and may refuse or trim it.
-func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, params url.Values, prepare func([]byte) ([]byte, error), display func(map[string]any) string) {
+// filtered. prepare sees the raw answer first and may refuse or trim it.
+func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, params url.Values, prepare func([]byte) ([]byte, error)) {
 	body, status, err := r.api.get(path, params)
 	if err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, "the Redmine could not be reached: "+err.Error())
@@ -160,11 +159,11 @@ func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, par
 		if err != nil {
 			return review.Rendered{}, err
 		}
-		var answer map[string]any
-		if err := json.Unmarshal(filtered, &answer); err != nil {
+		shown, err := display(filtered)
+		if err != nil {
 			return review.Rendered{}, err
 		}
-		return review.Rendered{ContentType: "application/json", Content: string(filtered), Marks: marks, Display: display(answer)}, nil
+		return review.Rendered{ContentType: "application/json", Content: string(filtered), Marks: marks, Display: shown}, nil
 	})
 }
 
@@ -237,7 +236,7 @@ func (r *relay) project(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.fetch(w, req, "/projects/"+url.PathEscape(project)+".json", nil, nil, displayJSON)
+	r.fetch(w, req, "/projects/"+url.PathEscape(project)+".json", nil, nil)
 }
 
 func (r *relay) issues(w http.ResponseWriter, req *http.Request) {
@@ -253,7 +252,7 @@ func (r *relay) issues(w http.ResponseWriter, req *http.Request) {
 		}
 		params[key] = values
 	}
-	r.fetch(w, req, "/issues.json", params, nil, displayIssues)
+	r.fetch(w, req, "/issues.json", params, nil)
 }
 
 // issueProject reads which project an issue belongs to and refuses one
@@ -290,7 +289,7 @@ func (r *relay) issue(w http.ResponseWriter, req *http.Request) {
 	}
 	r.fetch(w, req, "/issues/"+strconv.Itoa(id)+".json", url.Values{"include": {"children,relations,journals,attachments,watchers"}}, func(body []byte) ([]byte, error) {
 		return r.pinnedIssue(projects, body)
-	}, displayIssue)
+	})
 }
 
 // pinnedIssue refuses an issue outside the pin and drops the subjects of
@@ -327,7 +326,7 @@ func (r *relay) wikiIndex(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/index.json", nil, nil, displayWikiIndex)
+	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/index.json", nil, nil)
 }
 
 func (r *relay) wikiPage(w http.ResponseWriter, req *http.Request) {
@@ -335,7 +334,7 @@ func (r *relay) wikiPage(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/"+url.PathEscape(req.PathValue("title"))+".json", url.Values{"include": {"attachments"}}, nil, displayWikiPage)
+	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/"+url.PathEscape(req.PathValue("title"))+".json", url.Values{"include": {"attachments"}}, nil)
 }
 
 // attachment is what the relay needs of an attachment listed on an issue
