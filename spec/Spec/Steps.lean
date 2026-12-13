@@ -46,6 +46,7 @@ def after : List (Template Config) :=
   , step [.client .forward] (each := fun a => [.skill a .forward]) (rerun := true)
   , opecoT
   , step [.client .sync, .mergeScript, .pkg "python3-tomli-w"] (each := fun a => [.skill a .sync, .hook a .sync]) (rerun := true)
+  , step [.client .guide] (each := fun a => [.skill a .guide]) (rerun := true)
   , step [.client .runtime] (each := fun a => [.skill a .runtime]) (rerun := true)
   , step [.mutagen] (rerun := true)
   , step [.postInstall] (cond := (·.postInstall)) (rerun := true)

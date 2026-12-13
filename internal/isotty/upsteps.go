@@ -3,6 +3,7 @@ package isotty
 import (
 	"bytes"
 	"fmt"
+	readme "github.com/yazawa/isotty"
 	"path/filepath"
 	"strings"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
 	"github.com/yazawa/isotty/internal/isotty/host/gmail"
 	"github.com/yazawa/isotty/internal/isotty/host/google"
+	"github.com/yazawa/isotty/internal/isotty/host/guide"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 	"github.com/yazawa/isotty/internal/isotty/host/wake"
@@ -327,6 +329,11 @@ func upSteps() []upStep {
 		{label: "Installing sync status client", tag: "sync", kind: kindStep, base: append([]string{".client .sync"}, mergeScriptRes...),
 			each: []string{".skill a .sync", ".hook a .sync"}, cond: always, rerun: true,
 			run: func(e *upEnv) error { return e.vm("sync", runtimecfg.SyncClientCommand(e.cfg.Runtime.Agents)) }},
+		{label: "Installing the guide to isotty", tag: "guide", kind: kindStep, base: []string{".client .guide"}, each: []string{".skill a .guide"},
+			cond: always, rerun: true,
+			run: func(e *upEnv) error {
+				return e.vm("guide", guide.SetupCommand(e.cfg.Runtime.Agents, readme.Text, usageText()))
+			}},
 		{label: "Installing runtime client", tag: "runtime", kind: kindStep, base: []string{".client .runtime"}, each: []string{".skill a .runtime"},
 			cond: always, rerun: true,
 			run: func(e *upEnv) error {

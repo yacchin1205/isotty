@@ -154,3 +154,25 @@ silently; `down --force` removes the VM anyway. A VM that has no agent
 state at all, because its `up` failed before the restore, leaves the saved
 state as it is. Removing an agent with
 `isotty runtime agent remove` deletes its saved state.
+
+## Guide
+
+An agent whose work needs something from the host, access to a service,
+a package, a bigger VM, can tell the human what to run there. Every `up`
+gives the VM the README and the usage text of the isotty that ran it,
+under `/usr/local/share/isotty`, and each agent a skill, `isotty`, that
+says how to read them.
+
+* The agent is given what the human reads, not an account written for
+  it: one of its own would be a second telling of how isotty is used, to
+  keep true beside the README, and they would come apart.
+* The usage text comes from the command itself. The README tells how a
+  thing is set up and does not name every command; the usage does.
+* The skill names no command, and a test keeps it so: what goes wrong in
+  an agent's advice is mended in the README, where a human finds it too.
+* The design notes under `docs` are not given. They tell why, and their
+  examples of commands are there for the reasons; given to the agent,
+  they would become a third account of how isotty is used. The skill
+  points a human who wants the reasons to the repository.
+* The files are of the isotty that set the VM up, so what the agent
+  tells fits the commands the human has.

@@ -120,6 +120,13 @@ func (a *App) Run(args []string) error {
 	}
 }
 
+// usageText is what printUsage prints: every command with its arguments.
+func usageText() string {
+	var out bytes.Buffer
+	(&App{stdout: &out}).printUsage()
+	return out.String()
+}
+
 func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "Usage:")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] up [PATH] [--sync one-way-safe|two-way-safe] [--user <name>] [--no-attach] [--resume]")
