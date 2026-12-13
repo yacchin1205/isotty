@@ -78,7 +78,7 @@ func TestUpRefusesToMoveAVMThatIsUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := Config{ProjectPath: project, ProjectHash: hash, HomeDir: home, GCPProjectID: "state-project", Zone: "env-zone"}
-	_, err := (&App{}).ensureEnvironment(cfg, "two-way-safe", false)
+	_, err := (&App{}).ensureEnvironment(cfg, "two-way-safe", false, upAll)
 	if err == nil || !strings.Contains(err.Error(), "isotty down") {
 		t.Fatalf("moving an up VM: %v", err)
 	}

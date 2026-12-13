@@ -70,6 +70,8 @@ pwd
 # /workspace
 ```
 
+`up` lets you in as soon as an agent can be started. The rest, the commands and skills of what the project uses, its packages and the sync, goes on in the background; the agent is told what is not there yet and waits for what it needs. If that part fails, the agent says so, and you run `isotty up` again.
+
 Prepare the environment without attaching:
 
 ```bash

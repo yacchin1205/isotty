@@ -2,7 +2,10 @@ package isotty
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
+	readme "github.com/yazawa/isotty"
 	"path/filepath"
 	"strings"
 	"time"
@@ -21,6 +24,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
 	"github.com/yazawa/isotty/internal/isotty/host/gmail"
 	"github.com/yazawa/isotty/internal/isotty/host/google"
+	"github.com/yazawa/isotty/internal/isotty/host/guide"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 	"github.com/yazawa/isotty/internal/isotty/host/wake"
@@ -53,6 +57,12 @@ type upEnv struct {
 	// auths are the saved homes of the agents, with the paths they hold.
 	auths       []savedAuth
 	postInstall bool
+	// session is the one connection the steps reach the VM over, opened at
+	// the first of them that does.
+	session *vmcfg.Session
+	// background: the run does the steps the user did not wait for, after
+	// the daemon took the project.
+	background bool
 }
 
 type savedAuth struct {
@@ -90,6 +100,13 @@ type upStep struct {
 	kind stepKind
 	// The step's effects, as Lean terms: base and, for each agent `a`, each.
 	base, each []string
+	// host: the host does the step; any other is done in the VM, and so
+	// needs the VM. needs: the kinds of thing, as Lean terms, that another
+	// step must have made for this one to be done at all.
+	host  bool
+	needs []string
+	// first: the user waits for the step before they are let into the VM.
+	first bool
 	// perName: the kind, the constructor and the configuration's field.
 	perName [3]string
 	special string
@@ -114,17 +131,74 @@ func inVM(check func(e *upEnv) (string, error)) func(e *upEnv) (bool, error) {
 	}
 }
 
+// remote runs a command in the VM over the steps' session and returns its
+// output. A connection of its own for each command would cost a start of
+// gcloud and an SSH handshake every time.
+func (e *upEnv) remote(command string, input []byte) (string, error) {
+	if err := e.openSession(0); err != nil {
+		return "", err
+	}
+	out, stderr, err := e.session.RunBoth(command, input)
+	if e.a.debug {
+		fmt.Fprint(e.a.stdout, out)
+		fmt.Fprint(e.a.stderr, stderr)
+	}
+	return out, err
+}
+
+// openSession opens the steps' session unless it is open, trying again for
+// up to wait while the VM does not answer yet.
+func (e *upEnv) openSession(wait time.Duration) error {
+	if e.session != nil {
+		return nil
+	}
+	deadline := time.Now().Add(wait)
+	for {
+		session, err := vmcfg.OpenGCPSession(e.conn)
+		if err == nil {
+			e.session = session
+			return nil
+		}
+		if !time.Now().Before(deadline) {
+			return err
+		}
+		time.Sleep(5 * time.Second)
+	}
+}
+
+// closeSession ends the steps' session, when one was opened.
+func (e *upEnv) closeSession() error {
+	if e.session == nil {
+		return nil
+	}
+	session := e.session
+	e.session = nil
+	return session.Close()
+}
+
 func (e *upEnv) vm(tag, command string) error {
-	return vmcfg.RunGCPRemoteCommand(e.conn, runtimecfg.TagUpStep(tag, command), e.a.debug)
+	return e.vmInput(tag, command, nil)
 }
 
 func (e *upEnv) vmInput(tag, command string, input []byte) error {
-	return vmcfg.RunGCPRemoteCommandWithInput(e.conn, runtimecfg.TagUpStep(tag, command), bytes.NewReader(input))
+	_, err := e.remote(runtimecfg.TagUpStep(tag, command), input)
+	return err
+}
+
+// target reaches the VM over the steps' session, for what takes a target.
+func (e *upEnv) target() runtimecfg.RemoteTarget {
+	target := e.a.auditTarget(e.conn)
+	target.Run = func(command string, _ bool) error {
+		_, err := e.remote(command, nil)
+		return err
+	}
+	target.Capture = func(command string) (string, error) { return e.remote(command, nil) }
+	return target
 }
 
 // holds tells whether a check holds in the VM.
 func (e *upEnv) holds(check string) (bool, error) {
-	out, err := vmcfg.CaptureGCPRemoteCommand(e.conn, fmt.Sprintf("if %s; then echo yes; else echo no; fi", check))
+	out, err := e.remote(fmt.Sprintf("if %s; then echo yes; else echo no; fi", check), nil)
 	if err != nil {
 		return false, err
 	}
@@ -152,6 +226,12 @@ func hostClientStep(name, label string, pinned func(Config) bool, extra []string
 		rerun: true,
 		run:   func(e *upEnv) error { return e.vm(name, command(e.cfg)) },
 	}
+}
+
+// asFirst is the step as one the user waits for.
+func (step upStep) asFirst() upStep {
+	step.first = true
+	return step
 }
 
 // extcommandStep installs the client, a link to it for each command the
@@ -189,7 +269,10 @@ var mergeScriptRes = []string{".mergeScript", `.pkg "python3-tomli-w"`}
 func upSteps() []upStep {
 	agents := func(e *upEnv) []string { return e.cfg.Runtime.Agents }
 	return []upStep{
-		{label: "Making the VM run", tag: "vm", kind: kindStep, base: []string{".vm", ".hostState"}, cond: always,
+		// What the user starting the agent needs, and what is promised of the
+		// session from its start: the user waits for these, and for no other.
+		// Spec/Acts.lean checks that they are exactly those.
+		{label: "Making the VM run", first: true, host: true, tag: "vm", kind: kindStep, base: []string{".vm", ".hostState"}, cond: always,
 			inPlace: func(e *upEnv) (bool, error) {
 				if e.status != vmcfg.GCPStatusRunning {
 					return false, nil
@@ -199,27 +282,20 @@ func upSteps() []upStep {
 			run:       func(e *upEnv) error { return e.a.makeVMRun(e) },
 			ownPhases: true},
 		{label: "Waiting for SSH", kind: kindPrepare, run: func(e *upEnv) error { return e.a.waitForVM(e) }},
-		{label: "Saving local state", tag: "state", kind: kindStep, base: []string{".hostState"}, cond: always, rerun: true,
+		{label: "Saving local state", first: true, host: true, tag: "state", kind: kindStep, base: []string{".hostState"}, cond: always, rerun: true,
 			run: func(e *upEnv) error { return SaveState(*e.state) }},
 		{label: "Waiting for what an earlier up left running", kind: kindPrepare,
 			run: func(e *upEnv) error { return e.a.waitForEarlierUp(e) }},
-		{label: "Preparing the workspace", tag: "workspace", kind: kindStep, base: []string{".workspace"}, cond: always,
+		{label: "Preparing the workspace", first: true, tag: "workspace", kind: kindStep, base: []string{".workspace"}, cond: always,
 			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.WorkspaceCheck(e.state.RemoteWorkspacePath), nil }),
 			run: func(e *upEnv) error {
 				return e.vm("workspace", runtimecfg.WorkspaceCommand(e.state.RemoteWorkspacePath))
 			}},
-		{label: "Installing packages", tag: "apt", kind: kindPerName, perName: [3]string{".pkg", ".pkg", "pkgs"}, cond: always,
-			inPlace: inVM(func(e *upEnv) (string, error) {
-				return orTrue(e.cfg.Runtime.AptPackages, runtimecfg.AptCheck), nil
-			}),
-			run: func(e *upEnv) error {
-				return e.vm("apt", runtimecfg.AptCommand(e.cfg.Runtime.AptPackages))
-			}},
-		{label: "Installing Node.js", tag: "node", kind: kindStep, base: []string{".nodeRepo", `.pkg "nodejs"`},
+		{label: "Installing Node.js", first: true, tag: "node", kind: kindStep, base: []string{".nodeRepo", `.pkg "nodejs"`},
 			cond:    cond{"(·.node)", func(e *upEnv) bool { return runtimecfg.NeedsNodeRuntime(e.cfg.Runtime) }},
 			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.NodeCheck(e.cfg.Runtime), nil }),
 			run:     func(e *upEnv) error { return e.vm("node", runtimecfg.NodeBootstrapCommand(e.cfg.Runtime)) }},
-		{label: "Installing agents", tag: "agents", kind: kindStep, each: []string{".agentCli a"}, cond: agentsCond(),
+		{label: "Installing agents", first: true, needs: []string{".nodeRepo"}, tag: "agents", kind: kindStep, each: []string{".agentCli a"}, cond: agentsCond(),
 			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.AgentCheck(e.cfg.Runtime) }),
 			run: func(e *upEnv) error {
 				command, err := runtimecfg.AgentBootstrapCommand(e.cfg.Runtime)
@@ -228,7 +304,62 @@ func upSteps() []upStep {
 				}
 				return e.vm("agents", command)
 			}},
-		{label: "Installing npm packages", tag: "npm", kind: kindPerName, perName: [3]string{".npmPkg", ".npmPkg", "npms"}, cond: always,
+		{label: "Restoring saved agent homes", first: true, kind: kindSpecial, special: "restoreT", run: func(e *upEnv) error { return e.a.restoreAgentHomes(e) }},
+		// After the restore: copied before it, ~/.isotty/home would create
+		// ~/.claude and the restore would take the saved home as there.
+		{label: "Copying the host's home files", first: true, kind: kindSpecial, special: "homeT", run: func(e *upEnv) error {
+			if !e.hasHome {
+				return nil
+			}
+			return e.a.runPhase("Copying %s into the VM home", func() error {
+				return e.vmInput("home", runtimecfg.UnpackHomeCommand(), e.homeArchive)
+			}, runtimecfg.HomeFilesDir(e.cfg.HomeDir))
+		}},
+		{label: "Refreshing SSH config", first: true, host: true, needs: []string{".vm"}, tag: "ssh-config", kind: kindStep, base: []string{".sshConfig"}, cond: always, rerun: true,
+			run: func(e *upEnv) error {
+				return vmcfg.RefreshGCPSSHConfig(vmcfg.GCPConnection{
+					ProjectID: e.state.GCPProjectID, Zone: e.state.Zone, InstanceName: e.state.InstanceName,
+					SSHConfigPath: e.state.SSHConfigPath,
+				}, e.a.debug)
+			}},
+		{label: "Configuring audit", first: true, tag: "auditd", kind: kindStep, base: []string{".auditd"}, cond: always, rerun: true,
+			run: func(e *upEnv) error { return runtimecfg.ConfigureAudit(e.target(), e.a.debug) }},
+		{label: "Preparing tmux", first: true, tag: "tmux", kind: kindStep, base: []string{`.pkg "tmux"`, ".tmuxConf"}, cond: always, rerun: true,
+			run: func(e *upEnv) error { return e.vm("tmux", runtimecfg.TmuxSetupCommand()) }},
+		{label: "Making the VM stop without agent work", first: true, tag: "idle", kind: kindStep, base: append([]string{".client .idle"}, mergeScriptRes...),
+			each: []string{".hook a .idle"}, cond: agentsCond(), rerun: true,
+			run: func(e *upEnv) error {
+				idle, err := LoadIdleConfig(e.cfg.HomeDir)
+				if err != nil {
+					return err
+				}
+				return e.vm("idle", runtimecfg.IdleStopCommand(e.cfg.Runtime.Agents, idle.Stop(), idle.Notice(), opeco.SessionClientPath, opeco.SessionDir, wake.ClientPath))
+			}},
+		{label: "Installing wake client", first: true, tag: "wake", kind: kindStep, base: []string{".client .wake"}, each: []string{".skill a .wake"},
+			cond: agentsCond(), rerun: true,
+			run: func(e *upEnv) error { return e.vm("wake", wake.SetupCommand(e.cfg.Runtime.Agents)) }},
+		{label: "Installing sync status client", first: true, tag: "sync", kind: kindStep, base: append([]string{".client .sync"}, mergeScriptRes...),
+			each: []string{".skill a .sync", ".hook a .sync"}, cond: always, rerun: true,
+			run: func(e *upEnv) error { return e.vm("sync", runtimecfg.SyncClientCommand(e.cfg.Runtime.Agents)) }},
+		// What an agent starts at its own start: the MCP servers registered with it.
+		hostClientStep("epweave", "Installing ep_weave client", func(c Config) bool { return c.Epweave != nil }, mergeScriptRes,
+			[]string{".skill a .epweave", ".mcp a .epweave"},
+			func(c Config) string { return epweave.SetupCommand(*c.Epweave, c.Runtime.Agents) }).asFirst(),
+		// opeco shows its pairing page with the opener, as the session starts.
+		{label: "Installing browser opener", first: true, tag: "open", kind: kindStep, base: []string{".client .open"}, each: []string{".skill a .open"},
+			cond: always, rerun: true,
+			run: func(e *upEnv) error { return e.vm("open", browser.SetupCommand(e.cfg.Runtime.Agents)) }},
+		{label: "opeco", first: true, kind: kindSpecial, special: "opecoT", run: func(e *upEnv) error { return e.a.applyOpeco(e) }},
+		// What the agent's own acts need, each its own: done once the user is
+		// let in.
+		{label: "Installing packages", tag: "apt", kind: kindPerName, perName: [3]string{".pkg", ".pkg", "pkgs"}, cond: always,
+			inPlace: inVM(func(e *upEnv) (string, error) {
+				return orTrue(e.cfg.Runtime.AptPackages, runtimecfg.AptCheck), nil
+			}),
+			run: func(e *upEnv) error {
+				return e.vm("apt", runtimecfg.AptCommand(e.cfg.Runtime.AptPackages))
+			}},
+		{label: "Installing npm packages", needs: []string{".nodeRepo"}, tag: "npm", kind: kindPerName, perName: [3]string{".npmPkg", ".npmPkg", "npms"}, cond: always,
 			inPlace: inVM(func(e *upEnv) (string, error) {
 				return orTrue(e.cfg.Runtime.NpmPackages, func([]string) string { return runtimecfg.NpmCheck(e.cfg.Runtime) }), nil
 			}),
@@ -237,7 +368,7 @@ func upSteps() []upStep {
 			cond:    cond{"(·.python)", func(e *upEnv) bool { return e.cfg.Runtime.PythonVersion != "" }},
 			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.PythonCheck(e.cfg.Runtime), nil }),
 			run:     func(e *upEnv) error { return e.vm("python", runtimecfg.PythonCommand(e.cfg.Runtime)) }},
-		{label: "Installing pip requirements", tag: "pip", kind: kindPerName, perName: [3]string{".pipPkg", ".pipPkg", "pips"}, cond: always,
+		{label: "Installing pip requirements", needs: []string{".python"}, tag: "pip", kind: kindPerName, perName: [3]string{".pipPkg", ".pipPkg", "pips"}, cond: always,
 			inPlace: inVM(func(e *upEnv) (string, error) {
 				return orTrue(e.cfg.Runtime.PipPackages, func([]string) string { return runtimecfg.PipCheck(e.cfg.Runtime) }), nil
 			}),
@@ -245,35 +376,12 @@ func upSteps() []upStep {
 		{label: "Installing container engines", tag: "container", kind: kindPerName, perName: [3]string{".container", ".container", "containers"}, cond: always,
 			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.ContainerCheck(e.cfg.Runtime), nil }),
 			run:     func(e *upEnv) error { return e.vm("container", runtimecfg.ContainerCommand(e.cfg.Runtime)) }},
-		{label: "Restoring saved agent homes", kind: kindSpecial, special: "restoreT", run: func(e *upEnv) error { return e.a.restoreAgentHomes(e) }},
-		// After the restore: copied before it, ~/.isotty/home would create
-		// ~/.claude and the restore would take the saved home as there.
-		{label: "Copying the host's home files", kind: kindSpecial, special: "homeT", run: func(e *upEnv) error {
-			if !e.hasHome {
-				return nil
-			}
-			return e.a.runPhase("Copying %s into the VM home", func() error {
-				return e.vmInput("home", runtimecfg.UnpackHomeCommand(), e.homeArchive)
-			}, runtimecfg.HomeFilesDir(e.cfg.HomeDir))
-		}},
 		{label: "Restoring audit archives", tag: "audit-archives", kind: kindStep, base: []string{".auditArchives"}, each: []string{".skill a .audit"},
 			cond:    cond{"(·.archives)", func(e *upEnv) bool { return len(e.archives) > 0 }},
 			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.AuditArchivesCheck(e.archives, agents(e)), nil }),
 			run:     func(e *upEnv) error { return e.a.restoreAuditArchives(e) }},
-		{label: "Refreshing SSH config", tag: "ssh-config", kind: kindStep, base: []string{".sshConfig"}, cond: always, rerun: true,
-			run: func(e *upEnv) error {
-				return vmcfg.RefreshGCPSSHConfig(vmcfg.GCPConnection{
-					ProjectID: e.state.GCPProjectID, Zone: e.state.Zone, InstanceName: e.state.InstanceName,
-					SSHConfigPath: e.state.SSHConfigPath,
-				}, e.a.debug)
-			}},
-		{label: "Preparing SSH wrappers", tag: "ssh-wrappers", kind: kindStep, base: []string{".sshWrappers"}, cond: always, rerun: true,
+		{label: "Preparing SSH wrappers", host: true, tag: "ssh-wrappers", kind: kindStep, base: []string{".sshWrappers"}, cond: always, rerun: true,
 			run: func(e *upEnv) error { return ensureSSHWrappers(*e.state) }},
-		{label: "Configuring audit", tag: "auditd", kind: kindStep, base: []string{".auditd"}, cond: always, rerun: true,
-			run: func(e *upEnv) error { return runtimecfg.ConfigureAudit(e.a.auditTarget(e.conn), e.a.debug) }},
-		hostClientStep("epweave", "Installing ep_weave client", func(c Config) bool { return c.Epweave != nil }, mergeScriptRes,
-			[]string{".skill a .epweave", ".mcp a .epweave"},
-			func(c Config) string { return epweave.SetupCommand(*c.Epweave, c.Runtime.Agents) }),
 		hostClientStep("github", "Installing GitHub client", func(c Config) bool { return c.GitHub != nil }, []string{`.pkg "git"`},
 			[]string{".skill a .github"}, func(c Config) string { return github.SetupCommand(c.Runtime.Agents) }),
 		hostClientStep("gitlab", "Installing GitLab client", func(c Config) bool { return c.GitLab != nil }, []string{`.pkg "git"`},
@@ -300,47 +408,43 @@ func upSteps() []upStep {
 			[]string{".skill a .xcode"}, func(c Config) string { return xcode.SetupCommand(c.Runtime.Agents) }),
 		sshHostStep(),
 		extcommandStep(),
-		{label: "Preparing tmux", tag: "tmux", kind: kindStep, base: []string{`.pkg "tmux"`, ".tmuxConf"}, cond: always, rerun: true,
-			run: func(e *upEnv) error { return e.vm("tmux", runtimecfg.TmuxSetupCommand()) }},
 		{label: "Making the agents ring the terminal bell", tag: "notify", kind: kindStep, base: mergeScriptRes,
 			each: []string{".notifySetting a"}, cond: agentsCond(), rerun: true,
 			run: func(e *upEnv) error { return e.vm("notify", runtimecfg.NotifyCommand(e.cfg.Runtime.Agents)) }},
-		{label: "Making the VM stop without agent work", tag: "idle", kind: kindStep, base: append([]string{".client .idle"}, mergeScriptRes...),
-			each: []string{".hook a .idle"}, cond: agentsCond(), rerun: true,
-			run: func(e *upEnv) error {
-				idle, err := LoadIdleConfig(e.cfg.HomeDir)
-				if err != nil {
-					return err
-				}
-				return e.vm("idle", runtimecfg.IdleStopCommand(e.cfg.Runtime.Agents, idle.Stop(), idle.Notice(), opeco.SessionClientPath, opeco.SessionDir, wake.ClientPath))
-			}},
-		{label: "Installing wake client", tag: "wake", kind: kindStep, base: []string{".client .wake"}, each: []string{".skill a .wake"},
-			cond: agentsCond(), rerun: true,
-			run: func(e *upEnv) error { return e.vm("wake", wake.SetupCommand(e.cfg.Runtime.Agents)) }},
-		{label: "Installing browser opener", tag: "open", kind: kindStep, base: []string{".client .open"}, each: []string{".skill a .open"},
-			cond: always, rerun: true,
-			run: func(e *upEnv) error { return e.vm("open", browser.SetupCommand(e.cfg.Runtime.Agents)) }},
 		{label: "Installing forward client", tag: "forward", kind: kindStep, base: []string{".client .forward"}, each: []string{".skill a .forward"},
 			cond: always, rerun: true,
 			run: func(e *upEnv) error { return e.vm("forward", forwardrequest.SetupCommand(e.cfg.Runtime.Agents)) }},
-		{label: "opeco", kind: kindSpecial, special: "opecoT", run: func(e *upEnv) error { return e.a.applyOpeco(e) }},
-		{label: "Installing sync status client", tag: "sync", kind: kindStep, base: append([]string{".client .sync"}, mergeScriptRes...),
-			each: []string{".skill a .sync", ".hook a .sync"}, cond: always, rerun: true,
-			run: func(e *upEnv) error { return e.vm("sync", runtimecfg.SyncClientCommand(e.cfg.Runtime.Agents)) }},
+		{label: "Installing the guide to isotty", tag: "guide", kind: kindStep, base: []string{".client .guide"}, each: []string{".skill a .guide"},
+			cond: always, rerun: true,
+			run: func(e *upEnv) error {
+				return e.vm("guide", guide.SetupCommand(e.cfg.Runtime.Agents, readme.Text, usageText()))
+			}},
 		{label: "Installing runtime client", tag: "runtime", kind: kindStep, base: []string{".client .runtime"}, each: []string{".skill a .runtime"},
 			cond: always, rerun: true,
 			run: func(e *upEnv) error {
 				return e.vm("runtime", runtimecfg.RuntimeClientCommand(e.cfg.Runtime.Agents, e.state.RemoteWorkspacePath))
 			}},
 		// up does not wait for the sync: the attach tells the VM how it stands.
-		{label: "Starting sync session", tag: "mutagen", kind: kindStep, base: []string{".mutagen"}, cond: always, rerun: true,
+		{label: "Starting sync session", host: true, needs: []string{".vm", ".sshConfig", ".sshWrappers", ".workspace"}, tag: "mutagen", kind: kindStep, base: []string{".mutagen"}, cond: always, rerun: true,
 			run: func(e *upEnv) error {
 				if err := recreateMutagenSession(*e.state, e.a.debug); err != nil {
 					return err
 				}
-				return writeSyncReport(e.conn, syncReport{Status: "starting"})
+				data, err := json.Marshal(syncReport{Status: "starting"})
+				if err != nil {
+					return err
+				}
+				if _, err := e.remote(runtimecfg.SyncStateCommand(), data); err != nil {
+					return err
+				}
+				if !e.background {
+					return nil
+				}
+				// The daemon reported on the session this one replaces, and
+				// stopped if that one was done: it starts again on a reload.
+				return reloadProject(e.cfg.HomeDir, e.cfg.ProjectHash)
 			}},
-		{label: "Running post-install script", tag: "post-install", kind: kindStep, base: []string{".postInstall"},
+		{label: "Running post-install script", needs: []string{".mutagen"}, tag: "post-install", kind: kindStep, base: []string{".postInstall"},
 			cond:  cond{"(·.postInstall)", func(e *upEnv) bool { return e.postInstall }},
 			rerun: true, ownPhases: true,
 			run: func(e *upEnv) error { return e.a.runPostInstall(e) }},
@@ -356,38 +460,118 @@ func orTrue(items []string, check func([]string) string) string {
 
 // runUpSteps runs each step of up whose condition holds and that is not
 // already in place.
-func (a *App) runUpSteps(e *upEnv) error {
-	for _, step := range upSteps() {
-		if step.kind == kindPrepare || step.kind == kindSpecial {
-			if err := step.run(e); err != nil {
+// upPart is which of up's steps a run does.
+type upPart int
+
+const (
+	// upAll: every step, with the user waiting for all of them.
+	upAll upPart = iota
+	// upFirst: the steps the user waits for before they are let in.
+	upFirst
+	// upRest: the others, done in the background once the user is in.
+	upRest
+)
+
+// restFrom is the place of the first step the user does not wait for.
+func restFrom(steps []upStep) int {
+	for i, step := range steps {
+		if step.kind != kindPrepare && !step.first {
+			return i
+		}
+	}
+	return len(steps)
+}
+
+// name is what a step's work is called to the agent in the VM.
+func (step upStep) name() string {
+	if step.tag != "" {
+		return step.tag
+	}
+	return step.label
+}
+
+// pending names the steps from place i on that this configuration runs.
+func pending(e *upEnv, steps []upStep, i int) []string {
+	names := []string{}
+	for _, step := range steps[i:] {
+		if step.kind == kindSpecial || step.cond.holds(e) {
+			names = append(names, step.name())
+		}
+	}
+	return names
+}
+
+// tellSetup tells the VM how its setup stands, for isotty-sync there.
+func (e *upEnv) tellSetup(state runtimecfg.SetupState) error {
+	data, err := json.Marshal(state)
+	if err != nil {
+		return err
+	}
+	_, err = e.remote(runtimecfg.SetupStateCommand(), data)
+	return err
+}
+
+func (a *App) runUpSteps(e *upEnv, part upPart) error {
+	steps := upSteps()
+	rest := restFrom(steps)
+	for i, step := range steps {
+		if part == upFirst && i >= rest {
+			break
+		}
+		// The waits are done by whoever runs steps: each needs the VM.
+		if part == upRest && i < rest && step.kind != kindPrepare {
+			continue
+		}
+		if part == upRest && i >= rest {
+			if err := e.tellSetup(runtimecfg.SetupState{State: runtimecfg.SetupRunning, Pending: pending(e, steps, i), Now: step.label}); err != nil {
 				return err
 			}
-			continue
 		}
-		if !step.cond.holds(e) {
-			continue
-		}
-		if !step.rerun {
-			done, err := step.inPlace(e)
-			if err != nil {
-				return fmt.Errorf("%s: %w", step.label, err)
+		if err := a.runUpStep(e, step); err != nil {
+			if part == upRest && i >= rest {
+				return a.setupFailed(e, step, err)
 			}
-			if done {
-				a.phase("%s: in place", step.label)
-				continue
-			}
-		}
-		if step.ownPhases {
-			if err := step.run(e); err != nil {
-				return err
-			}
-			continue
-		}
-		if err := a.runPhase("%s", func() error { return step.run(e) }, step.label); err != nil {
 			return err
 		}
 	}
-	return nil
+	switch part {
+	case upFirst:
+		return e.tellSetup(runtimecfg.SetupState{State: runtimecfg.SetupRunning, Pending: pending(e, steps, rest)})
+	default:
+		return e.tellSetup(runtimecfg.SetupState{State: runtimecfg.SetupDone})
+	}
+}
+
+// setupFailed tells the VM that the setup stopped at step, over a new
+// session, since the failure may be the old one's end. The agent there is
+// who can tell the human: the up that could have is gone from the terminal.
+func (a *App) setupFailed(e *upEnv, step upStep, failure error) error {
+	closeErr := e.closeSession()
+	tellErr := e.tellSetup(runtimecfg.SetupState{State: runtimecfg.SetupFailed, FailedStep: step.label, Error: failure.Error()})
+	return errors.Join(fmt.Errorf("%s: %w", step.label, failure), closeErr, tellErr)
+}
+
+func (a *App) runUpStep(e *upEnv, step upStep) error {
+	if step.kind == kindPrepare || step.kind == kindSpecial {
+		return step.run(e)
+	}
+	if !step.cond.holds(e) {
+		return nil
+	}
+	if !step.rerun {
+		done, err := step.inPlace(e)
+		if err != nil {
+			return fmt.Errorf("%s: %w", step.label, err)
+		}
+		if done {
+			a.phase("%s: in place", step.label)
+			return nil
+		}
+	}
+	if step.ownPhases {
+		return step.run(e)
+	}
+	return a.runPhase("%s", func() error { return step.run(e) }, step.label)
 }
 
 func (a *App) makeVMRun(e *upEnv) error {
@@ -467,7 +651,8 @@ func (a *App) growDisk(e *upEnv) error {
 		return err
 	}
 	if err := a.runPhase("Growing the root file system", func() error {
-		return vmcfg.RunGCPRemoteCommand(e.conn, vmcfg.GrowRootFilesystemCommand, a.debug)
+		_, err := e.remote(vmcfg.GrowRootFilesystemCommand, nil)
+		return err
 	}); err != nil {
 		return err
 	}
@@ -475,11 +660,12 @@ func (a *App) growDisk(e *upEnv) error {
 	if err != nil {
 		return err
 	}
-	return runtimecfg.RecordVMEvent(a.auditTarget(e.conn), event, a.debug)
+	return runtimecfg.RecordVMEvent(e.target(), event, a.debug)
 }
 
 func (a *App) waitForVM(e *upEnv) error {
-	if err := a.runPhase("Waiting for SSH", func() error { return vmcfg.WaitForGCPSSH(e.conn) }); err != nil {
+	// The session the steps use is the wait: once it opens, SSH answers.
+	if err := a.runPhase("Waiting for SSH", func() error { return e.openSession(2 * time.Minute) }); err != nil {
 		return err
 	}
 	workspacePath, err := vmcfg.GetGCPWorkspacePath(e.conn)
@@ -496,7 +682,7 @@ func (a *App) waitForEarlierUp(e *upEnv) error {
 	deadline := time.Now().Add(upWait)
 	shown := ""
 	for {
-		out, err := vmcfg.CaptureGCPRemoteCommand(e.conn, runtimecfg.RunningUpStepsCommand())
+		out, err := e.remote(runtimecfg.RunningUpStepsCommand(), nil)
 		if err != nil {
 			return fmt.Errorf("look for what an earlier up left running: %w", err)
 		}

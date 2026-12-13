@@ -116,6 +116,49 @@ the VM, since a step that finishes late can undo the new `up`'s work.
 
 That the steps reach the configuration is proved in [spec/](../spec/README.md).
 
+### What the user waits for
+
+`up` lets the user into the VM once they can start an agent there, and does
+the rest of its steps in the background, in a process that outlives the
+terminal. `up --no-attach` lets nobody in, and does every step before it
+returns.
+
+* A step is there for an act: the user starting the agent, or something
+  the agent then does, pushing to GitHub, reading mail, running the
+  project's tools. Each act needs some of what the steps make and no
+  more, so only what the first act needs keeps the user waiting. The acts
+  and what each needs are in [spec/Spec/Acts.lean](../spec/Spec/Acts.lean).
+* The user also waits for what isotty promises of a session from its
+  start, whatever the agent does in it: its acts are recorded, its work is
+  seen so that the VM does not stop under it, and it is told how the rest
+  of the setup stands. And for what an agent starts when it starts and
+  does not look for again, the MCP servers registered with it: one put in
+  later is not there for that session.
+* Which steps those are is not written by hand. Each step tells what it
+  needs another to have made, Lean works out from the acts which steps
+  the user waits for, and checks that the table marks exactly those, that
+  they come first, and that no step is there for nothing. A step added
+  without thought does not pass, which is the point: the list of steps
+  grew to where nobody saw that most of them kept the user waiting for
+  nothing.
+* The agent learns how the rest stands as it learns of the sync: each
+  prompt names what is not there yet, and `isotty-sync status` and
+  `isotty-sync wait [name]` tell and wait. A command that is not in yet
+  is simply not found; the prompt's line is what says to wait for it.
+* A failure in the background is told to the agent, with the step and the
+  error as they are, and the agent tells the human to run `up` again: the
+  `up` that could have said so has left the terminal to the session. The
+  error may name things of the host, a path, a project; the agent is who
+  the human works with, not someone to keep them from.
+* The steps reach the VM over one connection, a shell there that reads
+  them in turn. A connection for each step cost a start of gcloud and an
+  SSH handshake every time, most of an `up` that had nothing to install.
+  It asks nothing of SSH but a remote shell, so it does not rest on
+  connection sharing, which Windows' OpenSSH lacks.
+* When the background's process cannot reach the VM any more, it cannot
+  tell it of the failure either, and the setup reads as going on until
+  the next `up`.
+
 ## Idle Stop
 
 A VM with agents configured powers itself off once no agent has had work

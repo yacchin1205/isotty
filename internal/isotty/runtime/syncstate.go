@@ -33,10 +33,40 @@ var syncClient string
 //go:embed assets/isotty-sync-skill.md
 var syncSkill string
 
+// SetupStatePath is where the VM is told how its own setup stands, while
+// the up that let the human in goes on with it in the background.
+const SetupStatePath = "/var/lib/isotty/setup.json"
+
+// SetupState is what the VM is told of its setup. Pending names what is
+// not there yet, by the steps' tags; Now is the step that runs.
+type SetupState struct {
+	State   string   `json:"state"`
+	Pending []string `json:"pending,omitempty"`
+	Now     string   `json:"now,omitempty"`
+	// FailedStep and Error tell of the step a failed setup stopped at.
+	FailedStep string `json:"failed_step,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+const (
+	SetupRunning = "running"
+	SetupDone    = "done"
+	SetupFailed  = "failed"
+)
+
+// SetupStateCommand writes the state its stdin carries, whole or not at all.
+func SetupStateCommand() string {
+	return stateCommand(SetupStatePath)
+}
+
 // SyncStateCommand writes the state its stdin carries, whole or not at all.
 func SyncStateCommand() string {
-	next := SyncStatePath + ".next"
-	return fmt.Sprintf("sudo mkdir -p %s && sudo sh -c 'cat > %s && chmod 644 %s && mv %s %s'", path.Dir(SyncStatePath), next, next, next, SyncStatePath)
+	return stateCommand(SyncStatePath)
+}
+
+func stateCommand(file string) string {
+	next := file + ".next"
+	return fmt.Sprintf("sudo mkdir -p %s && sudo sh -c 'cat > %s && chmod 644 %s && mv %s %s'", path.Dir(file), next, next, next, file)
 }
 
 // SyncClientCommand installs isotty-sync, its skill and, for each agent, the
@@ -90,6 +120,7 @@ func renderSyncClient(template string) string {
 	interval := int(SyncInterval.Seconds())
 	return strings.NewReplacer(
 		"__ISOTTY_SYNC_STATE__", SyncStatePath,
+		"__ISOTTY_SETUP_STATE__", SetupStatePath,
 		"__ISOTTY_SYNC_INTERVAL__", strconv.Itoa(interval),
 		"__ISOTTY_SYNC_STALE__", strconv.Itoa(3*interval),
 	).Replace(template)

@@ -1,6 +1,7 @@
 package runtimecfg
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ func runSyncClient(t *testing.T, state string, args ...string) (string, error) {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "isotty-sync")
 	client := strings.ReplaceAll(renderSyncClient(syncClient), SyncStatePath, state)
+	client = strings.ReplaceAll(client, SetupStatePath, filepath.Join(filepath.Dir(state), "setup.json"))
 	if err := os.WriteFile(script, []byte(client), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +38,7 @@ func TestSyncClient(t *testing.T) {
 		}
 	}
 
-	if out, err := runSyncClient(t, state, "status"); err != nil || out != "no sync state has been written yet\n" {
+	if out, err := runSyncClient(t, state, "status"); err != nil || out != "setup: done\nsync: no sync state has been written yet\n" {
 		t.Fatalf("status without a state = %q, %v", out, err)
 	}
 	if out, err := runSyncClient(t, state, "hook"); err != nil || out != "" {
@@ -44,7 +46,7 @@ func TestSyncClient(t *testing.T) {
 	}
 
 	write(`{"status":"staging-beta","done":false,"received_files":3,"expected_files":10}`, 0)
-	if out, err := runSyncClient(t, state, "status"); err != nil || out != "syncing: staging-beta (3/10 files staged)\n" {
+	if out, err := runSyncClient(t, state, "status"); err != nil || out != "setup: done\nsync: syncing: staging-beta (3/10 files staged)\n" {
 		t.Fatalf("status while staging = %q, %v", out, err)
 	}
 	if out, err := runSyncClient(t, state, "hook"); err != nil || !strings.Contains(out, `"additionalContext": "isotty: /workspace is not fully synced from the host yet (syncing: staging-beta (3/10 files staged))`) {
@@ -57,7 +59,7 @@ func TestSyncClient(t *testing.T) {
 	}
 
 	write(`{"status":"watching","done":true}`, 2*time.Minute)
-	if out, err := runSyncClient(t, state, "wait"); err != nil || out != "done\n" {
+	if out, err := runSyncClient(t, state, "wait"); err != nil || out != "sync: done\n" {
 		t.Fatalf("wait when done = %q, %v", out, err)
 	}
 	if out, err := runSyncClient(t, state, "hook"); err != nil || out != "" {
@@ -77,5 +79,59 @@ func TestSyncClientCommand(t *testing.T) {
 	}
 	if rendered := renderSyncClient(syncClient); strings.Contains(rendered, "__ISOTTY_") || !strings.Contains(rendered, "STALE = int('90')") {
 		t.Fatalf("rendered client not substituted")
+	}
+}
+
+// The agent is told how the rest of the setup stands: what is not there
+// yet, and, when it failed, at which step and with what error.
+func TestSyncClientTellsOfTheSetup(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not available")
+	}
+	dir := t.TempDir()
+	state, setup := filepath.Join(dir, "sync.json"), filepath.Join(dir, "setup.json")
+	write := func(path string, value any) {
+		data, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(state, map[string]any{"status": "watching", "done": true})
+
+	write(setup, SetupState{State: SetupRunning, Pending: []string{"gmail", "apt"}, Now: "Installing Gmail client"})
+	out, err := runSyncClient(t, state, "status")
+	if err != nil || out != "setup: still going on; not there yet: gmail, apt (now: Installing Gmail client)\nsync: done\n" {
+		t.Fatalf("status while setting up = %q, %v", out, err)
+	}
+	if out, err := runSyncClient(t, state, "hook"); err != nil || !strings.Contains(out, "still being set up in the background") || !strings.Contains(out, "isotty-sync wait <name>") {
+		t.Fatalf("hook while setting up = %q, %v", out, err)
+	}
+	// What is there already is not waited for.
+	if out, err := runSyncClient(t, state, "wait", "github"); err != nil || out != "github: there\n" {
+		t.Fatalf("wait for what is there = %q, %v", out, err)
+	}
+
+	write(setup, SetupState{State: SetupFailed, FailedStep: "Installing packages", Error: "E: Unable to locate package nope"})
+	out, err = runSyncClient(t, state, "status")
+	if err != nil || !strings.Contains(out, `failed at "Installing packages": E: Unable to locate package nope`) || !strings.Contains(out, "run `isotty up` again") {
+		t.Fatalf("status after a failure = %q, %v", out, err)
+	}
+	// The prompt's line names the step; the error is the status's to show.
+	if out, err := runSyncClient(t, state, "hook"); err != nil || !strings.Contains(out, `failed at \"Installing packages\"`) || strings.Contains(out, "Unable to locate") {
+		t.Fatalf("hook after a failure = %q, %v", out, err)
+	}
+	if out, err := runSyncClient(t, state, "wait"); err == nil || !strings.Contains(out, "Unable to locate package nope") {
+		t.Fatalf("wait after a failure = %q, %v", out, err)
+	}
+
+	write(setup, SetupState{State: SetupDone})
+	if out, err := runSyncClient(t, state, "hook"); err != nil || out != "" {
+		t.Fatalf("hook when all is done = %q, %v", out, err)
+	}
+	if out, err := runSyncClient(t, state, "wait"); err != nil || out != "sync: done\n" {
+		t.Fatalf("wait when all is done = %q, %v", out, err)
 	}
 }
