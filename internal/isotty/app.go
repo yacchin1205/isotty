@@ -235,6 +235,7 @@ func (a *App) runUp(args []string) error {
 	user := fs.String("user", "", "SSH username to use for auto-attach")
 	noAttach := fs.Bool("no-attach", false, "do not attach after preparing the environment")
 	resume := fs.Bool("resume", false, "attach on the configured agent's last conversation, resuming it when its agent does not run")
+	rest := fs.Bool("rest", false, "do the steps an earlier up left for the background; up starts this itself")
 	ignoreRunning := fs.Bool("ignore-running", false, "go on without waiting for what an earlier, interrupted up left running in the VM; its steps may then not reach their result")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -283,9 +284,24 @@ func (a *App) runUp(args []string) error {
 		}
 	}
 
-	state, err := a.ensureEnvironment(cfg, *syncMode, *ignoreRunning)
+	if *rest {
+		_, err := a.ensureEnvironment(cfg, *syncMode, *ignoreRunning, upRest)
+		return err
+	}
+	// The user waits for every step only when nothing lets them in after.
+	part := upFirst
+	if *noAttach {
+		part = upAll
+	}
+	state, err := a.ensureEnvironment(cfg, *syncMode, *ignoreRunning, part)
 	if err != nil {
 		return err
+	}
+	if part == upFirst {
+		if err := spawnUpRest(cfg, *syncMode); err != nil {
+			return err
+		}
+		fmt.Fprintln(a.stdout, "The rest of the setup goes on in the background; `isotty-sync status` in the VM tells how it stands.")
 	}
 
 	fmt.Fprintf(a.stdout, "IsoTTY environment is ready.\n")
@@ -1750,7 +1766,7 @@ func requireExecutable(name string) error {
 	return nil
 }
 
-func (a *App) ensureEnvironment(cfg Config, syncMode string, ignoreRunning bool) (State, error) {
+func (a *App) ensureEnvironment(cfg Config, syncMode string, ignoreRunning bool, part upPart) (State, error) {
 	state := NewState(cfg, syncMode)
 	previous, stateErr := LoadStateForProject(cfg.ProjectPath)
 	hasState := stateErr == nil
@@ -1801,6 +1817,7 @@ func (a *App) ensureEnvironment(cfg Config, syncMode string, ignoreRunning bool)
 		conn:       vmcfg.GCPConnection{ProjectID: state.GCPProjectID, Zone: state.Zone, InstanceName: state.InstanceName},
 		status:     status,
 		ignoreLeft: ignoreRunning,
+		background: part == upRest,
 	}
 	if e.homeArchive, e.hasHome, err = runtimecfg.HomeFilesArchive(cfg.HomeDir); err != nil {
 		return State{}, err
@@ -1825,7 +1842,7 @@ func (a *App) ensureEnvironment(cfg Config, syncMode string, ignoreRunning bool)
 	if e.postInstall, err = runtimecfg.HasPostInstallScript(cfg.ProjectPath); err != nil {
 		return State{}, err
 	}
-	if err := a.runUpSteps(e); err != nil {
+	if err := errors.Join(a.runUpSteps(e, part), e.closeSession()); err != nil {
 		return State{}, err
 	}
 	return state, nil
@@ -1963,4 +1980,34 @@ func validateSyncMode(mode string) error {
 		return nil
 	}
 	return fmt.Errorf("unsupported sync mode %q", mode)
+}
+
+// upRestLogPath is where the background part of a project's up writes.
+func upRestLogPath(homeDir, projectHash string) string {
+	return filepath.Join(homeDir, "projects", projectHash+".up.log")
+}
+
+// spawnUpRest starts the steps the user does not wait for, in a process
+// that outlives this command and its terminal.
+func spawnUpRest(cfg Config, syncMode string) error {
+	binary, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	path := upRestLogPath(cfg.HomeDir, cfg.ProjectHash)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	logFile, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	defer logFile.Close()
+	cmd := exec.Command(binary, "up", "--rest", "--sync", syncMode, cfg.ProjectPath)
+	cmd.Stdout, cmd.Stderr = logFile, logFile
+	detach(cmd)
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start the rest of the setup: %w", err)
+	}
+	return cmd.Process.Release()
 }
