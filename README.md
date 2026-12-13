@@ -102,7 +102,7 @@ isotty stop
 
 The VM stays on its disk with the workspace, the installed tools and the agents' sessions, but it no longer costs compute time. Running processes, a tmux session say, end as on a reboot. The next `isotty up` starts it again.
 
-A VM with agents does this by itself once no agent has had work for 30 minutes; `stop_after` in `~/.isotty/idle.yaml` on the host changes the time, and `0` turns it off. See [VM design](docs/VM.md#idle-stop).
+A VM with agents does this by itself once no agent has had work for 30 minutes; `stop_after` in `~/.isotty/idle.yaml` on the host changes the time, and `0` turns it off. Five minutes before, the agents are told, so that one whose work waits for you can leave word of it; `notice_before` changes that time. See [VM design](docs/VM.md#idle-stop).
 
 An agent can stop and be woken later in the same conversation, with the VM off in between: it asks with `isotty-wake in 1h "<prompt>"`, and the host starts the VM and resumes the conversation at that time, or at each time of a cron schedule with `isotty-wake every "0 6 * * *" "<prompt>"`. Allow it per project, on the host:
 
