@@ -16,7 +16,8 @@ import (
 type idleVM struct {
 	t                                        *testing.T
 	script, states, config, lastWork, events string
-	poweroffs                                string
+	poweroffs, said                          string
+	notice                                   int
 	env                                      []string
 }
 
@@ -28,11 +29,13 @@ func newIdleVM(t *testing.T, seconds int) *idleVM {
 	dir := t.TempDir()
 	vm := &idleVM{t: t, script: filepath.Join(dir, "isotty-idle"), states: filepath.Join(dir, "idle"),
 		config: filepath.Join(dir, "idle-stop.json"), lastWork: filepath.Join(dir, "idle-last-work.json"),
-		events: filepath.Join(dir, "log", "events.jsonl"), poweroffs: filepath.Join(dir, "poweroffs")}
+		events: filepath.Join(dir, "log", "events.jsonl"), poweroffs: filepath.Join(dir, "poweroffs"), said: filepath.Join(dir, "said")}
 	script := strings.NewReplacer(
 		"__ISOTTY_IDLE_STATE__", vm.states,
 		"__ISOTTY_IDLE_CONFIG__", vm.config,
 		"__ISOTTY_IDLE_LAST_WORK__", vm.lastWork,
+		"__ISOTTY_IDLE_NOTICE__", filepath.Join(dir, "idle-notice.json"),
+		"__ISOTTY_WAKE__", filepath.Join(dir, "bin", "isotty-wake"),
 		"__ISOTTY_EVENTS__", vm.events,
 		// Booted long ago: a runner may have booted minutes before the test.
 		"__ISOTTY_KERNEL_STAT__", filepath.Join(dir, "stat"),
@@ -44,6 +47,9 @@ func newIdleVM(t *testing.T, seconds int) *idleVM {
 		vm.script:                       script,
 		filepath.Join(dir, "stat"):      "cpu 0 0 0 0\nbtime 1000000000\n",
 		filepath.Join(bin, "systemctl"): "#!/bin/sh\necho \"$@\" >> " + vm.poweroffs + "\n",
+		// isotty-wake say <session> <prompt>: types into the session's pane,
+		// which there is none of for a session named without-pane.
+		filepath.Join(bin, "isotty-wake"): "#!/bin/sh\n[ \"$2\" = without-pane ] && { echo 'runs outside tmux' >&2; exit 1; }\necho \"$2 $(printf %s \"$3\" | base64 -d)\" >> " + vm.said + "\n",
 		// sudo -u <owner> -H runs the rest as the owner; here, as the test.
 		filepath.Join(bin, "sudo"): "#!/bin/sh\nshift 3\nexec \"$@\"\n",
 	} {
@@ -64,7 +70,7 @@ func newIdleVM(t *testing.T, seconds int) *idleVM {
 
 func (vm *idleVM) setSeconds(seconds int) {
 	vm.t.Helper()
-	if err := os.WriteFile(vm.config, []byte(fmt.Sprintf("{\"seconds\": %d}\n", seconds)), 0o644); err != nil {
+	if err := os.WriteFile(vm.config, []byte(fmt.Sprintf("{\"seconds\": %d, \"notice_seconds\": %d}\n", seconds, vm.notice)), 0o644); err != nil {
 		vm.t.Fatal(err)
 	}
 }
@@ -284,7 +290,7 @@ func TestIdleHooks(t *testing.T) {
 			t.Errorf("%s hooks: %s", agent, hooks)
 		}
 	}
-	command := IdleStopCommand([]string{"claude"}, 30*time.Minute, "/usr/local/bin/isotty-opeco-session", "/var/lib/isotty/opeco")
+	command := IdleStopCommand([]string{"claude"}, 30*time.Minute, 5*time.Minute, "/usr/local/bin/isotty-opeco-session", "/var/lib/isotty/opeco", "/usr/local/bin/isotty-wake")
 	for _, w := range []string{"enable --now isotty-idle.timer", "hooks \"$HOME\"/.claude/settings.json", "'" + IdleClientPath + " hook claude'"} {
 		if !strings.Contains(command, w) {
 			t.Errorf("command lacks %s", w)
@@ -320,5 +326,110 @@ func TestIdleStopGoesOnWhenOpecoFails(t *testing.T) {
 	vm.check()
 	if !vm.poweredOff() {
 		t.Fatal("a failing opeco session held the power-off up")
+	}
+}
+
+func (vm *idleVM) saidTo() string {
+	data, err := os.ReadFile(vm.said)
+	if err != nil {
+		return ""
+	}
+	return string(data)
+}
+
+// Before the power-off each session without work is told of it once, and
+// the turn that answers is not work: the VM powers off when it was going to.
+func TestIdleStopTellsTheAgentsBeforeIt(t *testing.T) {
+	vm := newIdleVM(t, 1800)
+	vm.notice = 300
+	vm.setSeconds(1800)
+	for _, session := range []string{"s1", "without-pane"} {
+		vm.hook("claude", event("UserPromptSubmit", session, nil))
+		vm.hook("claude", event("Stop", session, nil))
+	}
+	vm.age(24 * time.Minute)
+	vm.check()
+	if said := vm.saidTo(); said != "" {
+		t.Fatalf("told too early: %s", said)
+	}
+	vm.age(2 * time.Minute)
+	vm.check()
+	said := vm.saidTo()
+	if !strings.HasPrefix(said, "s1 isotty: this VM powers off in about 4 minutes") || strings.Contains(said, "without-pane") {
+		t.Fatalf("said: %q", said)
+	}
+	if got := vm.state("claude", "s1"); got["state"] != "noticed" {
+		t.Fatalf("after the notice: %v", got)
+	}
+	// A session that could not be told stays as it was.
+	if got := vm.state("claude", "without-pane"); got["state"] != "idle" {
+		t.Fatalf("a session without a pane: %v", got)
+	}
+	log, err := os.ReadFile(vm.events)
+	if err != nil || !strings.Contains(string(log), `"type":"idle-notice"`) || !strings.Contains(string(log), "told 1 sessions") {
+		t.Fatalf("event log: %s %v", log, err)
+	}
+
+	// The notice's own turn, with a background task it left, is not work.
+	vm.hook("claude", event("UserPromptSubmit", "s1", nil))
+	if got := vm.state("claude", "s1"); got["state"] != "farewell" {
+		t.Fatalf("the notice's turn: %v", got)
+	}
+	vm.age(time.Minute)
+	vm.check()
+	vm.hook("claude", event("Stop", "s1", map[string]any{"background_tasks": []any{map[string]any{"id": "b1"}}, "session_crons": []any{}}))
+	if got := vm.state("claude", "s1"); got["state"] != "idle" {
+		t.Fatalf("after the notice's turn: %v", got)
+	}
+	vm.check()
+	if vm.poweredOff() || strings.Count(vm.saidTo(), "isotty:") != 1 {
+		t.Fatalf("powered off early, or told twice: %q", vm.saidTo())
+	}
+	vm.age(4 * time.Minute)
+	vm.check()
+	if !vm.poweredOff() {
+		t.Fatal("did not power off when it was going to")
+	}
+}
+
+// A prompt of the human's after the notice is work again, and the VM stays.
+func TestIdleStopIsCalledOffByWorkAfterTheNotice(t *testing.T) {
+	vm := newIdleVM(t, 1800)
+	vm.notice = 300
+	vm.setSeconds(1800)
+	vm.hook("claude", event("UserPromptSubmit", "s1", nil))
+	vm.hook("claude", event("Stop", "s1", nil))
+	vm.age(26 * time.Minute)
+	vm.check()
+	vm.hook("claude", event("UserPromptSubmit", "s1", nil))
+	vm.hook("claude", event("Stop", "s1", nil))
+	// The human answers what the agent left.
+	vm.hook("claude", event("UserPromptSubmit", "s1", nil))
+	if got := vm.state("claude", "s1"); got["state"] != "working" {
+		t.Fatalf("the human's prompt: %v", got)
+	}
+	vm.age(10 * time.Minute)
+	vm.check()
+	if vm.poweredOff() {
+		t.Fatal("powered off while the human's turn ran")
+	}
+	// The time without work starts anew, and with it the notice.
+	vm.hook("claude", event("Stop", "s1", nil))
+	vm.age(26 * time.Minute)
+	vm.check()
+	if vm.poweredOff() || strings.Count(vm.saidTo(), "isotty:") != 2 {
+		t.Fatalf("after work again: powered off %v, said %q", vm.poweredOff(), vm.saidTo())
+	}
+}
+
+// A notice time of 0 tells the agents nothing.
+func TestIdleStopWithoutNotice(t *testing.T) {
+	vm := newIdleVM(t, 1800)
+	vm.hook("claude", event("UserPromptSubmit", "s1", nil))
+	vm.hook("claude", event("Stop", "s1", nil))
+	vm.age(29 * time.Minute)
+	vm.check()
+	if vm.saidTo() != "" || vm.poweredOff() {
+		t.Fatalf("said %q, powered off %v", vm.saidTo(), vm.poweredOff())
 	}
 }

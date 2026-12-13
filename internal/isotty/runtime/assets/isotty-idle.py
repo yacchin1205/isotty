@@ -8,8 +8,14 @@ systemd timer, powers the VM off when no live session has work and none
 has had any for the time in __ISOTTY_IDLE_CONFIG__. A session has work
 from a prompt until its turn ends, and after that while Claude Code still
 has background tasks or scheduled prompts that will wake it.
+
+Some time before the power-off the check tells each session that it is
+coming, with a prompt typed into its pane, so that an agent can leave word
+of what waits. That turn is not work: the VM powers off when it was going
+to, whatever the turn does.
 """
 import argparse
+import base64
 import json
 import os
 import pwd
@@ -24,8 +30,13 @@ EVENTS = '__ISOTTY_EVENTS__'
 OPECO_SESSION = '__ISOTTY_OPECO_SESSION__'
 OPECO_DIR = '__ISOTTY_OPECO_DIR__'
 KERNEL_STAT = '__ISOTTY_KERNEL_STAT__'
+NOTICE = '__ISOTTY_IDLE_NOTICE__'
+WAKE = '__ISOTTY_WAKE__'
 
 WORKING, WAITING, IDLE = 'working', 'waiting', 'idle'
+# A session the check told of the power-off is NOTICED until that prompt
+# reaches it, and has its FAREWELL turn from then until the turn ends.
+NOTICED, FAREWELL = 'noticed', 'farewell'
 SHELLS = {'sh', 'bash', 'dash', 'zsh'}
 
 
@@ -80,27 +91,33 @@ def cmd_hook(args):
         if os.path.exists(path):
             os.remove(path)
         return
-    current = read_state(path)['state'] if os.path.exists(path) else None
+    before = read_state(path) if os.path.exists(path) else None
+    current = before['state'] if before else None
+    at = time.time()
     if name == 'UserPromptSubmit':
-        state = WORKING
+        # The first prompt after the notice is the notice. Its turn is not
+        # work, so the time the session last had work stays.
+        state = FAREWELL if current == NOTICED else WORKING
     elif name == 'Stop':
         # Claude Code tells what will wake the session again; Codex has
         # nothing that does.
         pending = event.get('background_tasks') or event.get('session_crons')
-        state = WAITING if pending else IDLE
+        state = WAITING if pending and current != FAREWELL else IDLE
         # Codex reads a Stop hook's stdout as JSON.
         print('{}')
     elif name in ('Notification', 'Interrupt'):
         # A turn the human interrupted ends without Stop: Claude Code's
         # idle prompt, or Codex's Interrupt, says the session waits for input.
-        if current != WORKING:
+        if current not in (WORKING, FAREWELL):
             return
         state = IDLE
     else:
         raise SystemExit(f'isotty-idle: unexpected hook event {name}')
+    if FAREWELL in (current, state):
+        at = before['at']
     pid, start = agent_process()
     write_state(path, {'agent': args.agent, 'session': event['session_id'], 'state': state,
-                       'pid': pid, 'pid_start': start, 'at': time.time()})
+                       'pid': pid, 'pid_start': start, 'at': at})
 
 
 def alive(state):
@@ -125,13 +142,15 @@ def record(event):
 
 def cmd_check(_args):
     with open(CONFIG, encoding='utf-8') as f:
-        seconds = json.load(f)['seconds']
+        config = json.load(f)
+    seconds, notice = config['seconds'], config['notice_seconds']
     if seconds == 0:
         return
     now = time.time()
     # The last up counts as work: it writes the configuration.
     last = max(boot_time(), os.stat(CONFIG).st_mtime)
     working = False
+    idle = []
     for name in os.listdir(STATE_DIR):
         if not name.endswith('.json'):
             continue
@@ -143,6 +162,8 @@ def cmd_check(_args):
             continue
         if state['state'] in (WORKING, WAITING):
             working = True
+        if state['state'] == IDLE:
+            idle.append(path)
         last = max(last, state['at'])
     if working:
         write_state(LAST_WORK, {'at': now})
@@ -150,11 +171,40 @@ def cmd_check(_args):
     if os.path.exists(LAST_WORK):
         last = max(last, read_state(LAST_WORK)['at'])
     if now - last < seconds:
+        if notice and now - last >= seconds - notice:
+            give_notice(idle, last, round((last + seconds - now) / 60))
         return
     reason = f'no agent work for {int(now - last) // 60} minutes'
     record({'type': 'idle-stop', 'result': reason})
     tell_opeco(f'VM powered off: {reason}')
     subprocess.run(['systemctl', 'poweroff'], check=True)
+
+
+def give_notice(paths, last, minutes):
+    """Tells each session without work that the VM powers off in minutes,
+    once for the time without work that began at last."""
+    if os.path.exists(NOTICE) and read_state(NOTICE)['for'] == last:
+        return
+    write_state(NOTICE, {'for': last})
+    prompt = (f'isotty: this VM powers off in about {minutes} minutes, as no agent has had work. '
+              'If your work waits for the human, or the next session needs to know something to go on, '
+              'leave word of it now where they will find it; if not, end the turn without doing anything. '
+              'Nothing you start now keeps the VM up.')
+    told = 0
+    for path in paths:
+        state = read_state(path)
+        owner = pwd.getpwuid(os.stat(path).st_uid).pw_name
+        # NOTICED first: the prompt's own hook must find it.
+        write_state(path, dict(state, state=NOTICED))
+        said = subprocess.run(['sudo', '-u', owner, '-H', WAKE, 'say', state['session'],
+                               base64.b64encode(prompt.encode()).decode()], capture_output=True, text=True)
+        if said.returncode != 0:
+            # No pane to type into: the session is not told, and stays as it was.
+            write_state(path, state)
+            print(f"isotty-idle: {state['session']} was not told: {said.stderr.strip()}", file=sys.stderr)
+            continue
+        told += 1
+    record({'type': 'idle-notice', 'result': f'told {told} sessions of the power-off in about {minutes} minutes'})
 
 
 def tell_opeco(text):

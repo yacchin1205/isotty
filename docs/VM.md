@@ -167,10 +167,31 @@ the human's to decide:
 ```
 
 ```yaml
-stop_after: 2h     # 0 never stops
+stop_after: 2h       # 0 never stops
+notice_before: 10m   # 0 tells the agents nothing
 ```
 
 The next `up` takes a change to the VM.
+
+Five minutes before the power-off, or `notice_before`, each session
+without work is told that it is coming, with a prompt typed into its pane
+as a wake's is: an agent whose work waits for the human can then leave
+word of it, where it would otherwise stop without a sign.
+
+* The notice comes within the time without work, not after it, so the VM
+  stops when it did before.
+* The turn that answers the notice is not work, nor is anything it leaves
+  running: counted, it would put the power-off off each time it was
+  announced. The VM powers off when it was going to, whether or not that
+  turn has ended, so an agent that cannot leave its word, the host being
+  away, does not keep the VM up.
+* The first prompt a session gets after the notice is taken for the
+  notice, not told by its text: what a hook is given of a prompt differs
+  between the agents.
+* A prompt after that one is work as any other, and calls the power-off
+  off: a human who came back to answer is not to lose the VM under them.
+* A session whose agent runs outside tmux is not told; there is no pane
+  to type into.
 
 ## Local State
 

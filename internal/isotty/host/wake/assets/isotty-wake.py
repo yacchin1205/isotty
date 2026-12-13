@@ -247,16 +247,32 @@ def cmd_deliver(args):
             sys.exit(BUSY)
     for state in sessions().values():
         if state['session'] == args.session and alive(state):
-            pane = pane_of(state['pid'])
-            if pane is None:
-                raise SystemExit(f'isotty-wake: the agent of {args.session} runs outside tmux')
-            subprocess.run(['tmux', 'send-keys', '-t', pane, '-l', '--', prompt], check=True)
-            subprocess.run(['tmux', 'send-keys', '-t', pane, 'Enter'], check=True)
-            print(f'typed into {pane}')
+            print(f'typed into {type_into(state, prompt)}')
             return
     new_window(resume_command(args.agent, args.session, prompt))
     # Whether the agent took the conversation up is for its window to say.
     print(f'started {shlex.join(resume_command(args.agent, args.session, "…"))} in a new window')
+
+
+def type_into(state, prompt):
+    """Types the prompt into the pane of the conversation's agent, and
+    returns the pane."""
+    pane = pane_of(state['pid'])
+    if pane is None:
+        raise SystemExit(f"isotty-wake: the agent of {state['session']} runs outside tmux")
+    subprocess.run(['tmux', 'send-keys', '-t', pane, '-l', '--', prompt], check=True)
+    subprocess.run(['tmux', 'send-keys', '-t', pane, 'Enter'], check=True)
+    return pane
+
+
+def cmd_say(args):
+    """Run by isotty-idle: type the prompt into the pane of a conversation
+    whose agent runs, as it is, with no note of a wake."""
+    for state in sessions().values():
+        if state['session'] == args.session and alive(state):
+            type_into(state, base64.b64decode(args.prompt).decode())
+            return
+    raise SystemExit(f'isotty-wake: no agent runs the conversation {args.session}')
 
 
 def main():
@@ -277,6 +293,10 @@ def main():
     p = sub.add_parser('resume', help=argparse.SUPPRESS)
     p.add_argument('agent')
     p.set_defaults(func=cmd_resume)
+    p = sub.add_parser('say', help=argparse.SUPPRESS)
+    p.add_argument('session')
+    p.add_argument('prompt')
+    p.set_defaults(func=cmd_say)
     p = sub.add_parser('deliver', help=argparse.SUPPRESS)
     p.add_argument('agent')
     p.add_argument('session')
