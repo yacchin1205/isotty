@@ -50,16 +50,19 @@ the host's behalf in the VM event log.
 ## Waiting for the human's review
 
 Unless the project approved its reads in advance (`isotty-redmine
-status` says `review: none`), the human reads every answer on the host
-before it reaches you: every command but `status` waits, up to 10
-minutes, until they approve it. A command that reads several times, such
-as `issue related`, a long `issue list`, or `attachment get`, which reads
-the issue or page first, waits for each read in turn. If the human has
-not decided by then, the command says the answer waits for review: ask
-the human to run `isotty review` in the project on the host, go on with
-other work, and run the same command again once they say they have. If
-the human withheld the answer, the command says so: do not try to read
-the same thing another way, and ask the human what they want instead.
+status` says `review: none`), an answer may have to be read by the human
+on the host before it reaches you. Every command but `status` then fails
+at once, saying the answer waits for the human's review: tell the human
+right away to run `isotty review` in the project on the host, and run the
+same command again. That second run waits for their decision, up to 10
+minutes, and prints the answer once they approve it; if it says they have
+not decided yet, ask them again and run it once more. An answer the host
+finds nothing personal in may come at the first run, without the human.
+A command that reads several times, such as `issue related`, a long
+`issue list`, or `attachment get`, which reads the issue or page first,
+stops like this at each read in turn. If the human withheld the answer,
+the command says so: do not try to read the same thing another way, and
+ask the human what they want instead.
 
 ## Attachments
 

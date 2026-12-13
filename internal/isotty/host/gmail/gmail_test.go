@@ -20,6 +20,8 @@ import (
 
 	"github.com/yazawa/isotty/internal/isotty/host/googleuser"
 	"github.com/yazawa/isotty/internal/isotty/host/review"
+	"github.com/yazawa/isotty/internal/isotty/host/reviewer"
+	"github.com/yazawa/isotty/internal/isotty/host/reviewer/reviewertest"
 	"golang.org/x/text/encoding/japanese"
 )
 
@@ -212,6 +214,7 @@ type testRelay struct {
 	google     *fakeGoogle
 	server     *httptest.Server
 	deliveries []Delivery
+	home       string
 	failRecord bool
 	reviews    *review.Queue
 }
@@ -225,7 +228,8 @@ func newTestRelayWith(t *testing.T, draft bool) *testRelay {
 }
 
 func newTestRelayReviewed(t *testing.T, draft, approve bool) *testRelay {
-	tr := &testRelay{google: newFakeGoogle(t), reviews: review.For(t.TempDir(), "p")}
+	home := t.TempDir()
+	tr := &testRelay{google: newFakeGoogle(t), reviews: review.For(home, "p"), home: home}
 	tr.google.threads["18c1"] = inquiry()
 	private := message{ID: "18d9", ThreadID: "18c9", LabelIDs: []string{"Label_2"}}
 	tr.google.threads["18c9"] = thread{ID: "18c9", Messages: []message{private}}
@@ -635,6 +639,7 @@ func TestReadWaitsForTheHumansApproval(t *testing.T) {
 		body   string
 	}
 	done := make(chan result)
+	asks(t, tr.server.URL+"/threads/18c1")
 	go func() {
 		status, body := get(t, tr.server.URL+"/threads/18c1")
 		done <- result{status, body}
@@ -674,6 +679,7 @@ func TestReadWaitsForTheHumansApproval(t *testing.T) {
 func TestWithheldReadReachesTheVMAsARefusal(t *testing.T) {
 	tr := newTestRelayReviewed(t, false, false)
 	done := make(chan int)
+	asks(t, tr.server.URL+"/threads?label="+url.QueryEscape("isotty/問い合わせ"))
 	go func() {
 		status, _ := get(t, tr.server.URL+"/threads?label="+url.QueryEscape("isotty/問い合わせ"))
 		done <- status
@@ -698,6 +704,10 @@ func TestReadNotYetReviewedTellsTheVMToAsk(t *testing.T) {
 	status, body := get(t, tr.server.URL+"/threads/18c1")
 	if status != http.StatusConflict || !strings.Contains(body, "isotty review") {
 		t.Fatalf("read = %d %s", status, body)
+	}
+	// Read again before the human decided, it waits and is told to ask again.
+	if status, body := get(t, tr.server.URL+"/threads/18c1"); status != http.StatusConflict || !strings.Contains(body, "has not decided") {
+		t.Fatalf("second read = %d %s", status, body)
 	}
 	// The same read joins the item still waiting, and gets the decision.
 	done := make(chan int)
@@ -724,5 +734,40 @@ func TestStatusAndDraftsDoNotWaitForReview(t *testing.T) {
 	status, body := get(t, tr.server.URL+"/status")
 	if status != 200 || !strings.Contains(body, `"review":true`) {
 		t.Fatalf("status = %d %s", status, body)
+	}
+}
+
+// With a reviewer on the host, a thread it finds nothing personal in
+// reaches the VM without the human.
+func TestReviewerPassesAThreadItFindsNothingIn(t *testing.T) {
+	tr := newTestRelayReviewed(t, false, false)
+	var shown string
+	reviewertest.LocalJev(t, tr.home, 0.36, func(state string) float64 { shown = state; return 0.2 })
+	status, body := get(t, tr.server.URL+"/threads/18c1")
+	if status != 200 {
+		t.Fatalf("read = %d %s", status, body)
+	}
+	// The reviewer saw "..." for the pseudonyms, which the VM gets as they
+	// are.
+	if strings.Contains(shown, "Person-") || !strings.Contains(shown, "from: ...") {
+		t.Fatalf("the reviewer was shown:\n%s", shown)
+	}
+	if !strings.Contains(body, "Person-") {
+		t.Fatalf("the VM got: %s", body)
+	}
+	if len(tr.deliveries) != 1 || tr.deliveries[0].Reviewer != reviewer.LocalJev || tr.deliveries[0].Score != 0.2 || tr.deliveries[0].Reviewed {
+		t.Fatalf("deliveries = %+v", tr.deliveries)
+	}
+	if len(tr.reviews.Pending()) != 0 {
+		t.Fatal("a passed read waits")
+	}
+}
+
+// asks reads once as the VM does first: the answer is put before the human
+// and the read is told so at once.
+func asks(t *testing.T, url string) {
+	t.Helper()
+	if status, body := get(t, url); status != http.StatusConflict || !strings.Contains(body, "ask the human now") {
+		t.Fatalf("first read = %d %s", status, body)
 	}
 }

@@ -109,6 +109,11 @@ type VMEventRecord struct {
 	// Reviewed is set on a relay read the human approved before the VM
 	// received it.
 	Reviewed bool `json:"reviewed,omitempty"`
+	// Reviewer is set on a relay read a reviewer on the host scored, with
+	// the score. Without Reviewed, the score let the read pass in the
+	// human's place.
+	Reviewer      string  `json:"reviewer,omitempty"`
+	ReviewerScore float64 `json:"reviewer_score,omitempty"`
 }
 
 type RemoteTarget struct {

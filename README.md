@@ -335,6 +335,18 @@ isotty review    # in the project; a pager: a approves, r withholds, :word hides
 
 What the filter replaced is shown in reverse video. A word you hide with `:` is hidden in every answer of the project from then on, kept on the host only, in `~/.isotty/projects/<hash>.hidden-words`.
 
+A model you run on the host can take the first look, as a reviewer. Install and start [local-jev](https://github.com/amithgc/local-jev) with the model that suits your machine (`local-jev models` lists them, its README says what each needs), and name it to isotty:
+
+```bash
+git clone https://github.com/amithgc/local-jev && cd local-jev
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e .
+.venv/bin/local-jev serve --model llm-qwen3.5-2b      # the first start downloads the model; keep it running
+
+isotty plugin reviewer add local-jev --model llm-qwen3.5-2b --threshold 0.6
+```
+
+It scores every answer that waits, in every project. One it scores under the threshold reaches the VM without you; the rest waits for you with its score beside it. Which model and which threshold are yours to choose, and a threshold of 0 passes nothing and only shows the scores, to choose one by; isotty does not vouch for what it passes. See [Review design](docs/REVIEW.md#reviewers).
+
 See [Gmail design](docs/GMAIL.md), [Review design](docs/REVIEW.md) and [Google user design](docs/GOOGLE_USER.md).
 
 Google:

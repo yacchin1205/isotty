@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host"
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
@@ -23,7 +22,7 @@ import (
 
 // wait is how long a request is held open for the human, as a reviewed
 // read is.
-const wait = 10 * time.Minute
+var wait = review.Life
 
 // Request is what the agent asks for.
 type Request struct {

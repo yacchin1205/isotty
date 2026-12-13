@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/yazawa/isotty/internal/isotty/host/redact"
+	"github.com/yazawa/isotty/internal/isotty/host/reviewer"
 )
 
 // Rendered is an answer as the VM would receive it, and as the human reads
@@ -29,6 +30,11 @@ type Rendered struct {
 	Marks       []redact.Mark `json:"marks,omitempty"`
 	// Display is the answer laid out for the human to read.
 	Display string `json:"display"`
+	// Note is what a reviewer on the host made of the answer, with the
+	// Reviewer and the Score it gave.
+	Note     string  `json:"note,omitempty"`
+	Reviewer string  `json:"-"`
+	Score    float64 `json:"-"`
 	// Ask is what the human answers when approving, AskPort or none.
 	Ask string `json:"ask,omitempty"`
 	// Answer is what the human answered, in an approved item.
@@ -62,6 +68,24 @@ type item struct {
 	done    chan struct{}
 	outcome Outcome
 	final   Rendered
+	// readers wait for the decision now; asked is when a read last asked
+	// for the answer.
+	readers int
+	asked   time.Time
+}
+
+// Life is how long a read waits for the human's decision, and how long an
+// answer stays before the human once no read asks for it: an answer no
+// one waits for is not theirs to review, and a later read of the same is
+// a new one, told at once that the human is asked.
+var Life = 10 * time.Minute
+
+// prune drops what no read has asked for within Life. q.mu is held.
+func (q *Queue) prune() {
+	now := time.Now()
+	q.items = slices.DeleteFunc(q.items, func(it *item) bool {
+		return it.readers == 0 && now.Sub(it.asked) > Life
+	})
 }
 
 // Summary is an item waiting for the human, as `isotty review` lists it.
@@ -75,6 +99,7 @@ type Summary struct {
 // outlives the gateway's reloads, so that a decision reaches the VM's
 // next read even after one.
 type Queue struct {
+	homeDir    string
 	hiddenPath string
 
 	mu    sync.Mutex
@@ -94,10 +119,40 @@ func For(homeDir, projectHash string) *Queue {
 	path := HiddenPath(homeDir, projectHash)
 	q, ok := registry[path]
 	if !ok {
-		q = &Queue{hiddenPath: path}
+		q = &Queue{homeDir: homeDir, hiddenPath: path}
 		registry[path] = q
 	}
 	return q
+}
+
+// Screen has the host's reviewers look at the answer before it waits for
+// the human. A verdict that passes sends it to the VM at once; any other,
+// and a reviewer that could not judge, leave it to the human, and render
+// then carries why. A read that waits for the human already is not asked
+// about again.
+func (q *Queue) Screen(ctx context.Context, target string, rendered Rendered, render Render) (reviewer.Verdict, Render) {
+	q.mu.Lock()
+	q.prune()
+	waiting := slices.ContainsFunc(q.items, func(it *item) bool { return it.target == target })
+	q.mu.Unlock()
+	if waiting {
+		// The read is before the human already, and stays theirs.
+		return reviewer.Verdict{}, render
+	}
+	verdict, err := reviewer.Screen(ctx, q.homeDir, rendered.Display)
+	if err == nil && verdict.Pass {
+		return verdict, render
+	}
+	note := reviewer.Note(verdict, err)
+	if err != nil {
+		// It gave no score, so the record of the read names none.
+		verdict = reviewer.Verdict{}
+	}
+	return verdict, func(hidden []string) (Rendered, error) {
+		again, err := render(hidden)
+		again.Note, again.Reviewer, again.Score = note, verdict.Reviewer, verdict.Score
+		return again, err
+	}
 }
 
 // HiddenPath is the project's words to hide, on the host only: they are
@@ -160,6 +215,16 @@ func (q *Queue) Hide(word string) error {
 	return os.WriteFile(q.hiddenPath, []byte(strings.Join(words, "\n")+"\n"), 0o600)
 }
 
+// Put puts the answer to the read at target before the human, unless the
+// same read is there already, decided or not. fresh tells that it was not:
+// the reader has yet to learn that the human is asked.
+func (q *Queue) Put(target string, render Render) (id int, fresh bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	it, fresh := q.ask(target, render)
+	return it.id, fresh
+}
+
 // Wait puts the answer to the read at target before the human, or joins
 // the item already there for the same read, and waits up to timeout for
 // the decision. An approved answer is rendered once more as it is
@@ -167,32 +232,45 @@ func (q *Queue) Hide(word string) error {
 // target waits for the human again.
 func (q *Queue) Wait(ctx context.Context, target string, render Render, timeout time.Duration) (Rendered, Outcome, int, error) {
 	q.mu.Lock()
-	var it *item
-	for _, existing := range q.items {
-		if existing.target == target {
-			it = existing
-		}
-	}
-	if it == nil {
-		q.seq++
-		it = &item{id: q.seq, target: target, created: time.Now(), render: render, done: make(chan struct{}), outcome: Pending}
-		q.items = append(q.items, it)
-	}
+	it, _ := q.ask(target, render)
+	it.readers++
 	q.mu.Unlock()
 
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
+	decided := false
 	select {
 	case <-it.done:
+		decided = true
 	case <-timer.C:
-		return Rendered{}, Pending, it.id, nil
 	case <-ctx.Done():
-		return Rendered{}, Pending, it.id, nil
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	it.readers--
+	it.asked = time.Now()
+	if !decided {
+		return Rendered{}, Pending, it.id, nil
+	}
 	q.remove(it)
 	return it.final, it.outcome, it.id, nil
+}
+
+// ask returns the item for the read at target, a new one when none is
+// there, and notes that a read asked for it now. q.mu is held.
+func (q *Queue) ask(target string, render Render) (*item, bool) {
+	q.prune()
+	now := time.Now()
+	for _, existing := range q.items {
+		if existing.target == target {
+			existing.asked = now
+			return existing, false
+		}
+	}
+	q.seq++
+	it := &item{id: q.seq, target: target, created: now, render: render, done: make(chan struct{}), outcome: Pending, asked: now}
+	q.items = append(q.items, it)
+	return it, true
 }
 
 func (q *Queue) remove(it *item) {
@@ -205,6 +283,7 @@ func (q *Queue) remove(it *item) {
 func (q *Queue) Pending() []Summary {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.prune()
 	var out []Summary
 	for _, it := range q.items {
 		if it.outcome == Pending {
@@ -216,12 +295,13 @@ func (q *Queue) Pending() []Summary {
 }
 
 func (q *Queue) find(id int) (*item, error) {
+	q.prune()
 	for _, it := range q.items {
 		if it.id == id && it.outcome == Pending {
 			return it, nil
 		}
 	}
-	return nil, fmt.Errorf("nothing waits for review as %d", id)
+	return nil, fmt.Errorf("nothing waits for review as %d; what no read asks for any more is dropped", id)
 }
 
 // Show renders the item for the human with the words to hide as they are.
