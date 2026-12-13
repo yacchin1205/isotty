@@ -274,3 +274,43 @@ func TestClientRefusesAWakeShorterThanTheIdleStop(t *testing.T) {
 		t.Fatalf("45m: %v\n%s", err, out)
 	}
 }
+
+// The session the wake client makes when there is none has BROWSER in its
+// first window too, where the human may start an agent themselves: tmux's
+// set-environment reaches only the windows opened later.
+func TestNewSessionGivesItsFirstWindowTheBrowser(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not available")
+	}
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	calls := filepath.Join(dir, "calls")
+	// No session yet: has-session fails.
+	tmux := "#!/bin/sh\nprintf '%s\\n' \"$*\" >> " + calls + "\n[ \"$1\" != has-session ]\n"
+	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(tmux), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := strings.NewReplacer("__ISOTTY_IDLE_STATE__", filepath.Join(dir, "none"), "__ISOTTY_OPEN_CLIENT__", "/usr/local/bin/isotty-open").Replace(clientScript)
+	path := filepath.Join(dir, "isotty-wake")
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("python3", path, "resume", "codex")
+	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	data, _ := os.ReadFile(calls)
+	var made string
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "new-session ") {
+			made = line
+		}
+	}
+	if !strings.Contains(made, "-e BROWSER=/usr/local/bin/isotty-open") {
+		t.Fatalf("the session was made with %q\nall calls:\n%s", made, data)
+	}
+}
