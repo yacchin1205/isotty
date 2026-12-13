@@ -87,6 +87,9 @@ func reviewAllWith(client reviewer, p *pager, pending []review.Summary, free fun
 				return summary(), err
 			}
 			title := fmt.Sprintf("[%d/%d] #%d %s", i+1, len(pending), item.ID, item.Target)
+			if rendered.Note != "" {
+				title += " (" + rendered.Note + ")"
+			}
 			action, word, at, err := p.show(title, rendered.Display, top)
 			if err != nil {
 				return summary(), err

@@ -18,6 +18,8 @@ import (
 	"golang.org/x/text/encoding/unicode"
 
 	"github.com/yazawa/isotty/internal/isotty/host/review"
+	"github.com/yazawa/isotty/internal/isotty/host/reviewer"
+	"github.com/yazawa/isotty/internal/isotty/host/reviewer/reviewertest"
 )
 
 const token = "ghp_1234567890abcdefghijABCDEFGHIJ123456"
@@ -141,6 +143,7 @@ type testRelay struct {
 	server  *httptest.Server
 	redmine *fakeRedmine
 	reviews *review.Queue
+	home    string
 	mu      sync.Mutex
 	records []Delivery
 }
@@ -153,7 +156,8 @@ func newTestRelay(t *testing.T, pins ProjectConfig) *testRelay {
 }
 
 func newReviewedRelay(t *testing.T, pins ProjectConfig) *testRelay {
-	tr := &testRelay{redmine: newFakeRedmine(t), reviews: review.For(t.TempDir(), "p")}
+	home := t.TempDir()
+	tr := &testRelay{redmine: newFakeRedmine(t), reviews: review.For(home, "p"), home: home}
 	record := func(d Delivery) error {
 		tr.mu.Lock()
 		defer tr.mu.Unlock()
@@ -474,6 +478,7 @@ func TestReadWaitsForTheHumansApproval(t *testing.T) {
 		body   string
 	}
 	done := make(chan result)
+	asks(t, tr.server.URL+"/redmine/issues/101")
 	go func() {
 		status, body, _ := get(t, tr.server.URL+"/redmine/issues/101")
 		done <- result{status, body}
@@ -515,6 +520,7 @@ func TestReadWaitsForTheHumansApproval(t *testing.T) {
 func TestWithheldReadReachesTheVMAsARefusal(t *testing.T) {
 	tr := newReviewedRelay(t, infraPins)
 	done := make(chan int)
+	asks(t, tr.server.URL+"/redmine/projects/infra/wiki/Setup")
 	go func() {
 		status, _, _ := get(t, tr.server.URL+"/redmine/projects/infra/wiki/Setup")
 		done <- status
@@ -539,6 +545,10 @@ func TestReadNotYetReviewedTellsTheVMToAsk(t *testing.T) {
 	status, body, _ := get(t, tr.server.URL+"/redmine/issues/101/attachments/5/download")
 	if status != http.StatusConflict || !strings.Contains(body, "isotty review") {
 		t.Fatalf("read = %d %s", status, body)
+	}
+	// Read again before the human decided, it waits and is told to ask again.
+	if status, body, _ := get(t, tr.server.URL+"/redmine/issues/101/attachments/5/download"); status != http.StatusConflict || !strings.Contains(body, "has not decided") {
+		t.Fatalf("second read = %d %s", status, body)
 	}
 	// The same read joins the item still waiting, and gets the decision.
 	done := make(chan int)
@@ -571,5 +581,101 @@ func TestEveryReadButTheStatusWaitsForReview(t *testing.T) {
 		if status, body, _ := get(t, tr.server.URL+"/redmine"+path); status != http.StatusConflict {
 			t.Errorf("%s = %d %s", path, status, body)
 		}
+	}
+}
+
+// With a reviewer on the host, what it finds nothing personal in reaches
+// the VM without the human, and the rest waits for them with its score.
+func TestReviewerPassesWhatItFindsNothingIn(t *testing.T) {
+	tr := newReviewedRelay(t, infraPins)
+	var shown string
+	reviewertest.LocalJev(t, tr.home, 0.36, func(state string) float64 {
+		shown = state
+		if strings.Contains(state, "確認済み") {
+			return 0.9
+		}
+		return 0.1
+	})
+	status, body, _ := get(t, tr.server.URL+"/redmine/projects/infra/wiki")
+	if status != 200 || !strings.Contains(body, "Setup") {
+		t.Fatalf("wiki index = %d %s", status, body)
+	}
+	if last := tr.last(); last.Reviewer != reviewer.LocalJev || last.Score != 0.1 || last.Reviewed {
+		t.Fatalf("record = %+v", last)
+	}
+	if len(tr.reviews.Pending()) != 0 {
+		t.Fatal("a passed read waits")
+	}
+
+	done := make(chan int)
+	asks(t, tr.server.URL+"/redmine/issues/101")
+	go func() {
+		status, _, _ := get(t, tr.server.URL+"/redmine/issues/101")
+		done <- status
+	}()
+	item := waitReview(t, tr.reviews)
+	// The reviewer saw "..." for the pseudonyms.
+	if !strings.Contains(shown, "# #101 ") || !strings.Contains(shown, "- author: ...") || strings.Contains(shown, "Person-") {
+		t.Fatalf("the reviewer was shown:\n%s", shown)
+	}
+	if shown, err := tr.reviews.Show(item.ID); err != nil || !strings.HasPrefix(shown.Note, "local-jev 0.90 in ") || !strings.Contains(shown.Display, "# #101 ") {
+		t.Fatalf("note = %q, %v", shown.Note, err)
+	}
+	if err := tr.reviews.Decide(item.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if status := <-done; status != 200 {
+		t.Fatalf("status = %d", status)
+	}
+	if last := tr.last(); !last.Reviewed || last.Reviewer != reviewer.LocalJev || last.Score != 0.9 {
+		t.Fatalf("record = %+v", last)
+	}
+}
+
+// A reviewer that does not answer leaves every read to the human.
+func TestReviewerThatDoesNotAnswerLeavesTheReadToTheHuman(t *testing.T) {
+	saved := reviewWait
+	reviewWait = 50 * time.Millisecond
+	t.Cleanup(func() { reviewWait = saved })
+	tr := newReviewedRelay(t, infraPins)
+	threshold := 0.36
+	if err := reviewer.Save(tr.home, reviewer.Config{Reviewers: []reviewer.Reviewer{{Name: reviewer.LocalJev, URL: "http://127.0.0.1:1", Model: "m", Threshold: &threshold, Timeout: reviewer.DefaultTimeout}}}); err != nil {
+		t.Fatal(err)
+	}
+	if status, body, _ := get(t, tr.server.URL+"/redmine/projects/infra/wiki"); status != http.StatusConflict {
+		t.Fatalf("read = %d %s", status, body)
+	}
+	item := waitReview(t, tr.reviews)
+	if shown, err := tr.reviews.Show(item.ID); err != nil || !strings.Contains(shown.Note, "local-jev could not judge") {
+		t.Fatalf("note = %q, %v", shown.Note, err)
+	}
+	if len(tr.records) != 0 {
+		t.Fatalf("records = %+v", tr.records)
+	}
+	// The human's approval is recorded without a score: there was none.
+	done := make(chan int)
+	reviewWait = 5 * time.Second
+	go func() {
+		status, _, _ := get(t, tr.server.URL+"/redmine/projects/infra/wiki")
+		done <- status
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if err := tr.reviews.Decide(item.ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	if status := <-done; status != 200 {
+		t.Fatalf("status = %d", status)
+	}
+	if last := tr.last(); !last.Reviewed || last.Reviewer != "" || last.Score != 0 {
+		t.Fatalf("record = %+v", last)
+	}
+}
+
+// asks reads once as the VM does first: the answer is put before the human
+// and the read is told so at once.
+func asks(t *testing.T, url string) {
+	t.Helper()
+	if status, body, _ := get(t, url); status != http.StatusConflict || !strings.Contains(body, "ask the human now") {
+		t.Fatalf("first read = %d %s", status, body)
 	}
 }

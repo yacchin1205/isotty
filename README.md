@@ -335,6 +335,8 @@ isotty review    # in the project; a pager: a approves, r withholds, :word hides
 
 What the filter replaced is shown in reverse video. A word you hide with `:` is hidden in every answer of the project from then on, kept on the host only, in `~/.isotty/projects/<hash>.hidden-words`.
 
+A model you run on the host can take the first look: `isotty plugin reviewer add local-jev --model <model> --threshold <score>` has a [local-jev](https://github.com/amithgc/local-jev) score every answer that waits, in every project, and lets the ones it scores under the threshold reach the VM without you; the rest waits for you with its score beside it. Which model and which threshold are yours to choose, and a threshold of 0 passes nothing and only shows the scores, to choose one by; isotty does not vouch for what it passes.
+
 See [Gmail design](docs/GMAIL.md), [Review design](docs/REVIEW.md) and [Google user design](docs/GOOGLE_USER.md).
 
 Google:

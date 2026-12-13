@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 	"github.com/yazawa/isotty/internal/isotty/host/redact"
@@ -46,6 +45,10 @@ type Delivery struct {
 	// they kept it from the VM, and the record carries no content.
 	Reviewed bool
 	Withheld bool
+	// Reviewer gave the answer Score; when the human did not review
+	// it, that let it pass in their place.
+	Reviewer string
+	Score    float64
 	Target   string
 	Content  string
 	Marks    []Mark
@@ -117,7 +120,7 @@ func (r *relay) status(w http.ResponseWriter, req *http.Request) {
 		gateway.WriteError(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	r.deliver(w, req, review.Rendered{ContentType: "application/json", Content: string(filtered), Marks: marks}, false)
+	r.deliver(w, req, review.Rendered{ContentType: "application/json", Content: string(filtered), Marks: marks}, Delivery{})
 }
 
 // pinned returns the pinned project named in the path, or answers 403.
@@ -167,7 +170,7 @@ func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, par
 
 // reviewWait is how long a read waits for the human's review before the VM
 // is told to ask for it; the same read again finds the decision.
-var reviewWait = 10 * time.Minute
+var reviewWait = review.Life
 
 // answer hands the VM the answer to its read: at once when the project
 // approved its reads in advance, and otherwise once the human approved it
@@ -185,7 +188,18 @@ func (r *relay) answer(w http.ResponseWriter, req *http.Request, render review.R
 		return
 	}
 	if r.approve {
-		r.deliver(w, req, rendered, false)
+		r.deliver(w, req, rendered, Delivery{})
+		return
+	}
+	verdict, render := r.reviews.Screen(req.Context(), req.URL.RequestURI(), rendered, render)
+	if verdict.Pass {
+		r.deliver(w, req, rendered, Delivery{Reviewer: verdict.Reviewer, Score: verdict.Score})
+		return
+	}
+	// The first read learns at once that the human is asked, so that the
+	// agent can tell them; the same read again waits for the decision.
+	if id, fresh := r.reviews.Put(req.URL.RequestURI(), render); fresh {
+		gateway.WriteError(w, http.StatusConflict, fmt.Sprintf("the answer waits for the human's review (#%d); ask the human now to run `isotty review` in the project on the host, then read it again: that read waits for their decision", id))
 		return
 	}
 	final, outcome, id, err := r.reviews.Wait(req.Context(), req.URL.RequestURI(), render, reviewWait)
@@ -195,7 +209,7 @@ func (r *relay) answer(w http.ResponseWriter, req *http.Request, render review.R
 	}
 	switch outcome {
 	case review.Approved:
-		r.deliver(w, req, final, true)
+		r.deliver(w, req, final, Delivery{Reviewed: true, Reviewer: final.Reviewer, Score: final.Score})
 	case review.Withheld:
 		if err := r.record(Delivery{Withheld: true, Target: req.URL.RequestURI()}); err != nil {
 			gateway.WriteError(w, http.StatusBadGateway, "the audit record of the refusal could not be written: "+err.Error())
@@ -203,13 +217,14 @@ func (r *relay) answer(w http.ResponseWriter, req *http.Request, render review.R
 		}
 		gateway.WriteError(w, http.StatusForbidden, "the human withheld this answer in their review; do not try to read it another way")
 	default:
-		gateway.WriteError(w, http.StatusConflict, fmt.Sprintf("the answer waits for the human's review (#%d); ask the human to run `isotty review` in the project on the host, and read it again once they have", id))
+		gateway.WriteError(w, http.StatusConflict, fmt.Sprintf("the human has not decided on the answer yet (#%d); ask them again to run `isotty review` in the project on the host, and read it again", id))
 	}
 }
 
 // deliver records the answer and only then gives it to the VM.
-func (r *relay) deliver(w http.ResponseWriter, req *http.Request, rendered review.Rendered, reviewed bool) {
-	if err := r.record(Delivery{Reviewed: reviewed, Target: req.URL.RequestURI(), Content: rendered.Content, Marks: rendered.Marks}); err != nil {
+func (r *relay) deliver(w http.ResponseWriter, req *http.Request, rendered review.Rendered, how Delivery) {
+	how.Target, how.Content, how.Marks = req.URL.RequestURI(), rendered.Content, rendered.Marks
+	if err := r.record(how); err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, "the answer is withheld because its audit record could not be written: "+err.Error())
 		return
 	}

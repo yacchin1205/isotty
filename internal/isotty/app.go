@@ -106,6 +106,8 @@ func (a *App) Run(args []string) error {
 		return a.runStatus(args[1:])
 	case "review":
 		return a.runReview(args[1:])
+	case "plugin":
+		return a.runPlugin(args[1:])
 	case "list":
 		return a.runList(args[1:])
 	case "version":
@@ -127,6 +129,10 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] schedule enable|disable|status|rerun")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] daemon status|restart|stop")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] review")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] plugin reviewer add <name> --model <model> --threshold <score> [--url <url>] [--timeout <time>]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] plugin reviewer remove <name>")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] plugin reviewer clear")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] plugin reviewer show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] audit logs [-f] [--archive <file>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] audit archive")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host forward add <name> --local-port <port> --remote-port <port>")
@@ -1113,6 +1119,7 @@ func (a *App) redmineHandler(cfg redmine.ProjectConfig, conn vmcfg.GCPConnection
 			return err
 		}
 		event.Reviewed = delivery.Reviewed
+		event.Reviewer, event.ReviewerScore = delivery.Reviewer, delivery.Score
 		data, err := json.Marshal(event)
 		if err != nil {
 			return err
@@ -1160,6 +1167,7 @@ func (a *App) gmailHandler(cfg gmail.ProjectConfig, conn vmcfg.GCPConnection, pr
 			return err
 		}
 		event.Reviewed = delivery.Reviewed
+		event.Reviewer, event.ReviewerScore = delivery.Reviewer, delivery.Score
 		data, err := json.Marshal(event)
 		if err != nil {
 			return err

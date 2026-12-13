@@ -34,11 +34,18 @@ then on, in this answer and every later one.
   client reads several times, as Redmine's `issue related` does: the
   relay sees reads, not commands, and gathering them would have it know
   the client's commands.
-* The relay holds the VM's request open for up to 10 minutes, so that a
-  human at the host answers it in one step. After that the VM is told to
-  ask the human, and the same read again joins the item still waiting,
-  so a decision taken in between reaches it. A decision reaches one read;
-  reading the same again waits again, as the thread may have changed.
+* The first read of an answer that waits is refused at once, telling
+  the VM to ask the human and read again: the agent is the one who can
+  tell the human that something waits, and could not while its read was
+  held. The same read again joins the item and is held for up to 10
+  minutes, so the human's decision reaches it in one step; after that it
+  is told to ask again. A decision reaches one read; reading the same
+  after that asks anew, as the thread may have changed.
+* An answer stays before the human for 10 minutes after a read last
+  asked for it, as long as a read waits, and is dropped then: one no
+  read waits for is not the human's to review, and a later read would
+  otherwise join what an earlier one left and be held without having
+  been told. A read after that is a first read again.
 * The queue is in the daemon's memory, one per project, and outlives the
   gateway's reloads. A daemon restart loses it, which costs the VM only a
   read again.
@@ -68,3 +75,62 @@ then on, in this answer and every later one.
   sends of itself instead of reading it as keys: mail is written by
   anyone, and in a raw terminal it could otherwise redraw what the human
   reads, or have the terminal type an approval.
+
+## Reviewers
+
+A model the human runs on the host can look at an answer first, and let
+it pass in their place:
+
+```bash
+isotty plugin reviewer add local-jev --model llm-qwen3.5-2b --threshold 0.4
+isotty plugin reviewer show | remove local-jev | clear
+```
+
+Decisions:
+
+* A reviewer judges, and does not filter. A filter that says too much
+  takes from the agent words it needed, and the human's review cannot put
+  them back, while what it misses the review still catches. For a
+  reviewer it is the other way round: what it holds wrongly costs the
+  human a look, as before, and only what it passes wrongly reaches the
+  VM.
+* isotty has the mechanism and the human the judgement: which model
+  answers and from which score on they look themselves. isotty knows
+  neither the host, nor what a model makes of what this human reads, and
+  a number of isotty's own would be one host's, handed to all. So there
+  is no default for either, and isotty does not vouch for what a reviewer
+  passes.
+* There is no mode that only shows scores: a threshold of 0 passes
+  nothing, and that is how to see what scores this model gives this
+  human's answers on this host before choosing one. The pager shows the
+  score and how long it took beside each answer, and the record of an
+  answer the human approved carries the score too.
+* It is for the host, every project: it stands in for the human, who is
+  the same for all of them. A project pinned with `--approve` is not
+  asked about.
+* local-jev ([amithgc/local-jev](https://github.com/amithgc/local-jev)),
+  asked where it listens by default, `http://127.0.0.1:8765`, or at
+  `--url`; the answers are sent there, so a URL off the host takes them
+  off it. isotty does not install or start it: it is
+  the human's to run as their machine allows. `add` asks it one question
+  with the model and saves nothing until it answers, and says how long
+  the answer took, which every read then waits for.
+* The question is isotty's, in English also for text in Japanese, about
+  names and contact details, not organizations: an organization's name is often fine to
+  pass. A threshold belongs to its question, so making the question the
+  human's would have them choose the threshold again.
+* The reviewer is shown the answer as the human reads it, with `...`
+  in place of each pseudonym; the VM gets the pseudonyms as they are. A
+  pseudonym stands where a person's name stood, and in what was measured
+  a model scored a real name among pseudonyms lower. They are replaced
+  and not cut out, since the text around a cut joins into words that
+  were never there. Ids are left as they are: taking them out changed no
+  score in what was measured.
+* What the reviewer cannot judge waits for the human: when it does not
+  answer, answers with another model, or cuts short a text longer than
+  the model reads, or takes longer than the reviewer's timeout, 30
+  seconds unless `--timeout` says otherwise: a reviewer that hangs would
+  hold every read with nothing before the human, and how long an answer
+  may take depends on the host and the model.
+* A read that waits for the human already is not asked about again, so
+  a decision under way stays the human's.
