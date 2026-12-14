@@ -1909,6 +1909,11 @@ func (a *App) ensureEnvironment(cfg Config, syncMode string, ignoreRunning bool,
 	if e.postInstall, err = runtimecfg.HasPostInstallScript(cfg.ProjectPath); err != nil {
 		return State{}, err
 	}
+	if zone, ok := runtimecfg.HostTimeZone(); ok {
+		e.timeZone = zone
+	} else {
+		fmt.Fprintln(a.stderr, "warning: this host does not tell its time zone by name (TZ, or a link at /etc/localtime), so the VM keeps the zone it has")
+	}
 	if err := errors.Join(a.runUpSteps(e, part), e.closeSession()); err != nil {
 		return State{}, err
 	}

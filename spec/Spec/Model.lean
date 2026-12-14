@@ -26,7 +26,7 @@ deriving DecidableEq, Repr
 def allPaths : List HomePath := [.claudeDir, .claudeJson, .codexDir]
 
 inductive Res
-  | vm | hostState | sshConfig | sshWrappers | workspace | auditd
+  | vm | hostState | sshConfig | sshWrappers | workspace | auditd | timezone
   | pkg (name : String) | nodeRepo | agentCli (a : Agent) | npmPkg (name : String) | python | pipPkg (name : String)
   | container (name : String)
   | auditArchives | mergeScript | keepalive | tmuxConf | mutagen | postInstall
@@ -56,7 +56,7 @@ def Res.written (r : Res) : List Res := r :: (r.path.map .pathExists).toList
 /-- Things with the agents and the names forgotten: finitely many, so the
 order of the steps is checked by computation. -/
 inductive Kind
-  | vm | hostState | sshConfig | sshWrappers | workspace | auditd
+  | vm | hostState | sshConfig | sshWrappers | workspace | auditd | timezone
   | pkg | nodeRepo | agentCli | npmPkg | python | pipPkg | container
   | auditArchives | mergeScript | keepalive | tmuxConf | mutagen | postInstall
   | client (c : Client) | pathExists (p : HomePath) | login (p : HomePath)
@@ -68,6 +68,7 @@ deriving DecidableEq, Repr
 def Res.kind : Res → Kind
   | .vm => .vm | .hostState => .hostState | .sshConfig => .sshConfig
   | .sshWrappers => .sshWrappers | .workspace => .workspace | .auditd => .auditd
+  | .timezone => .timezone
   | .pkg _ => .pkg | .nodeRepo => .nodeRepo | .agentCli _ => .agentCli
   | .npmPkg _ => .npmPkg | .python => .python | .pipPkg _ => .pipPkg | .container _ => .container
   | .auditArchives => .auditArchives | .mergeScript => .mergeScript | .keepalive => .keepalive
@@ -222,6 +223,8 @@ structure Config where
   clients : List Client
   opeco : Bool
   postInstall : Bool
+  /-- The host tells its time zone by name. -/
+  timezone : Bool
   /-- The host keeps audit archives of earlier VMs of the project. -/
   archives : Bool
   /-- The home paths the host has a saved state of. -/

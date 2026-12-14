@@ -49,6 +49,11 @@ def allActs : List Act :=
 /-- The clients an agent is given an MCP server of. -/
 def mcpClients : List Client := [.epweave, .opeco]
 
+/-- The VM's time zone, the host's: a process keeps the zone it started
+in, so an agent started before it is set tells the time in another zone
+than the human reads it in. -/
+def zone : List Kind := [.timezone]
+
 /-- What an agent starts when it starts, and does not look for again: the
 MCP servers registered with it, and what they run. One put in after the
 agent started is not there for that session. With them, what one of them
@@ -64,7 +69,7 @@ def Act.needs : Act → List Kind
     -- `attach` finds the VM by the state the host saved; the agent is started in the workspace.
     -- `up --resume` brings the last conversation to the front with the wake client.
     [.vm, .hostState, .sshConfig, .tmuxConf, .workspace, .agentCli, .client .wake, .homeFile none] ++
-      everyPath .login ++ everyPath (.homeFile ∘ some) ++ atStart
+      everyPath .login ++ everyPath (.homeFile ∘ some) ++ atStart ++ zone
   | .files => [.mutagen]
   | .syncStatus => [.client .sync, .mutagen]
   | .tools => [.pkg, .npmPkg, .pipPkg, .container, .postInstall]
