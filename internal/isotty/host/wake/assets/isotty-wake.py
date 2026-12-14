@@ -214,7 +214,9 @@ def cmd_resume(args):
     attaches: bring the agent's last conversation to the front, the window
     of the one that ran last when its agent still runs, else the agent
     resumed in a new window. A running conversation gets no second agent,
-    which would write it from two places."""
+    which would write it from two places. With a prompt, the conversation
+    is given it, as the human would type it once they are in."""
+    prompt = base64.b64decode(args.prompt).decode() if args.prompt else None
     live = [state for state in sessions().values() if state['agent'] == args.agent and alive(state)]
     if live:
         state = max(live, key=lambda state: state['at'])
@@ -222,6 +224,13 @@ def cmd_resume(args):
         if pane is None:
             print(f"the conversation {state['session']} runs outside tmux; nothing to bring to the front")
             return
+        if prompt and state['state'] in ('working', 'waiting'):
+            # As for a wake: keys typed now would cut into the work, or
+            # answer an approval in the human's place.
+            print(f"the conversation {state['session']} still has work, so it was not given the prompt")
+        elif prompt:
+            type_into(state, prompt)
+            print(f"gave the prompt to the conversation {state['session']}")
         # The window is selected in the session the terminal attaches to or
         # joins: a pane alone names whichever session of the group tmux
         # picks, a grouped one of another terminal maybe.
@@ -231,8 +240,8 @@ def cmd_resume(args):
         subprocess.run(['tmux', 'select-pane', '-t', pane], check=True)
         print(f"the conversation {state['session']} runs; its window is in front")
         return
-    new_window(continue_command(args.agent))
-    print(f"started {shlex.join(continue_command(args.agent))} in a new window")
+    new_window(continue_command(args.agent) + ([prompt] if prompt else []))
+    print(f"started {shlex.join(continue_command(args.agent) + (['…'] if prompt else []))} in a new window")
 
 
 def cmd_deliver(args):
@@ -294,6 +303,7 @@ def main():
     p.set_defaults(func=cmd_cancel)
     p = sub.add_parser('resume', help=argparse.SUPPRESS)
     p.add_argument('agent')
+    p.add_argument('--prompt', help='the prompt to give the conversation, in base64')
     p.set_defaults(func=cmd_resume)
     p = sub.add_parser('say', help=argparse.SUPPRESS)
     p.add_argument('session')

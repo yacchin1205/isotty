@@ -314,3 +314,68 @@ func TestNewSessionGivesItsFirstWindowTheBrowser(t *testing.T) {
 		t.Fatalf("the session was made with %q\nall calls:\n%s", made, data)
 	}
 }
+
+// `up --resume --prompt` gives the prompt to the conversation: to the agent
+// it resumes when none runs, and typed into the pane of one that runs and
+// has no work, never into one that works or waits for an approval.
+func TestResumeGivesTheConversationThePrompt(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not available")
+	}
+	prompt := base64.StdEncoding.EncodeToString([]byte("look at the CI"))
+	run := func(t *testing.T, agent, state string) (string, string) {
+		dir := t.TempDir()
+		bin, idle := filepath.Join(dir, "bin"), filepath.Join(dir, "idle")
+		for _, d := range []string{bin, idle} {
+			if err := os.Mkdir(d, 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		calls := filepath.Join(dir, "calls")
+		// list-panes names this test's process as a pane's, so the session's agent has a pane.
+		tmux := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> %s\ncase \"$1\" in list-panes) echo '%%7 %d';; display-message) echo @3;; esac\n", calls, os.Getpid())
+		if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(tmux), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if state != "" {
+			stat, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", os.Getpid()))
+			if err != nil {
+				t.Skip("no /proc")
+			}
+			fields := strings.Fields(string(stat)[strings.LastIndex(string(stat), ")")+2:])
+			session := fmt.Sprintf(`{"agent":%q,"session":"conv-1","state":%q,"pid":%d,"pid_start":%q,"at":1}`, agent, state, os.Getpid(), fields[19])
+			if err := os.WriteFile(filepath.Join(idle, agent+"-conv-1.json"), []byte(session), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		script := strings.NewReplacer("__ISOTTY_IDLE_STATE__", idle, "__ISOTTY_OPEN_CLIENT__", "/usr/local/bin/isotty-open").Replace(clientScript)
+		path := filepath.Join(dir, "isotty-wake")
+		if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := exec.Command("python3", path, "resume", agent, "--prompt", prompt)
+		cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		data, _ := os.ReadFile(calls)
+		return string(out), string(data)
+	}
+	for agent, want := range map[string]string{
+		"claude": "bash -lc claude --continue 'look at the CI'",
+		"codex":  "bash -lc codex resume --no-daemon --last 'look at the CI'",
+	} {
+		if out, calls := run(t, agent, ""); !strings.Contains(calls, want) {
+			t.Errorf("%s with no agent running: %s\ntmux was asked\n%s", agent, out, calls)
+		}
+	}
+	if out, calls := run(t, "claude", "idle"); !strings.Contains(calls, "send-keys -t %7 -l -- look at the CI") || !strings.Contains(out, "gave the prompt") || strings.Contains(calls, "new-window") {
+		t.Errorf("an agent without work: %s\ntmux was asked\n%s", out, calls)
+	}
+	for _, busy := range []string{"working", "waiting"} {
+		if out, calls := run(t, "claude", busy); strings.Contains(calls, "send-keys") || !strings.Contains(out, "was not given the prompt") || !strings.Contains(calls, "select-window") {
+			t.Errorf("an agent that is %s: %s\ntmux was asked\n%s", busy, out, calls)
+		}
+	}
+}

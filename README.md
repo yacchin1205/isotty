@@ -92,6 +92,8 @@ Come back to the agent where it was:
 isotty up --resume
 ```
 
+`isotty up --resume --prompt "look at the CI of the open pull request"` also gives that conversation the prompt, so the agent is at work by the time you are in; one that is in the middle of work is left alone.
+
 With one agent configured, the terminal opens on its last conversation: on its window when the agent still runs, else resumed in a new one, or a new conversation when there is none. See [Agent design](docs/AGENT.md#resume).
 
 The port forwards and the services the host offers the agent, ep_weave, GitHub and the others below, are held by `isotty daemon`, one per host user, which `up` starts (on a Mac as a launchd agent). They are up while the VM runs, attached or not, as long as the host is awake and online; `isotty stop` takes them down. `isotty daemon status` shows how each project is held and what went wrong last, and the daemon logs to `~/.isotty/daemon.log`. See [Forward design](docs/FORWARD.md#the-host-daemon).

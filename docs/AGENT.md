@@ -90,6 +90,25 @@ or was made again.
   lasts, but the conversations themselves are in the agents' homes, which
   `down` saves and `up` restores, so the agent is the one that knows them.
 
+`--prompt` gives that conversation a prompt, so the agent is at work while
+the human gets there: an `up` takes minutes on a VM that was off, and the
+human would otherwise wait for it only to type.
+
+- The agent that is resumed is started with the prompt. One that runs and
+  has no work has it typed into its pane, as a wake's is.
+- One that works, or waits for an approval, is not given it, and `up` says
+  so: keys typed then would cut into the work or answer the approval in
+  the human's place.
+- It is given once the agent can be started, not when all of `up` is
+  done: the agent is told what is not there yet, as in any session.
+
+Before `up --resume` starts an agent, it waits for the gateway to answer in
+the VM. An agent reaches for it at its start, for an MCP server the host
+serves, and one it does not find then is gone for that session; the daemon
+has the project by then, but its tunnel takes a moment to stand. After a
+minute `up` goes on with a warning, so that a host that serves nothing does
+not keep the human out.
+
 It takes exactly one configured agent: with two, which one the human meant
 is a guess. It needs the tmux attach, since a plain shell has no window to
 open on, and an attach, so not `--no-attach`. These are refused before `up`
