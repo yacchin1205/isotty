@@ -28,6 +28,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/forge"
 	"github.com/yazawa/isotty/internal/isotty/host/forwardrequest"
 	"github.com/yazawa/isotty/internal/isotty/host/gas"
+	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 	"github.com/yazawa/isotty/internal/isotty/host/github"
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
 	"github.com/yazawa/isotty/internal/isotty/host/gmail"
@@ -129,7 +130,7 @@ func usageText() string {
 
 func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "Usage:")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] up [PATH] [--sync one-way-safe|two-way-safe] [--user <name>] [--no-attach] [--resume]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] up [PATH] [--sync one-way-safe|two-way-safe] [--user <name>] [--no-attach] [--resume [--prompt <prompt>]]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] attach [--user <name>] [--no-tmux]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] down [--force]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] stop")
@@ -235,6 +236,7 @@ func (a *App) runUp(args []string) error {
 	user := fs.String("user", "", "SSH username to use for auto-attach")
 	noAttach := fs.Bool("no-attach", false, "do not attach after preparing the environment")
 	resume := fs.Bool("resume", false, "attach on the configured agent's last conversation, resuming it when its agent does not run")
+	prompt := fs.String("prompt", "", "with --resume: the prompt to give that conversation, so the agent starts on it while you get there")
 	rest := fs.Bool("rest", false, "do the steps an earlier up left for the background; up starts this itself")
 	ignoreRunning := fs.Bool("ignore-running", false, "go on without waiting for what an earlier, interrupted up left running in the VM; its steps may then not reach their result")
 	if err := fs.Parse(args); err != nil {
@@ -248,6 +250,9 @@ func (a *App) runUp(args []string) error {
 	}
 	if *noAttach && *resume {
 		return errors.New("up does not accept --resume with --no-attach: --resume opens the terminal on the conversation")
+	}
+	if *prompt != "" && !*resume {
+		return errors.New("up takes --prompt with --resume: the prompt is for the conversation --resume opens on")
 	}
 	if fs.NArg() > 1 {
 		return errors.New("up accepts at most one path argument")
@@ -327,7 +332,7 @@ func (a *App) runUp(args []string) error {
 	if *noAttach {
 		return nil
 	}
-	return a.attachToState(state, *user, false, resumeAgent)
+	return a.attachToState(state, *user, false, resumeAgent, *prompt)
 }
 
 // resumableAgent is the agent `up --resume` resumes: the one configured,
@@ -512,7 +517,7 @@ func (a *App) runAttach(args []string) error {
 	if err := requireRunningInstance(state.GCPProjectID, state.Zone, state.InstanceName); err != nil {
 		return err
 	}
-	return a.attachToState(state, *user, *noTmux, "")
+	return a.attachToState(state, *user, *noTmux, "", "")
 }
 
 // requireRunningInstance refuses to attach to a VM that is stopped or in
@@ -535,7 +540,7 @@ func requireRunningInstance(projectID, zone, instanceName string) error {
 // are the daemon's, which it holds while the VM runs; the attach makes
 // sure it runs and says how it holds the project. With resumeAgent, the
 // terminal opens on that agent's last conversation.
-func (a *App) attachToState(state State, user string, noTmux bool, resumeAgent string) error {
+func (a *App) attachToState(state State, user string, noTmux bool, resumeAgent, prompt string) error {
 	homeDir, err := isottyHome()
 	if err != nil {
 		return err
@@ -557,10 +562,23 @@ func (a *App) attachToState(state State, user string, noTmux bool, resumeAgent s
 		return err
 	}
 	if resumeAgent != "" {
+		// An agent started now reaches for the gateway at once, for an MCP
+		// server the host serves, and one it does not find then is gone
+		// for that session. The daemon has the project, but its tunnel
+		// takes a moment to stand.
+		if err := a.runPhase("Waiting for the gateway in the VM", func() error {
+			return a.auditTarget(conn).Run(gatewayWaitCommand, a.debug)
+		}); err != nil {
+			fmt.Fprintf(a.stderr, "warning: the VM does not reach the host's gateway yet, so an agent started now may lack what the host serves it: %v\n", err)
+		}
 		var out string
 		if err := a.runPhase("Bringing %s's last conversation to the front", func() error {
 			var err error
-			out, err = a.auditTarget(conn).Capture(wake.ClientPath + " resume " + runtimecfg.ShellQuote(resumeAgent))
+			command := wake.ClientPath + " resume " + runtimecfg.ShellQuote(resumeAgent)
+			if prompt != "" {
+				command += " --prompt " + base64.StdEncoding.EncodeToString([]byte(prompt))
+			}
+			out, err = a.auditTarget(conn).Capture(command)
 			if err != nil {
 				return fmt.Errorf("resume %s: %w", resumeAgent, err)
 			}
@@ -2011,3 +2029,18 @@ func spawnUpRest(cfg Config, syncMode string) error {
 	}
 	return cmd.Process.Release()
 }
+
+// gatewayWaitCommand returns once the gateway's port in the VM takes a
+// connection, and fails when it has not within a minute.
+var gatewayWaitCommand = fmt.Sprintf(`python3 -c '
+import socket, sys, time
+deadline = time.time() + 60
+while True:
+    try:
+        socket.create_connection(("127.0.0.1", %d), timeout=2).close()
+        sys.exit(0)
+    except OSError as e:
+        if time.time() > deadline:
+            sys.exit("the gateway at 127.0.0.1:%d does not answer: " + str(e))
+        time.sleep(0.5)
+'`, gateway.VMPort, gateway.VMPort)
