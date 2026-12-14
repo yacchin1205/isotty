@@ -35,6 +35,7 @@ def after : List (Template Config) :=
   , step [.client .bitbucket, .keepalive, .pkg "git"] (each := fun a => [.skill a .bitbucket]) (cond := (fun cfg => decide (.bitbucket ∈ cfg.clients))) (rerun := true)
   , step [.client .redmine, .keepalive] (each := fun a => [.skill a .redmine]) (cond := (fun cfg => decide (.redmine ∈ cfg.clients))) (rerun := true)
   , step [.client .gmail, .keepalive] (each := fun a => [.skill a .gmail]) (cond := (fun cfg => decide (.gmail ∈ cfg.clients))) (rerun := true)
+  , step [.client .dir, .keepalive] (each := fun a => [.skill a .dir]) (cond := (fun cfg => decide (.dir ∈ cfg.clients))) (rerun := true)
   , step [.client .docker, .keepalive] (each := fun a => [.skill a .docker]) (cond := (fun cfg => decide (.docker ∈ cfg.clients))) (rerun := true)
   , step [.client .google, .keepalive] (each := fun a => [.skill a .google]) (cond := (fun cfg => decide (.google ∈ cfg.clients))) (rerun := true)
   , step [.client .aws, .keepalive] (each := fun a => [.skill a .aws]) (cond := (fun cfg => decide (.aws ∈ cfg.clients))) (rerun := true)
@@ -82,6 +83,7 @@ def stepNames : List String :=
   , "Installing Bitbucket client"
   , "Installing Redmine client"
   , "Installing Gmail client"
+  , "Installing directory client"
   , "Installing Docker client"
   , "Installing Google client"
   , "Installing AWS client"
@@ -125,6 +127,7 @@ def stepNeeds : List (List Kind) :=
   , [.vm]
   , [.vm]
   , []
+  , [.vm]
   , [.vm]
   , [.vm]
   , [.vm]

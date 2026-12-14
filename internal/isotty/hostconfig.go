@@ -9,6 +9,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/aws"
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
 	"github.com/yazawa/isotty/internal/isotty/host/child"
+	"github.com/yazawa/isotty/internal/isotty/host/dir"
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
@@ -35,6 +36,7 @@ type hostConfig struct {
 	bitbucket  *bitbucket.ProjectConfig
 	redmine    *redmine.ProjectConfig
 	gmail      *gmail.ProjectConfig
+	dir        *dir.ProjectConfig
 	docker     *docker.ProjectConfig
 	google     *google.ProjectConfig
 	aws        *aws.ProjectConfig
@@ -98,6 +100,10 @@ func loadHostConfig(projectPath string, state State, homeDir string) hostConfig 
 		}
 		cfg.gmail = pinned
 		return nil
+	})
+	load("Directories", func() (err error) {
+		cfg.dir, err = dir.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		return err
 	})
 	load("Docker", func() (err error) {
 		cfg.docker, err = docker.Kind.LoadPinned(projectPath, state.ProjectHash, homeDir)

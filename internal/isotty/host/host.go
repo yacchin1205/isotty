@@ -13,7 +13,7 @@ import (
 
 func Run(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("host requires a subcommand: forward, epweave, github, gitlab, bitbucket, redmine, gmail, docker, google, google-user, aws, gas, dns, children, xcode, ssh, extcommand, or opeco")
+		return errors.New("host requires a subcommand: forward, epweave, github, gitlab, bitbucket, redmine, gmail, dir, docker, google, google-user, aws, gas, dns, children, xcode, ssh, extcommand, or opeco")
 	}
 
 	switch args[0] {
@@ -31,6 +31,8 @@ func Run(projectPath, projectHash, homeDir string, args []string, stdout, stderr
 		return runRedmine(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
 	case "gmail":
 		return runGmail(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
+	case "dir":
+		return runDir(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
 	case "docker":
 		return runDocker(projectPath, projectHash, homeDir, args[1:], stdout, stderr)
 	case "google":

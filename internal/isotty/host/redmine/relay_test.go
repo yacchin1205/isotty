@@ -164,7 +164,7 @@ func newReviewedRelay(t *testing.T, pins ProjectConfig) *testRelay {
 		tr.records = append(tr.records, d)
 		return nil
 	}
-	handler, err := Handler(HostConfig{URL: tr.redmine.server.URL, APIKey: "key"}, pins, testSalt, tr.reviews, record)
+	handler, err := Handler(HostConfig{URL: tr.redmine.server.URL, APIKey: "key"}, pins, testSalt, "", tr.reviews, record)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ var infraPins = ProjectConfig{Projects: []string{"infra"}}
 
 func TestHandlerReadsThePinnedProjectsWhenAsked(t *testing.T) {
 	none := func(Delivery) error { return nil }
-	unreachable, err := Handler(HostConfig{URL: "http://127.0.0.1:1", APIKey: "key"}, infraPins, testSalt, review.For(t.TempDir(), "p"), none)
+	unreachable, err := Handler(HostConfig{URL: "http://127.0.0.1:1", APIKey: "key"}, infraPins, testSalt, "", review.For(t.TempDir(), "p"), none)
 	if err != nil {
 		t.Fatalf("handler for an unreachable Redmine: %v", err)
 	}
@@ -330,7 +330,7 @@ func TestRelayFiltersAnIssue(t *testing.T) {
 }
 
 func TestMarksPointAtTheReplacements(t *testing.T) {
-	f, err := NewFilter(testSalt)
+	f, err := NewFilter(testSalt, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -350,7 +350,7 @@ func TestMarksPointAtTheReplacements(t *testing.T) {
 
 func TestRelayWithholdsWhatItCannotRecord(t *testing.T) {
 	redmine := newFakeRedmine(t)
-	handler, err := Handler(HostConfig{URL: redmine.server.URL, APIKey: "key"}, ProjectConfig{Projects: infraPins.Projects, Approve: true}, testSalt, review.For(t.TempDir(), "p"), func(Delivery) error { return errors.New("the VM did not answer") })
+	handler, err := Handler(HostConfig{URL: redmine.server.URL, APIKey: "key"}, ProjectConfig{Projects: infraPins.Projects, Approve: true}, testSalt, "", review.For(t.TempDir(), "p"), func(Delivery) error { return errors.New("the VM did not answer") })
 	if err != nil {
 		t.Fatal(err)
 	}

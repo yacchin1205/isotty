@@ -72,14 +72,14 @@ type relay struct {
 // is passed to record before the VM gets it, and withheld when that fails.
 // Reads wait for the human in reviews unless the project approved them in
 // advance; the words the human listed there are hidden either way.
-func Handler(account googleuser.Account, cfg ProjectConfig, salt []byte, reviews *review.Queue, record func(Delivery) error) (http.Handler, error) {
+func Handler(account googleuser.Account, cfg ProjectConfig, salt []byte, gitleaksConfig string, reviews *review.Queue, record func(Delivery) error) (http.Handler, error) {
 	if account.Address != cfg.Account {
 		return nil, fmt.Errorf("the account %s is not the pinned %s", account.Address, cfg.Account)
 	}
 	if !account.Has(Scopes) {
 		return nil, fmt.Errorf("the consent of %s does not cover Gmail; run `isotty host gmail add --account %s` to consent", account.Address, account.Address)
 	}
-	filter, err := redact.NewFilter()
+	filter, err := redact.NewFilter(gitleaksConfig)
 	if err != nil {
 		return nil, err
 	}
@@ -368,53 +368,15 @@ func renderJSON(value any, marks []Mark, display string) (review.Rendered, error
 // is told to ask for it; the same read again finds the decision.
 var reviewWait = review.Life
 
-// answer hands the VM the answer to its read: at once when the project
-// approved its reads in advance, and otherwise once the human approved it
-// in `isotty review`. The answer is rendered once first, so that one that
-// cannot be made fails now and not before the human.
+// answer hands the VM the answer to its read as review.Answer does,
+// recorded as a delivery of this relay.
 func (r *relay) answer(w http.ResponseWriter, req *http.Request, render review.Render) {
-	hidden, err := r.reviews.Hidden()
-	if err != nil {
-		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	rendered, err := render(hidden)
-	if err != nil {
-		gateway.WriteError(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	if r.approve {
-		r.deliver(w, req, rendered, Delivery{})
-		return
-	}
-	verdict, render := r.reviews.Screen(req.Context(), req.URL.RequestURI(), rendered, render)
-	if verdict.Pass {
-		r.deliver(w, req, rendered, Delivery{Reviewer: verdict.Reviewer, Score: verdict.Score})
-		return
-	}
-	// The first read learns at once that the human is asked, so that the
-	// agent can tell them; the same read again waits for the decision.
-	if id, fresh := r.reviews.Put(req.URL.RequestURI(), render); fresh {
-		gateway.WriteError(w, http.StatusConflict, fmt.Sprintf("the answer waits for the human's review (#%d); ask the human now to run `isotty review` in the project on the host, then read it again: that read waits for their decision", id))
-		return
-	}
-	final, outcome, id, err := r.reviews.Wait(req.Context(), req.URL.RequestURI(), render, reviewWait)
-	if err != nil {
-		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	switch outcome {
-	case review.Approved:
-		r.deliver(w, req, final, Delivery{Reviewed: true, Reviewer: final.Reviewer, Score: final.Score})
-	case review.Withheld:
-		if err := r.record(Delivery{Withheld: true, Target: req.URL.RequestURI()}); err != nil {
-			gateway.WriteError(w, http.StatusBadGateway, "the audit record of the refusal could not be written: "+err.Error())
-			return
-		}
-		gateway.WriteError(w, http.StatusForbidden, "the human withheld this answer in their review; do not try to read it another way")
-	default:
-		gateway.WriteError(w, http.StatusConflict, fmt.Sprintf("the human has not decided on the answer yet (#%d); ask them again to run `isotty review` in the project on the host, and read it again", id))
-	}
+	target := req.URL.RequestURI()
+	r.reviews.Answer(w, req, r.approve, reviewWait, render,
+		func(rendered review.Rendered, how review.Passed) error {
+			return r.record(Delivery{Reviewed: how.Reviewed, Reviewer: how.Reviewer, Score: how.Score, Target: target, Content: rendered.Content, Marks: rendered.Marks})
+		},
+		func() error { return r.record(Delivery{Withheld: true, Target: target}) })
 }
 
 // deliver records the answer and only then gives it to the VM.

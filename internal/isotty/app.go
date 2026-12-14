@@ -21,6 +21,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
 	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/child"
+	"github.com/yazawa/isotty/internal/isotty/host/dir"
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
@@ -164,6 +165,10 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host bitbucket remove [--remote <name>]... [--repo <workspace/repo_slug>]...")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host bitbucket clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host bitbucket show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host dir add <name> <path> [--approve]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host dir remove <name>... [--approve]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host dir clear")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host dir show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine login <url>")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine add --project <identifier>... [--approve]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine remove [--project <identifier>...] [--approve]")
@@ -817,7 +822,7 @@ func (a *App) bell() {
 
 // gatewayHandler mounts the host services the VM may use, which the daemon
 // serves while the VM runs.
-func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, extcommandCfg *extcommand.Config, reload func(), record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
+func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dirCfg *dir.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, extcommandCfg *extcommand.Config, reload func(), record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
 	mux := http.NewServeMux()
 	var services []string
 	if epweaveCfg != nil {
@@ -858,6 +863,14 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 			return nil, nil, err
 		}
 		mux.Handle("/redmine/", http.StripPrefix("/redmine", handler))
+		services = append(services, "Redmine")
+	}
+	if dirCfg != nil {
+		handler, err := a.dirHandler(*dirCfg, conn, projectHash)
+		if err != nil {
+			return nil, nil, err
+		}
+		mux.Handle("/dir/", http.StripPrefix("/dir", handler))
 		services = append(services, "Redmine")
 	}
 	if gmailCfg != nil {
@@ -1167,9 +1180,45 @@ func (a *App) redmineHandler(cfg redmine.ProjectConfig, conn vmcfg.GCPConnection
 		}
 		return vmcfg.RunGCPRemoteCommandWithInput(conn, runtimecfg.VMEventInputCommand(), bytes.NewReader(data))
 	}
-	handler, err := redmine.Handler(hostCfg, cfg, salt, review.For(homeDir, projectHash), record)
+	handler, err := redmine.Handler(hostCfg, cfg, salt, redact.GitleaksConfigPath(homeDir), review.For(homeDir, projectHash), record)
 	if err != nil {
 		return nil, fmt.Errorf("redmine: %w", err)
+	}
+	return handler, nil
+}
+
+// dirHandler relays reads of the directories of this host that are named
+// for the project, every answer filtered and recorded in the VM event log
+// before the VM gets it, over stdin as the Redmine relay's are.
+func (a *App) dirHandler(cfg dir.ProjectConfig, conn vmcfg.GCPConnection, projectHash string) (http.Handler, error) {
+	homeDir, err := isottyHome()
+	if err != nil {
+		return nil, err
+	}
+	record := func(delivery dir.Delivery) error {
+		marks, err := json.Marshal(delivery.Marks)
+		if err != nil {
+			return err
+		}
+		eventType := "dir-read"
+		if delivery.Withheld {
+			eventType = "dir-withheld"
+		}
+		event, err := runtimecfg.NewRelayVMEvent(projectHash, eventType, delivery.Target, delivery.Content, marks)
+		if err != nil {
+			return err
+		}
+		event.Reviewed = delivery.Reviewed
+		event.Reviewer, event.ReviewerScore = delivery.Reviewer, delivery.Score
+		data, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		return vmcfg.RunGCPRemoteCommandWithInput(conn, runtimecfg.VMEventInputCommand(), bytes.NewReader(data))
+	}
+	handler, err := dir.Handler(cfg, redact.GitleaksConfigPath(homeDir), review.For(homeDir, projectHash), record)
+	if err != nil {
+		return nil, fmt.Errorf("dir: %w", err)
 	}
 	return handler, nil
 }
@@ -1215,7 +1264,7 @@ func (a *App) gmailHandler(cfg gmail.ProjectConfig, conn vmcfg.GCPConnection, pr
 		}
 		return vmcfg.RunGCPRemoteCommandWithInput(conn, runtimecfg.VMEventInputCommand(), bytes.NewReader(data))
 	}
-	handler, err := gmail.Handler(account, cfg, salt, review.For(homeDir, projectHash), record)
+	handler, err := gmail.Handler(account, cfg, salt, redact.GitleaksConfigPath(homeDir), review.For(homeDir, projectHash), record)
 	if err != nil {
 		return nil, fmt.Errorf("gmail: %w", err)
 	}

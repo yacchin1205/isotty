@@ -353,6 +353,32 @@ It scores every answer that waits, in every project. One it scores under the thr
 
 See [Gmail design](docs/GMAIL.md), [Review design](docs/REVIEW.md) and [Google user design](docs/GOOGLE_USER.md).
 
+Directories of the host:
+
+The agent can list and read directories of your host that are not the project, notes, another repository, logs, without syncing them into the VM. It reads them through the host, read only, filtered as Redmine's and Gmail's answers are, and each read waits for you in `isotty review` unless you named the directory with `--approve`.
+
+```bash
+isotty host dir add notes ~/Documents/notes
+isotty up
+```
+
+The project setting is stored in:
+
+```text
+./.isotty/dir.yaml
+```
+
+Inside the VM:
+
+```bash
+isotty-dir ls notes
+isotty-dir read notes 2026/plan.md
+```
+
+Besides names, contact details and secrets, the filter hides IPv4 addresses and domain names, here and in what the agent reads of Redmine and Gmail. Rules of your own for [gitleaks](https://github.com/gitleaks/gitleaks), in `~/.isotty/gitleaks.toml`, are added to its default ones.
+
+See [Directory design](docs/DIR.md).
+
 Google:
 
 The agent in the VM can use Google Docs, Sheets, Forms, Google Cloud and other Google APIs as a service account you choose, for what is shared with that account or granted to it and the scopes you pin.

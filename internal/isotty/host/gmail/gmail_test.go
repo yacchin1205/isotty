@@ -233,7 +233,7 @@ func newTestRelayReviewed(t *testing.T, draft, approve bool) *testRelay {
 	tr.google.threads["18c1"] = inquiry()
 	private := message{ID: "18d9", ThreadID: "18c9", LabelIDs: []string{"Label_2"}}
 	tr.google.threads["18c9"] = thread{ID: "18c9", Messages: []message{private}}
-	handler, err := Handler(tr.google.account(), ProjectConfig{Account: me, Labels: []string{"isotty/問い合わせ"}, Draft: draft, Approve: approve}, testSalt, tr.reviews, func(d Delivery) error {
+	handler, err := Handler(tr.google.account(), ProjectConfig{Account: me, Labels: []string{"isotty/問い合わせ"}, Draft: draft, Approve: approve}, testSalt, "", tr.reviews, func(d Delivery) error {
 		if tr.failRecord {
 			return errors.New("disk full")
 		}
@@ -592,7 +592,7 @@ func TestHandlerNeedsTheGmailConsent(t *testing.T) {
 	f := newFakeGoogle(t)
 	account := f.account()
 	account.Scopes = []string{"openid", "email"}
-	if _, err := Handler(account, ProjectConfig{Account: me, Labels: []string{"a"}}, testSalt, review.For(t.TempDir(), "p"), nil); err == nil || !strings.Contains(err.Error(), "does not cover Gmail") {
+	if _, err := Handler(account, ProjectConfig{Account: me, Labels: []string{"a"}}, testSalt, "", review.For(t.TempDir(), "p"), nil); err == nil || !strings.Contains(err.Error(), "does not cover Gmail") {
 		t.Fatalf("Handler = %v", err)
 	}
 }

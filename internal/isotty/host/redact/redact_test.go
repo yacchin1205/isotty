@@ -47,7 +47,7 @@ func TestPhonePattern(t *testing.T) {
 }
 
 func TestTextHidingListedWords(t *testing.T) {
-	f, err := NewFilter()
+	f, err := NewFilter("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,5 +64,48 @@ func TestTextHidingListedWords(t *testing.T) {
 	}
 	if text, _ := f.TextHiding("axb", []string{"a.b"}); text != "axb" {
 		t.Fatalf("a word is taken as a pattern: %q", text)
+	}
+}
+
+// The rules isotty adds to gitleaks' own hide where a machine is and what
+// it is called, also right after a colour sequence, and the longer of two
+// addresses that start alike.
+func TestTextHidesAddressesAndDomainNames(t *testing.T) {
+	f, err := NewFilter("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for text, want := range map[string]string{
+		"db at 192.168.0.100 and 192.168.0.1":     "db at [ip] and [ip]",
+		"\x1b[0;33m10.0.0.1\x1b[0m up":            "\x1b[0;33m[ip]\x1b[0m up",
+		"see api.example.com for pip and the api": "see [domain] for pip and the api",
+		"listening on 127.0.0.1 and 0.0.0.0":      "listening on 127.0.0.1 and 0.0.0.0",
+	} {
+		if got, _ := f.Text(text); got != want {
+			t.Errorf("%q -> %q, want %q", text, got, want)
+		}
+	}
+}
+
+// The host's own gitleaks rules are added to the default ones, and a file
+// of them that cannot be parsed is an error, not a filter without them.
+func TestFilterTakesTheHostsOwnRules(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "gitleaks.toml")
+	rules := "[[rules]]\nid = \"ticket\"\ndescription = \"internal ticket numbers\"\nregex = '''TICKET-[0-9]{4}'''\n"
+	if err := os.WriteFile(path, []byte(rules), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f, err := NewFilter(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := f.Text("see TICKET-1234 at 10.1.2.3"); got != "see [secret] at [ip]" {
+		t.Fatalf("got %q", got)
+	}
+	if err := os.WriteFile(path, []byte("[[rules]\nid ="), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewFilter(path); err == nil || !strings.Contains(err.Error(), "gitleaks") {
+		t.Fatalf("a file that does not parse: %v", err)
 	}
 }
