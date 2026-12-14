@@ -21,6 +21,7 @@ isotty-github pr checks <number>
 isotty-github pr create --title <title> --base <branch> [--head <branch>] [--draft] < body.md
 isotty-github pr comment <number> < comment.md
 isotty-github pr edit <number> [--title <title>] [--body-file <file>]
+isotty-github pr merge <number> [--method merge|squash|rebase]
 isotty-github issue list [--state ...] [--label <label>]
 isotty-github issue view <number> [--comments]
 isotty-github issue create --title <title> [--label <label>] < body.md
@@ -71,8 +72,13 @@ plain `git clone` works for them too.
   level; ask the human for those.
 - `repo protect` sets the classic protection of the branch to exactly what
   the flags say, replacing what was there; read it first with `repo view`.
-- The commands above are the whole operation set. There is no merge, no
-  approve, no close, no workflow dispatch and no listing of repositories or
+- `pr merge` merges the pull request at the head you last saw: if a commit
+  was pushed since, GitHub refuses and you look again. Merge only when
+  the human told you to, for that pull request: opening one does not ask
+  for its merge, and a green CI is not their word. GitHub refuses a merge
+  the branch's protection does not allow.
+- The commands above are the whole operation set. There is no approve, no
+  close, no workflow dispatch and no listing of repositories or
   organizations; ask the human for those.
 - Do not edit `/workspace/.isotty/github.yaml`. It is synced to the host,
   and the host stops serving GitHub while it differs from what the human
