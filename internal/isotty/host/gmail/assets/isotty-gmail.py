@@ -6,9 +6,9 @@ the host is awake and online. It reads the threads under the labels pinned
 in .isotty/gmail.yaml with the human's consent kept on the host; this VM
 holds none. What comes back is filtered on the host: every address is a
 pseudonym (Me for the human's own, otherwise Person- and six hex digits,
-the same for the same address), and names, e-mail addresses, phone numbers
-and secrets in the text are [name], [email], [phone] and [secret]. The
-filter misses some.
+the same for the same address), and names, e-mail addresses, phone
+numbers, secrets, IP addresses and domain names in the text are [name],
+[email], [phone], [secret], [ip] and [domain]. The filter misses some.
 """
 import argparse
 import json

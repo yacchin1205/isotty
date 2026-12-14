@@ -14,6 +14,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
 	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/child"
+	"github.com/yazawa/isotty/internal/isotty/host/dir"
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
@@ -392,6 +393,8 @@ func upSteps() []upStep {
 			[]string{".skill a .redmine"}, func(c Config) string { return redmine.SetupCommand(c.Runtime.Agents) }),
 		hostClientStep("gmail", "Installing Gmail client", func(c Config) bool { return c.Gmail != nil }, nil,
 			[]string{".skill a .gmail"}, func(c Config) string { return gmail.SetupCommand(c.Runtime.Agents) }),
+		hostClientStep("dir", "Installing directory client", func(c Config) bool { return c.Dir != nil }, nil,
+			[]string{".skill a .dir"}, func(c Config) string { return dir.SetupCommand(c.Runtime.Agents) }),
 		hostClientStep("docker", "Installing Docker client", func(c Config) bool { return c.Docker != nil }, nil,
 			[]string{".skill a .docker"}, func(c Config) string { return docker.SetupCommand(c.Runtime.Agents) }),
 		hostClientStep("google", "Installing Google client", func(c Config) bool { return c.Google != nil }, nil,

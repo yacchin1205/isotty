@@ -6,9 +6,9 @@ the host is awake and online. It reads issues, wiki pages and attachments of
 the projects pinned in .isotty/redmine.yaml with the host's key; this VM
 holds none. What comes back is filtered on the host: the people Redmine
 names are pseudonyms (Person- and six hex digits, the same for the same
-user), and names, e-mail addresses, phone numbers and secrets in the text
-are [name], [email], [phone] and [secret], and the words the human hid
-are [hidden]. The filter misses some. Unless the project approved its
+user), and names, e-mail addresses, phone numbers, secrets, IP addresses
+and domain names in the text are [name], [email], [phone], [secret], [ip]
+and [domain], and the words the human hid are [hidden]. The filter misses some. Unless the project approved its
 reads in advance, the human reviews every answer but the status on the
 host before it comes back.
 """

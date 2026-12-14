@@ -237,7 +237,7 @@ const LocalJevURL = "http://127.0.0.1:8765"
 // localJevQuestion is in English also for text in Japanese: in the one
 // comparison made, a model told such text apart better with it than with
 // the same question in Japanese.
-const localJevQuestion = "Apart from placeholders such as [name], [email], [phone], [secret] and [hidden], the text still contains a real person's name, e-mail address, phone number or other contact detail."
+const localJevQuestion = "Apart from placeholders such as [name], [email], [phone], [secret], [ip], [domain] and [hidden], the text still contains a real person's name, e-mail address, phone number or other contact detail."
 
 func localJevAsk(ctx context.Context, r Reviewer, state string) (float64, time.Duration, error) {
 	timeout, err := r.timeout()

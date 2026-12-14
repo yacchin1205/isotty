@@ -40,8 +40,8 @@ type Filter struct {
 	salt []byte
 }
 
-func NewFilter(salt []byte) (*Filter, error) {
-	text, err := redact.NewFilter()
+func NewFilter(salt []byte, gitleaksConfig string) (*Filter, error) {
+	text, err := redact.NewFilter(gitleaksConfig)
 	if err != nil {
 		return nil, err
 	}

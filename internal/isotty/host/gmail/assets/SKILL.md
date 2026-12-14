@@ -33,8 +33,9 @@ The host filters everything before it reaches this VM:
   whose mailbox this is; anyone else is `Person-` and six hex digits, the
   same for the same address in every thread. Display names are dropped.
 - In the subjects, bodies and file names, names are replaced by `[name]`,
-  e-mail addresses by `[email]`, phone numbers by `[phone]`, and tokens,
-  keys and other secrets by `[secret]`. A `[name]` is not tied to any
+  e-mail addresses by `[email]`, phone numbers by `[phone]`, tokens,
+  keys and other secrets by `[secret]`, IP addresses by `[ip]` and domain
+  names, those in links too, by `[domain]`. A `[name]` is not tied to any
   pseudonym and may be anyone, a signature's name included.
 
 There is no way to learn who anyone is from here, and no reason to try;
@@ -79,7 +80,8 @@ than `Me` wrote there; you give the body only. The host decides the
 recipient, the subject and the thread, so there is no address to get
 right or wrong. The body reaches the draft exactly as you write it, and
 nothing is put back for a pseudonym or a mark: do not write a `Person-`,
-`Me`, `[name]`, `[email]`, `[phone]` or `[secret]` into a reply. Where a
+`Me`, `[name]`, `[email]`, `[phone]`, `[secret]`, `[ip]` or `[domain]`
+into a reply. Where a
 name belongs, as in the salutation, leave a gap such as `〇〇 様` for the
 human to fill in, and say so. The body is recorded on the host's behalf,
 as you wrote it.

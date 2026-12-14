@@ -32,8 +32,9 @@ The host filters everything before it reaches this VM:
   pseudonym is the same Redmine user everywhere, so "Person-3f9a2c asked
   Person-18313f to retest" is a real exchange between two people.
 - In the text, names are replaced by `[name]`, e-mail addresses by
-  `[email]`, phone numbers by `[phone]`, and tokens, keys and other
-  secrets by `[secret]`. A `[name]` in the text is not tied to any
+  `[email]`, phone numbers by `[phone]`, tokens, keys and other secrets
+  by `[secret]`, IP addresses by `[ip]` and domain names, those in links
+  too, by `[domain]`. A `[name]` in the text is not tied to any
   `Person-` pseudonym and may be anyone.
 - A `[hidden]` is a word the human told the host to hide, for the same
   reason.

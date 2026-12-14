@@ -19,8 +19,22 @@ got through.
 ## Decisions
 
 * What the filter hides: names, contact details (e-mail addresses and
-  phone numbers) and secrets. Addresses, dates of birth, account numbers
-  and the like are not its concern.
+  phone numbers), secrets, and where a machine is and what it is called
+  (IPv4 addresses and domain names). Addresses, dates of birth, account
+  numbers and the like are not its concern.
+* Secrets, addresses and domain names are found by gitleaks: its default
+  rules, isotty's two for IPv4 addresses and domain names, and the rules
+  of the host's own `~/.isotty/gitleaks.toml` when that file is there,
+  where a human adds what their work calls a secret. A file that does not
+  parse stops the relay: without its rules the filter would pass what the
+  human meant it to hide. The same filter serves Gmail and the
+  directories of the host ([GMAIL.md](GMAIL.md), [DIR.md](DIR.md)).
+* A domain name is hidden in a link as well, so a link in an answer
+  cannot be followed from the VM. What a mail or an issue links to is
+  then not the agent's to open, which is as intended for what the human
+  did not hand over.
+* An address or a name right after an ANSI colour sequence is found too:
+  in a log, the sequence stands where a word boundary would.
 * Names in text are not looked up in a dictionary of the project's
   members and the people seen so far: what such a dictionary holds
   depends on what was read before, so the same text would come out
