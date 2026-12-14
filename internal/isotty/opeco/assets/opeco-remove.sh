@@ -11,4 +11,5 @@ session_dir="__SESSION_DIR__"
 session_client="__SESSION_CLIENT__"
 boot_unit=/etc/systemd/system/isotty-opeco-boot.service
 __UNPERSIST__
+rm -f "$HOME/.opeco/config.json"
 sudo rm -f /usr/local/bin/opeco /usr/local/share/isotty/opeco-version
