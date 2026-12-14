@@ -191,7 +191,9 @@ def new_window(command):
     """Run command in a new window of the isotty tmux session, made as the
     attach makes it when missing, so what the agent opens reaches the host."""
     if subprocess.run(['tmux', 'has-session', '-t', TMUX_SESSION], capture_output=True).returncode != 0:
-        subprocess.run(['tmux', 'new-session', '-d', '-s', TMUX_SESSION, '-c', WORKSPACE,
+        # -e is for the session's first window, which the human may start an
+        # agent in: set-environment reaches only the windows opened later.
+        subprocess.run(['tmux', 'new-session', '-d', '-s', TMUX_SESSION, '-c', WORKSPACE, '-e', 'BROWSER=' + BROWSER,
                         ';', 'set-environment', '-t', TMUX_SESSION, 'BROWSER', BROWSER], check=True)
     subprocess.run(['tmux', 'new-window', '-t', TMUX_SESSION, '-c', WORKSPACE, '-e', 'BROWSER=' + BROWSER,
                     'bash', '-lc', shlex.join(command)], check=True)
