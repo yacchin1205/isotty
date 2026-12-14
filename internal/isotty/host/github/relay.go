@@ -51,6 +51,9 @@ var routes = []forge.Route{
 	forge.Comment("POST", "/issues", "issue-create", "title", "body", "labels"),
 	forge.Comment("PATCH", "/issues/{n}", "issue-edit", "title", "body", "labels"),
 	forge.Comment("POST", "/issues/{n}/comments", "comment", "body"),
+	// Merging is a push to the base branch by another road, so it takes
+	// the level a push does.
+	forge.Write("PUT", "/pulls/{n}/merge", "pr-merge", "merge_method", "sha"),
 	forge.Write("POST", "/actions/runs/{n}/rerun", "run-rerun"),
 	forge.Write("POST", "/actions/runs/{n}/rerun-failed-jobs", "run-rerun"),
 	forge.Write("POST", "/actions/runs/{n}/cancel", "run-cancel"),

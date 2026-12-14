@@ -72,6 +72,7 @@ on a public one:
 | pr create | comment | `POST /repos/{o}/{r}/pulls` |
 | pr comment | comment | `POST /repos/{o}/{r}/issues/{n}/comments` |
 | pr edit | comment | `PATCH /repos/{o}/{r}/pulls/{n}` (title, body) |
+| pr merge | write | `PUT /repos/{o}/{r}/pulls/{n}/merge` (merge_method, sha) |
 | issue list | read | `GET /repos/{o}/{r}/issues` |
 | issue view | read | `GET /repos/{o}/{r}/issues/{n}` and its comments |
 | issue create | comment | `POST /repos/{o}/{r}/issues` |
@@ -117,9 +118,16 @@ Some things are missing on purpose:
   endpoint can reach outside the pinned set, and the check that would have to
   filter the response is exactly the kind that leaks. The agent is told which
   repositories it has; it does not discover them.
-* Merging, approving and closing pull requests, and closing issues. These
-  carry the human's authority in a way a comment does not, and they stay
-  with the human.
+* Approving and closing pull requests, and closing issues. These carry
+  the human's authority in a way a comment does not, and they stay with
+  the human. Merging was among them and is now offered at `write`: a
+  repository pinned so already lets the agent push to its branches, and a
+  merge is a push to the base branch by another road, refused by GitHub
+  where the branch's protection would refuse it. What stays the human's
+  is the word to merge, which the agent's skill tells it to wait for; the
+  merge is recorded as every write is. It is sent with the head the agent
+  read, so a commit pushed in between is not merged unseen, and without a
+  commit message of the agent's: the repository's own default is used.
 * Dispatching workflows and deleting runs. Rerunning what a push already
   triggered is enough for an agent that is fixing CI.
 * What carries credentials or people: collaborators, webhooks, deploy

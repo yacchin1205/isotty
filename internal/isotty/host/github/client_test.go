@@ -87,6 +87,16 @@ func TestClient(t *testing.T) {
 	if c := api.last(); !strings.Contains(c.Body, `"head": "feat"`) || !strings.Contains(c.Body, `"body": "why\n"`) {
 		t.Fatalf("pr create upstream body = %s", c.Body)
 	}
+	// A merge carries the head the client read, so that GitHub refuses one
+	// a later push moved.
+	api.answers["GET /repos/me/project/pulls/2"] = jsonAnswer(`{"number":2,"head":{"sha":"1111111111111111111111111111111111111111"},"base":{"ref":"main"}}`)
+	api.answers["PUT /repos/me/project/pulls/2/merge"] = jsonAnswer(`{"sha":"2222222222222222222222222222222222222222","merged":true}`)
+	if out, code := run("", "pr", "merge", "2", "--method", "squash"); code != 0 || !strings.Contains(out, "#2 merged into main as 222222222222") {
+		t.Fatalf("pr merge: %d\n%s", code, out)
+	}
+	if c := api.last(); c.Method != "PUT" || !strings.Contains(c.Body, `"sha": "1111111111111111111111111111111111111111"`) || !strings.Contains(c.Body, `"merge_method": "squash"`) {
+		t.Fatalf("pr merge upstream call = %+v", c)
+	}
 	if out, code := run("", "run", "list"); code != 0 || !strings.Contains(out, "5\tcompleted/failure\tCI\tfeat") {
 		t.Fatalf("run list: %d\n%s", code, out)
 	}
@@ -122,6 +132,7 @@ func TestClient(t *testing.T) {
 	}
 	want := []WriteEvent{
 		{Operation: "pr-create", Repo: "me/project", Target: "2"},
+		{Operation: "pr-merge", Repo: "me/project", Target: "2"},
 		{Operation: "repo-edit", Repo: "me/project"},
 		{Operation: "protection-set", Repo: "me/project", Target: "release/v1"},
 		{Operation: "actions-permissions", Repo: "me/project"},

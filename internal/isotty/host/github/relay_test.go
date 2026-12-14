@@ -287,10 +287,25 @@ func TestRelayAPIWrites(t *testing.T) {
 	if status != 200 {
 		t.Fatalf("rerun status = %d", status)
 	}
+	api.answers["PUT /repos/me/project/pulls/42/merge"] = func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"sha":"0123456789abcdef","merged":true}`))
+	}
+	status, body = do(t, "PUT", relay.URL+"/github/api/repos/me/project/pulls/42/merge", `{"sha":"abc","merge_method":"squash"}`)
+	if status != 200 || !strings.Contains(body, `"merged":true`) {
+		t.Fatalf("merge = %d %s", status, body)
+	}
+	if c := api.last(); c.Method != "PUT" || !strings.Contains(c.Body, `"sha":"abc"`) {
+		t.Fatalf("upstream call = %+v", c)
+	}
+	// A field of the merge that is not among those passed on is refused.
+	if status, body := do(t, "PUT", relay.URL+"/github/api/repos/me/project/pulls/42/merge", `{"commit_message":"x"}`); status == 200 {
+		t.Fatalf("merge with another field = %d %s", status, body)
+	}
 	want := []WriteEvent{
 		{Operation: "pr-create", Repo: "me/project", Target: "42"},
 		{Operation: "pr-edit", Repo: "me/project", Target: "42"},
 		{Operation: "run-rerun", Repo: "me/project", Target: "7"},
+		{Operation: "pr-merge", Repo: "me/project", Target: "42"},
 	}
 	if len(events) != len(want) {
 		t.Fatalf("events = %+v", events)
@@ -314,8 +329,13 @@ func TestRelayAPIWrites(t *testing.T) {
 	if status != 403 || !strings.Contains(body, "pinned as read") {
 		t.Fatalf("write to read-only repo = %d %s", status, body)
 	}
+	// A merge takes the level a push does: a repository pinned for less
+	// refuses it.
+	status, body = do(t, "PUT", relay.URL+"/github/api/repos/org/lib/pulls/3/merge", `{"sha":"abc"}`)
+	if status != 403 || !strings.Contains(body, "pinned as read") {
+		t.Fatalf("merge in a read-only repo = %d %s", status, body)
+	}
 	for _, denied := range []struct{ method, path string }{
-		{"PUT", "/api/repos/me/project/pulls/42/merge"},
 		{"POST", "/api/repos/me/project/pulls/42/reviews"},
 		{"DELETE", "/api/repos/me/project"},
 		{"POST", "/api/repos/me/project/actions/workflows/ci.yml/dispatches"},

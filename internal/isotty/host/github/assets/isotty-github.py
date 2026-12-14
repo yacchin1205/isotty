@@ -235,6 +235,18 @@ def cmd_pr_edit(args):
     print(api('PATCH', pr_path(repo, args.number), body=body)['html_url'])
 
 
+def cmd_pr_merge(args):
+    repo = resolve_repo(args)
+    pr = api('GET', pr_path(repo, args.number))
+    # The head as read here goes with the merge, so that a commit pushed in
+    # between is refused by GitHub and not merged unseen.
+    body = {'sha': pr['head']['sha']}
+    if args.method is not None:
+        body['merge_method'] = args.method
+    merged = api('PUT', pr_path(repo, args.number, '/merge'), body=body)
+    print(f"#{args.number} merged into {pr['base']['ref']} as {merged['sha'][:12]}")
+
+
 # --- issues -------------------------------------------------------------------
 
 def cmd_issue_list(args):
@@ -651,6 +663,10 @@ def main():
     p.add_argument('--title')
     p.add_argument('--body-file')
     p.set_defaults(func=cmd_pr_edit)
+    p = pr.add_parser('merge', parents=[repo_parent], help='merge a pull request at the head it has now')
+    p.add_argument('number', type=int)
+    p.add_argument('--method', choices=['merge', 'squash', 'rebase'], help="how to merge; the repository's default when omitted")
+    p.set_defaults(func=cmd_pr_merge)
 
     issue = sub.add_parser('issue', help='issues').add_subparsers(dest='issue_command', required=True)
     p = issue.add_parser('list', parents=[repo_parent])
