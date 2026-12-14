@@ -16,6 +16,7 @@ def after : List (Template Config) :=
   [ homeT
   , step [.sshConfig] (rerun := true)
   , step [.auditd] (rerun := true)
+  , step [.timezone] (cond := (·.timezone))
   , step [.pkg "tmux", .tmuxConf] (rerun := true)
   , step [.client .idle, .mergeScript, .pkg "python3-tomli-w"] (each := fun a => [.hook a .idle]) (cond := (!·.agents.isEmpty)) (rerun := true)
   , step [.client .wake] (each := fun a => [.skill a .wake]) (cond := (!·.agents.isEmpty)) (rerun := true)
@@ -64,6 +65,7 @@ def stepNames : List String :=
   , "Copying the host's home files"
   , "Refreshing SSH config"
   , "Configuring audit"
+  , "Setting the time zone"
   , "Preparing tmux"
   , "Making the VM stop without agent work"
   , "Installing wake client"
@@ -121,6 +123,7 @@ def stepNeeds : List (List Kind) :=
   , [.vm]
   , [.vm]
   , [.vm]
+  , [.vm]
   , [.vm, .nodeRepo]
   , [.vm]
   , [.vm, .python]
@@ -151,4 +154,4 @@ def stepNeeds : List (List Kind) :=
   ]
 
 /-- The steps the user waits for before they are let in, by their place. -/
-def firstDeclared : List Nat := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+def firstDeclared : List Nat := [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]

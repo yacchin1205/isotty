@@ -116,6 +116,21 @@ the VM, since a step that finishes late can undo the new `up`'s work.
 
 That the steps reach the configuration is proved in [spec/](../spec/README.md).
 
+### Time zone
+
+`up` sets the VM's time zone to the host's, so that an agent tells the
+time, and reads the times in a log, as the human does: a VM is made in
+UTC, and an agent there reported every time in UTC to a human who reads
+their own clock.
+
+* The zone is the host's by its name, such as `Asia/Tokyo`: `TZ` when it
+  names one, else what `/etc/localtime` links to. A name carries the
+  zone's rules, summer time among them, where an offset would not.
+* A host that does not tell its zone by name leaves the VM's as it is,
+  and `up` says so, rather than guess one.
+* It is set before the user is let in: a process keeps the zone it
+  started in.
+
 ### What the user waits for
 
 `up` lets the user into the VM once they can start an agent there, and does

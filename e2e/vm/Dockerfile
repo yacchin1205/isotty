@@ -15,7 +15,8 @@ RUN useradd -m -s /bin/bash isotty \
     && echo 'isotty ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/isotty
 COPY no-op /usr/local/sbin/systemctl
 COPY no-op /usr/local/sbin/augenrules
+COPY no-op /usr/local/sbin/timedatectl
 COPY entrypoint /usr/local/sbin/entrypoint
-RUN chmod 755 /usr/local/sbin/systemctl /usr/local/sbin/augenrules /usr/local/sbin/entrypoint
+RUN chmod 755 /usr/local/sbin/systemctl /usr/local/sbin/augenrules /usr/local/sbin/timedatectl /usr/local/sbin/entrypoint
 EXPOSE 22
 ENTRYPOINT ["/usr/local/sbin/entrypoint"]

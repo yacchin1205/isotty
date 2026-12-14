@@ -137,9 +137,12 @@ func TestWakeStartsTheStoppedVMAndResumesTheConversation(t *testing.T) {
 	h.waitFor("the delivered wake to be forgotten", 60*time.Second, func() bool {
 		return !strings.Contains(h.wakes(hash), "conv-1")
 	})
-	if log := h.mustVM("sudo cat /var/log/isotty/events.jsonl"); !strings.Contains(log, `"type":"wake-request"`) || !strings.Contains(log, `"type":"wake"`) {
-		t.Fatalf("the event log lacks the wake:\n%s", log)
-	}
+	// The daemon forgets the wake and then records it in the VM, so the
+	// record may be a moment behind.
+	h.waitFor("the event log to have the wake", 60*time.Second, func() bool {
+		log := h.mustVM("sudo cat /var/log/isotty/events.jsonl")
+		return strings.Contains(log, `"type":"wake-request"`) && strings.Contains(log, `"type":"wake"`)
+	})
 
 	// `down` lets the project go and keeps its wakes, for the
 	// conversations the next up restores.

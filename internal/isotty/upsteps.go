@@ -58,6 +58,8 @@ type upEnv struct {
 	// auths are the saved homes of the agents, with the paths they hold.
 	auths       []savedAuth
 	postInstall bool
+	// timeZone is the host's time zone by name, or "" when it tells none.
+	timeZone string
 	// session is the one connection the steps reach the VM over, opened at
 	// the first of them that does.
 	session *vmcfg.Session
@@ -325,6 +327,10 @@ func upSteps() []upStep {
 			}},
 		{label: "Configuring audit", first: true, tag: "auditd", kind: kindStep, base: []string{".auditd"}, cond: always, rerun: true,
 			run: func(e *upEnv) error { return runtimecfg.ConfigureAudit(e.target(), e.a.debug) }},
+		{label: "Setting the time zone", first: true, tag: "timezone", kind: kindStep, base: []string{".timezone"},
+			cond:    cond{"(·.timezone)", func(e *upEnv) bool { return e.timeZone != "" }},
+			inPlace: inVM(func(e *upEnv) (string, error) { return runtimecfg.TimeZoneCheck(e.timeZone), nil }),
+			run:     func(e *upEnv) error { return e.vm("timezone", runtimecfg.TimeZoneCommand(e.timeZone)) }},
 		{label: "Preparing tmux", first: true, tag: "tmux", kind: kindStep, base: []string{`.pkg "tmux"`, ".tmuxConf"}, cond: always, rerun: true,
 			run: func(e *upEnv) error { return e.vm("tmux", runtimecfg.TmuxSetupCommand()) }},
 		{label: "Making the VM stop without agent work", first: true, tag: "idle", kind: kindStep, base: append([]string{".client .idle"}, mergeScriptRes...),
