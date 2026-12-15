@@ -13,10 +13,19 @@ import (
 // see what is left to clean up.
 type Tracked struct {
 	Provider    string `json:"provider"`
-	Project     string `json:"project"`
-	ManagedZone string `json:"managed_zone"`
+	Project     string `json:"project,omitempty"`
+	ManagedZone string `json:"managed_zone,omitempty"`
+	HostedZone  string `json:"hosted_zone,omitempty"`
 	Name        string `json:"name"`
 	Type        string `json:"type"`
+}
+
+func tracked(provider string, zone Zone, name, rtype string) Tracked {
+	return Tracked{Provider: provider, Project: zone.Project, ManagedZone: zone.ManagedZone, HostedZone: zone.HostedZone, Name: name, Type: rtype}
+}
+
+func (t Tracked) zone() Zone {
+	return Zone{Project: t.Project, ManagedZone: t.ManagedZone, HostedZone: t.HostedZone}
 }
 
 type trackedFile struct {
@@ -84,13 +93,18 @@ func Untrack(homeDir, projectHash string, record Tracked) error {
 }
 
 // Remaining is the tracked records that still exist, read back from the
-// zones so a record the human removed by hand is not reported.
-func Remaining(client *Client, tracked []Tracked) ([]Record, error) {
+// zones so a record the human removed by hand is not reported. Each is
+// read at the provider it was created at, which provider returns.
+func Remaining(provider func(name string) (Provider, error), tracked []Tracked) ([]Record, error) {
 	var remaining []Record
 	for _, t := range tracked {
-		records, err := client.List(t.Project, t.ManagedZone, t.Name)
+		client, err := provider(t.Provider)
 		if err != nil {
-			return nil, fmt.Errorf("%s/%s: %w", t.Project, t.ManagedZone, err)
+			return nil, err
+		}
+		records, err := client.List(t.zone(), t.Name)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", t.zone().ID(), err)
 		}
 		for _, record := range records {
 			if record.Name == t.Name && record.Type == t.Type {

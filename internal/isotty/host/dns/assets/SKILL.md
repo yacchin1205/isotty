@@ -6,9 +6,10 @@ description: Create, change and delete DNS records under this project's names wi
 # isotty-dns
 
 This VM holds no cloud credential. DNS records change through a gateway that
-the isotty daemon on the host provides; the host calls Cloud DNS with the
-human's own login, only under the names pinned in
-`/workspace/.isotty/dns.yaml`.
+the isotty daemon on the host provides; the host calls the project's DNS
+provider, Cloud DNS or Route 53, with the human's own login there, only
+under the names pinned in `/workspace/.isotty/dns.yaml`. The commands are
+the same for both; `isotty-dns status` says which it is.
 
 ```
 isotty-dns status
@@ -40,6 +41,10 @@ as one change; the values you give are the whole record. `list` prints
   zone is not yours to see.
 - Write the data as DNS expects it: a TXT value in double quotes, a CNAME
   target with its trailing dot.
+- On Route 53, an alias record and a record of a routing policy (weighted,
+  latency and the like) are listed with a note of what they are, and
+  `set` and `delete` at their name and type are refused: they are not
+  made or changed here. Ask the human for those.
 - The host records every change with the record's values before and after,
   and keeps a note of every record you created so the human can clean up
   after the project. Delete what you no longer need and say in your report
