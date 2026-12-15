@@ -48,6 +48,16 @@ func hostAWS(env []string, args ...string) ([]byte, error) {
 	return out, nil
 }
 
+// CLI runs the host's aws CLI under the profile, the CLI's own default
+// when none is named, for what else of the host acts on AWS as the human
+// does.
+func CLI(profile string, args ...string) ([]byte, error) {
+	if profile != "" {
+		args = append(args, "--profile", profile)
+	}
+	return hostAWS(os.Environ(), args...)
+}
+
 // Issuer assumes the role with the host's aws CLI and reuses the
 // credentials until they are about to expire.
 type Issuer struct {

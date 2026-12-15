@@ -22,12 +22,25 @@ const (
 )
 
 // Record is one resource record set as the VM and the audit log see it: the
-// name without the trailing dot Cloud DNS uses.
+// name without the trailing dot the providers use.
 type Record struct {
 	Name    string   `json:"name"`
 	Type    string   `json:"type"`
 	TTL     int      `json:"ttl"`
 	Rrdatas []string `json:"rrdatas"`
+	// Unmanaged says what the record is when it is of a kind the relay
+	// does not change, a Route 53 alias or one of a routing policy: it is
+	// shown, and a change at its name and type is refused.
+	Unmanaged string `json:"unmanaged,omitempty"`
+}
+
+// Provider is the DNS service the project's zones live at.
+type Provider interface {
+	// List returns the zone's record sets whose name is name or under it.
+	List(zone Zone, name string) ([]Record, error)
+	// Change applies deletions and additions as one change and returns
+	// its status in the provider's word.
+	Change(zone Zone, deletions, additions []Record) (string, error)
 }
 
 // Values is the record's data as the audit log writes it.
@@ -111,19 +124,22 @@ func (c *Client) ManagedZones(project string) ([]ManagedZone, error) {
 
 // ChooseZone picks the zone that serves a name: the one whose domain is the
 // longest suffix of it. Two zones with the same domain, a public and a
-// private one say, need the human to name one.
+// private one say, need the human to name one. zones are those the host's
+// login reaches, a project's managed zones or an account's hosted zones;
+// when none serves the name, the error names them, since the login then
+// often reaches another project or account than the one meant.
 func ChooseZone(zones []ManagedZone, name, managedZone string) (ManagedZone, error) {
 	name = Normalize(name)
 	if managedZone != "" {
 		for _, zone := range zones {
 			if zone.Name == managedZone {
 				if name != zone.DNSName && !strings.HasSuffix(name, "."+zone.DNSName) {
-					return ManagedZone{}, fmt.Errorf("%s is not in managed zone %s, which serves %s", name, zone.Name, zone.DNSName)
+					return ManagedZone{}, fmt.Errorf("%s is not in the zone %s, which serves %s", name, zone.Name, zone.DNSName)
 				}
 				return zone, nil
 			}
 		}
-		return ManagedZone{}, fmt.Errorf("managed zone %s does not exist in the project", managedZone)
+		return ManagedZone{}, fmt.Errorf("the zone %s is not among those the host's login reaches there: %s", managedZone, zoneList(zones))
 	}
 	var candidates []ManagedZone
 	for _, zone := range zones {
@@ -140,7 +156,7 @@ func ChooseZone(zones []ManagedZone, name, managedZone string) (ManagedZone, err
 	}
 	switch len(candidates) {
 	case 0:
-		return ManagedZone{}, fmt.Errorf("no managed zone in the project serves %s", name)
+		return ManagedZone{}, fmt.Errorf("no zone the host's login reaches there serves %s; it reaches: %s", name, zoneList(zones))
 	case 1:
 		return candidates[0], nil
 	}
@@ -148,12 +164,25 @@ func ChooseZone(zones []ManagedZone, name, managedZone string) (ManagedZone, err
 	for _, zone := range candidates {
 		names = append(names, fmt.Sprintf("%s (%s)", zone.Name, zone.Visibility))
 	}
-	return ManagedZone{}, fmt.Errorf("%s is served by more than one managed zone, %s; name one with --managed-zone", name, strings.Join(names, " and "))
+	return ManagedZone{}, fmt.Errorf("%s is served by more than one zone, %s; name one with --managed-zone or --hosted-zone", name, strings.Join(names, " and "))
+}
+
+// zoneList names the zones with the domain each serves.
+func zoneList(zones []ManagedZone) string {
+	if len(zones) == 0 {
+		return "no zone at all"
+	}
+	names := make([]string, len(zones))
+	for i, zone := range zones {
+		names[i] = fmt.Sprintf("%s (%s, %s)", zone.Name, zone.DNSName, zone.Visibility)
+	}
+	return strings.Join(names, ", ")
 }
 
 // List returns the zone's record sets whose name is `name` or under it.
 // The API filters by exact name only, so the zone is read whole.
-func (c *Client) List(project, zone, name string) ([]Record, error) {
+func (c *Client) List(in Zone, name string) ([]Record, error) {
+	project, zone := in.Project, in.ManagedZone
 	name = Normalize(name)
 	var records []Record
 	pageToken := ""
@@ -190,7 +219,8 @@ func (c *Client) List(project, zone, name string) ([]Record, error) {
 
 // Change applies deletions and additions as one change and returns its
 // status, `done` or `pending`.
-func (c *Client) Change(project, zone string, deletions, additions []Record) (string, error) {
+func (c *Client) Change(in Zone, deletions, additions []Record) (string, error) {
+	project, zone := in.Project, in.ManagedZone
 	body := map[string]any{"deletions": apiRecords(deletions), "additions": apiRecords(additions)}
 	var payload struct {
 		Status string `json:"status"`

@@ -355,20 +355,23 @@ func TestChooseZone(t *testing.T) {
 	if zone, err := ChooseZone(zones, "app.lab.example.org", "lab-private"); err != nil || zone.Name != "lab-private" {
 		t.Fatalf("ChooseZone(--managed-zone) = %v, %v", zone, err)
 	}
-	if _, err := ChooseZone(zones, "app.example.org", "lab-zone"); err == nil || !strings.Contains(err.Error(), "is not in managed zone lab-zone") {
+	if _, err := ChooseZone(zones, "app.example.org", "lab-zone"); err == nil || !strings.Contains(err.Error(), "is not in the zone lab-zone") {
 		t.Fatalf("ChooseZone(wrong --managed-zone) = %v", err)
 	}
-	if _, err := ChooseZone(zones, "app.example.com", ""); err == nil || !strings.Contains(err.Error(), "no managed zone") {
+	if _, err := ChooseZone(zones, "app.example.com", ""); err == nil || !strings.Contains(err.Error(), "no zone the host's login reaches there serves app.example.com; it reaches: ") || !strings.Contains(err.Error(), "lab-private (lab.example.org, private)") {
 		t.Fatalf("ChooseZone(unserved) = %v", err)
 	}
-	if _, err := ChooseZone(zones, "app.example.org", "nope"); err == nil || !strings.Contains(err.Error(), "does not exist") {
+	if _, err := ChooseZone(nil, "app.example.org", ""); err == nil || !strings.Contains(err.Error(), "it reaches: no zone at all") {
+		t.Fatalf("ChooseZone(no zones) = %v", err)
+	}
+	if _, err := ChooseZone(zones, "app.example.org", "nope"); err == nil || !strings.Contains(err.Error(), "the zone nope is not among those") {
 		t.Fatalf("ChooseZone(unknown zone) = %v", err)
 	}
 }
 
 func TestRemaining(t *testing.T) {
 	f := newFakeCloudDNS(t)
-	remaining, err := Remaining(f.client(), []Tracked{
+	remaining, err := Remaining(func(string) (Provider, error) { return f.client(), nil }, []Tracked{
 		{Provider: ProviderCloudDNS, Project: "example-project", ManagedZone: "test-zone", Name: "lab.example.org", Type: "A"},
 		{Provider: ProviderCloudDNS, Project: "example-project", ManagedZone: "test-zone", Name: "gone.lab.example.org", Type: "A"},
 	})

@@ -1,9 +1,9 @@
 #!/usr/bin/python3
 """Change DNS records through the IsoTTY gateway.
 
-The gateway runs in the host's isotty daemon and calls Cloud DNS with
-the human's gcloud login, under the names pinned in
-.isotty/dns.yaml. No credential enters this VM.
+The gateway runs in the host's isotty daemon and calls the project's DNS
+provider, Cloud DNS or Route 53, with the human's own login there, under
+the names pinned in .isotty/dns.yaml. No credential enters this VM.
 """
 import argparse
 import json
@@ -42,14 +42,19 @@ def call(method, path, body=None, params=None):
 
 def print_records(records):
     for record in records:
-        print(f"{record['name']}\t{record['type']}\t{record['ttl']}\t{' '.join(record['rrdatas'])}")
+        line = f"{record['name']}\t{record['type']}\t{record['ttl']}\t{' '.join(record['rrdatas'])}"
+        if record.get('unmanaged'):
+            # Shown, and not this command's to change.
+            line += f"\t({record['unmanaged']}; not changed by isotty-dns)"
+        print(line)
 
 
 def cmd_status(args):
     status = call('GET', '/status')
     print(f"DNS records change through the isotty gateway ({status['provider']}). This project may change:")
     for zone in status['zones']:
-        print(f"  {zone['project']}/{zone['managed_zone']}: {', '.join(zone['names'])} and the names under them")
+        where = zone.get('hosted_zone') or f"{zone['project']}/{zone['managed_zone']}"
+        print(f"  {where}: {', '.join(zone['names'])} and the names under them")
 
 
 def cmd_list(args):

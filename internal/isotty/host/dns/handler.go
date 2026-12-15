@@ -28,12 +28,12 @@ type ChangeEvent struct {
 // Relay changes records for the VM within the pinned agreement.
 type Relay struct {
 	cfg         ProjectConfig
-	client      *Client
+	client      Provider
 	homeDir     string
 	projectHash string
 }
 
-func NewRelay(cfg ProjectConfig, client *Client, homeDir, projectHash string) *Relay {
+func NewRelay(cfg ProjectConfig, client Provider, homeDir, projectHash string) *Relay {
 	return &Relay{cfg: cfg, client: client, homeDir: homeDir, projectHash: projectHash}
 }
 
@@ -131,7 +131,7 @@ func (r *Relay) list(name string) ([]Record, error) {
 		if !ok {
 			return nil, &RefusedError{Name: name, cfg: r.cfg}
 		}
-		found, err := r.client.List(zone.Project, zone.ManagedZone, name)
+		found, err := r.client.List(zone, name)
 		if err != nil {
 			return nil, err
 		}
@@ -139,7 +139,7 @@ func (r *Relay) list(name string) ([]Record, error) {
 	}
 	for _, zone := range r.cfg.Zones {
 		for _, pinned := range zone.Names {
-			found, err := r.client.List(zone.Project, zone.ManagedZone, pinned)
+			found, err := r.client.List(zone, pinned)
 			if err != nil {
 				return nil, err
 			}
@@ -159,7 +159,7 @@ func (r *Relay) set(record Record) (map[string]any, ChangeEvent, error) {
 		event.Result = "refused"
 		return nil, event, &RefusedError{Name: record.Name, cfg: r.cfg}
 	}
-	event.Zone = zone.Project + "/" + zone.ManagedZone
+	event.Zone = zone.ID()
 	before, err := r.current(zone, record.Name, record.Type)
 	if err != nil {
 		event.Result = err.Error()
@@ -170,14 +170,14 @@ func (r *Relay) set(record Record) (map[string]any, ChangeEvent, error) {
 		event.Before = before.Values()
 		deletions = []Record{*before}
 	}
-	status, err := r.client.Change(zone.Project, zone.ManagedZone, deletions, []Record{record})
+	status, err := r.client.Change(zone, deletions, []Record{record})
 	if err != nil {
 		event.Result = err.Error()
 		return nil, event, err
 	}
 	event.Result = status
 	if before == nil {
-		if err := Track(r.homeDir, r.projectHash, Tracked{Provider: r.cfg.Provider, Project: zone.Project, ManagedZone: zone.ManagedZone, Name: record.Name, Type: record.Type}); err != nil {
+		if err := Track(r.homeDir, r.projectHash, tracked(r.cfg.Provider, zone, record.Name, record.Type)); err != nil {
 			return nil, event, fmt.Errorf("the record was written but noting it for cleanup failed: %w", err)
 		}
 	}
@@ -191,7 +191,7 @@ func (r *Relay) delete(name, rtype string) (map[string]any, ChangeEvent, error) 
 		event.Result = "refused"
 		return nil, event, &RefusedError{Name: name, cfg: r.cfg}
 	}
-	event.Zone = zone.Project + "/" + zone.ManagedZone
+	event.Zone = zone.ID()
 	before, err := r.current(zone, name, rtype)
 	if err != nil {
 		event.Result = err.Error()
@@ -202,25 +202,38 @@ func (r *Relay) delete(name, rtype string) (map[string]any, ChangeEvent, error) 
 		return nil, event, fmt.Errorf("%s %s: %w", rtype, name, errNoRecord)
 	}
 	event.Before = before.Values()
-	status, err := r.client.Change(zone.Project, zone.ManagedZone, []Record{*before}, nil)
+	status, err := r.client.Change(zone, []Record{*before}, nil)
 	if err != nil {
 		event.Result = err.Error()
 		return nil, event, err
 	}
 	event.Result = status
-	if err := Untrack(r.homeDir, r.projectHash, Tracked{Provider: r.cfg.Provider, Project: zone.Project, ManagedZone: zone.ManagedZone, Name: name, Type: rtype}); err != nil {
+	if err := Untrack(r.homeDir, r.projectHash, tracked(r.cfg.Provider, zone, name, rtype)); err != nil {
 		return nil, event, fmt.Errorf("the record was deleted but the cleanup note failed: %w", err)
 	}
 	return map[string]any{"record": before, "status": status}, event, nil
 }
 
+// UnmanagedError reports a record of a kind the relay does not change.
+type UnmanagedError struct{ Record Record }
+
+func (e *UnmanagedError) Error() string {
+	return fmt.Sprintf("%s %s is %s, which isotty-dns does not change; ask the human", e.Record.Type, e.Record.Name, e.Record.Unmanaged)
+}
+
+// current returns the record at the name and type, nil when there is none.
+// One the relay does not change is an error: it is neither replaced nor
+// deleted.
 func (r *Relay) current(zone Zone, name, rtype string) (*Record, error) {
-	records, err := r.client.List(zone.Project, zone.ManagedZone, name)
+	records, err := r.client.List(zone, name)
 	if err != nil {
 		return nil, err
 	}
 	for _, record := range records {
 		if record.Name == name && record.Type == rtype {
+			if record.Unmanaged != "" {
+				return nil, &UnmanagedError{Record: record}
+			}
 			return &record, nil
 		}
 	}
@@ -239,10 +252,13 @@ func decodeBody(w http.ResponseWriter, r *http.Request, out any) bool {
 
 func writeError(w http.ResponseWriter, err error) {
 	var refused *RefusedError
+	var unmanaged *UnmanagedError
 	var api *APIError
 	switch {
 	case errors.As(err, &refused):
 		gateway.WriteError(w, http.StatusForbidden, err.Error())
+	case errors.As(err, &unmanaged):
+		gateway.WriteError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, errNoRecord):
 		gateway.WriteError(w, http.StatusNotFound, err.Error())
 	case errors.As(err, &api):

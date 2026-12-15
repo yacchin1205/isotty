@@ -461,13 +461,16 @@ See [Apps Script design](docs/GAS.md).
 
 DNS:
 
-The agent in the VM can create, change and delete DNS records under the names you pin, through a relay that the host's daemon provides with your gcloud login.
+The agent in the VM can create, change and delete DNS records under the names you pin, in Cloud DNS or in Route 53, through a relay that the host's daemon provides with your gcloud login or your aws CLI.
 The VM never holds a credential, sees only the records under the pinned names, and every change is recorded with the record before and after.
 
 ```bash
-isotty host dns add --project example-project --name lab.example.org
+isotty host dns add --project example-project --name lab.example.org           # Cloud DNS
+isotty host dns add --provider route53 --name lab.example.org [--profile work]  # Route 53
 isotty up
 ```
+
+A project's names are at one of the two. `isotty host dns add --help` tells what the aws identity needs.
 
 The project setting is stored in:
 

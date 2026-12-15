@@ -1,5 +1,6 @@
-// Package dns changes DNS records from the VM through the host's gcloud
-// login, under the names the human pinned. See docs/DNS.md.
+// Package dns changes DNS records from the VM through the host's login at
+// the DNS provider, gcloud's for Cloud DNS and the aws CLI's for Route 53,
+// under the names the human pinned. See docs/DNS.md.
 package dns
 
 import (
@@ -14,22 +15,36 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-const ProviderCloudDNS = "clouddns"
-
-var (
-	projectPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
-	zonePattern    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
-	labelPattern   = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$`)
+const (
+	ProviderCloudDNS = "clouddns"
+	ProviderRoute53  = "route53"
 )
 
-// Zone is one agreement: in this managed zone, the VM may change the
-// records at these names and at every name under them. The record type is
-// part of the ask, not of the agreement: a mistake stays under the name
-// whatever the type, and the audit log carries the type.
+var (
+	projectPattern    = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+	zonePattern       = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
+	hostedZonePattern = regexp.MustCompile(`^[A-Z0-9]{1,32}$`)
+	labelPattern      = regexp.MustCompile(`^[a-z0-9_]([a-z0-9_-]*[a-z0-9_])?$`)
+)
+
+// Zone is one agreement: in this zone, the VM may change the records at
+// these names and at every name under them. The record type is part of
+// the ask, not of the agreement: a mistake stays under the name whatever
+// the type, and the audit log carries the type. A zone of Cloud DNS is a
+// managed zone of a project; one of Route 53 is a hosted zone, by its id.
 type Zone struct {
-	Project     string   `json:"project"`
-	ManagedZone string   `json:"managed_zone"`
+	Project     string   `json:"project,omitempty"`
+	ManagedZone string   `json:"managed_zone,omitempty"`
+	HostedZone  string   `json:"hosted_zone,omitempty"`
 	Names       []string `json:"names"`
+}
+
+// ID is the zone as the audit log and the messages name it.
+func (z Zone) ID() string {
+	if z.HostedZone != "" {
+		return z.HostedZone
+	}
+	return z.Project + "/" + z.ManagedZone
 }
 
 // ProjectConfig names the DNS provider the project's zones live at and the
@@ -101,15 +116,15 @@ func ValidateProjectConfig(cfg ProjectConfig) error {
 }
 
 func (c ProjectConfig) validate() error {
-	if c.Provider != ProviderCloudDNS {
-		return fmt.Errorf("provider %q is not supported; only %s is", c.Provider, ProviderCloudDNS)
+	if c.Provider != ProviderCloudDNS && c.Provider != ProviderRoute53 {
+		return fmt.Errorf("provider %q is not supported; %s and %s are", c.Provider, ProviderCloudDNS, ProviderRoute53)
 	}
 	if len(c.Zones) == 0 {
 		return errors.New("zones must name at least one zone")
 	}
 	seen := map[string]bool{}
 	for _, zone := range c.Zones {
-		if err := zone.validate(); err != nil {
+		if err := zone.validate(c.Provider); err != nil {
 			return err
 		}
 		for _, name := range zone.Names {
@@ -122,15 +137,27 @@ func (c ProjectConfig) validate() error {
 	return nil
 }
 
-func (z Zone) validate() error {
-	if !projectPattern.MatchString(z.Project) {
-		return fmt.Errorf("invalid project %q", z.Project)
-	}
-	if !zonePattern.MatchString(z.ManagedZone) {
-		return fmt.Errorf("invalid managed zone %q", z.ManagedZone)
+func (z Zone) validate(provider string) error {
+	if provider == ProviderRoute53 {
+		if !hostedZonePattern.MatchString(z.HostedZone) {
+			return fmt.Errorf("invalid hosted zone %q", z.HostedZone)
+		}
+		if z.Project != "" || z.ManagedZone != "" {
+			return fmt.Errorf("hosted zone %s names a project or a managed zone, which are Cloud DNS's", z.HostedZone)
+		}
+	} else {
+		if !projectPattern.MatchString(z.Project) {
+			return fmt.Errorf("invalid project %q", z.Project)
+		}
+		if !zonePattern.MatchString(z.ManagedZone) {
+			return fmt.Errorf("invalid managed zone %q", z.ManagedZone)
+		}
+		if z.HostedZone != "" {
+			return fmt.Errorf("managed zone %s names a hosted zone, which is Route 53's", z.ManagedZone)
+		}
 	}
 	if len(z.Names) == 0 {
-		return fmt.Errorf("managed zone %s names no record name", z.ManagedZone)
+		return fmt.Errorf("zone %s names no record name", z.ID())
 	}
 	for _, name := range z.Names {
 		if err := ValidateName(name); err != nil {
@@ -181,7 +208,7 @@ func (c ProjectConfig) Allows(name string) (Zone, bool) {
 // agreement for it yet.
 func (c *ProjectConfig) Put(zone Zone) {
 	for i, existing := range c.Zones {
-		if existing.Project == zone.Project && existing.ManagedZone == zone.ManagedZone {
+		if existing.ID() == zone.ID() {
 			for _, name := range zone.Names {
 				if !slices.Contains(existing.Names, name) {
 					existing.Names = append(existing.Names, name)
@@ -219,21 +246,21 @@ func (c ProjectConfig) sorted() []Zone {
 		zones[i] = zone
 	}
 	slices.SortFunc(zones, func(a, b Zone) int {
-		return strings.Compare(a.Project+"/"+a.ManagedZone, b.Project+"/"+b.ManagedZone)
+		return strings.Compare(a.ID(), b.ID())
 	})
 	return zones
 }
 
 func (c ProjectConfig) equal(other ProjectConfig) bool {
 	return c.Provider == other.Provider && slices.EqualFunc(c.sorted(), other.sorted(), func(a, b Zone) bool {
-		return a.Project == b.Project && a.ManagedZone == b.ManagedZone && slices.Equal(a.Names, b.Names)
+		return a.Project == b.Project && a.ManagedZone == b.ManagedZone && a.HostedZone == b.HostedZone && slices.Equal(a.Names, b.Names)
 	})
 }
 
 func (c ProjectConfig) summary() string {
 	var parts []string
 	for _, zone := range c.sorted() {
-		parts = append(parts, fmt.Sprintf("%s/%s: %s", zone.Project, zone.ManagedZone, strings.Join(zone.Names, ",")))
+		parts = append(parts, fmt.Sprintf("%s: %s", zone.ID(), strings.Join(zone.Names, ",")))
 	}
 	return c.Provider + " " + strings.Join(parts, "; ")
 }

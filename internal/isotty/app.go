@@ -202,6 +202,7 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host gas clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host gas show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host dns add --project <id> --name <record name>... [--managed-zone <name>]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host dns add --provider route53 --name <record name>... [--profile <name>] [--hosted-zone <id>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host dns remove --name <record name>")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host dns show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host children enable [--machine-type <type>]... [--max <n>] [--boot-disk-size <size>] [--expose <port>]...")
@@ -1051,14 +1052,23 @@ func (a *App) xcodeHandler(cfg xcode.ProjectConfig, projectHash string, files *b
 	}), nil
 }
 
-// dnsHandler changes records with the host's gcloud login within the
-// pinned names, recording every change and refusal in the VM event log.
+// dnsHandler changes records with the host's login at the project's DNS
+// provider within the pinned names, recording every change and refusal in
+// the VM event log.
 func (a *App) dnsHandler(cfg dns.ProjectConfig, projectHash string, record func(runtimecfg.VMEventRecord) error) (http.Handler, error) {
 	homeDir, err := isottyHome()
 	if err != nil {
 		return nil, err
 	}
-	relay := dns.NewRelay(cfg, dns.NewClient(), homeDir, projectHash)
+	host, err := dns.LoadHostConfig(homeDir, projectHash)
+	if err != nil {
+		return nil, err
+	}
+	provider, err := dns.NewProvider(cfg.Provider, host)
+	if err != nil {
+		return nil, err
+	}
+	relay := dns.NewRelay(cfg, provider, homeDir, projectHash)
 	return dns.Handler(relay, func(event dns.ChangeEvent) error {
 		vmEvent, err := runtimecfg.NewDNSVMEvent(projectHash, event.Operation, event.Zone, event.Name, event.Type, event.Before, event.After, event.Result)
 		if err != nil {
@@ -1506,7 +1516,11 @@ func (a *App) warnDNSRecords(projectHash string) error {
 	if err != nil || len(tracked) == 0 {
 		return err
 	}
-	remaining, err := dns.Remaining(dns.NewClient(), tracked)
+	host, err := dns.LoadHostConfig(homeDir, projectHash)
+	if err != nil {
+		return err
+	}
+	remaining, err := dns.Remaining(func(provider string) (dns.Provider, error) { return dns.NewProvider(provider, host) }, tracked)
 	if err != nil {
 		return err
 	}
