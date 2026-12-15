@@ -172,8 +172,8 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host dir show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore enable --key <AuthKey_XXXX.p8> --key-id <key id> [--profile <name>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore disable [--profile <name>]")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore add <bundle-id>... [--profile <name>]")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore remove <bundle-id>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore add <bundle-id>... [--profile <name>] [--approve]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore remove <bundle-id>... [--approve]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine login <url>")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine add --project <identifier>... [--approve]")
@@ -880,7 +880,7 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 		services = append(services, "Redmine")
 	}
 	if appstoreCfg != nil {
-		handler, err := a.appstoreHandler(*appstoreCfg, projectHash, record)
+		handler, err := a.appstoreHandler(*appstoreCfg, conn, projectHash)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -1202,8 +1202,10 @@ func (a *App) redmineHandler(cfg redmine.ProjectConfig, conn vmcfg.GCPConnection
 }
 
 // appstoreHandler relays reads of the pinned apps on App Store Connect with
-// the key kept on the host, recording every read in the VM event log.
-func (a *App) appstoreHandler(cfg appstore.ProjectConfig, projectHash string, record func(runtimecfg.VMEventRecord) error) (http.Handler, error) {
+// the key kept on the host, every answer recorded in the VM event log
+// before the VM gets it, and what was told App Review filtered first, over
+// stdin as the Redmine relay's are.
+func (a *App) appstoreHandler(cfg appstore.ProjectConfig, conn vmcfg.GCPConnection, projectHash string) (http.Handler, error) {
 	homeDir, err := isottyHome()
 	if err != nil {
 		return nil, err
@@ -1212,13 +1214,32 @@ func (a *App) appstoreHandler(cfg appstore.ProjectConfig, projectHash string, re
 	if err != nil {
 		return nil, err
 	}
-	return appstore.Handler(cfg, appstore.NewAPI(key), func(target string) error {
-		event, err := runtimecfg.NewRelayVMEvent(projectHash, "appstore-read", target, "", nil)
+	record := func(delivery appstore.Delivery) error {
+		marks, err := json.Marshal(delivery.Marks)
 		if err != nil {
 			return err
 		}
-		return record(event)
-	}), nil
+		eventType := "appstore-read"
+		if delivery.Withheld {
+			eventType = "appstore-withheld"
+		}
+		event, err := runtimecfg.NewRelayVMEvent(projectHash, eventType, delivery.Target, delivery.Content, marks)
+		if err != nil {
+			return err
+		}
+		event.Reviewed = delivery.Reviewed
+		event.Reviewer, event.ReviewerScore = delivery.Reviewer, delivery.Score
+		data, err := json.Marshal(event)
+		if err != nil {
+			return err
+		}
+		return vmcfg.RunGCPRemoteCommandWithInput(conn, runtimecfg.VMEventInputCommand(), bytes.NewReader(data))
+	}
+	handler, err := appstore.Handler(cfg, appstore.NewAPI(key), redact.GitleaksConfigPath(homeDir), review.For(homeDir, projectHash), record)
+	if err != nil {
+		return nil, fmt.Errorf("appstore: %w", err)
+	}
+	return handler, nil
 }
 
 // dirHandler relays reads of the directories of this host that are named

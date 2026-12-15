@@ -31,6 +31,9 @@ const DefaultProfile = "default"
 type ProjectConfig struct {
 	Profile string   `json:"profile"`
 	Apps    []string `json:"apps,omitempty"`
+	// Approve hands the VM what was told App Review without the human's
+	// review. The other reads hold no one's words and wait for none.
+	Approve bool `json:"approve,omitempty"`
 }
 
 var profilePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
@@ -96,7 +99,11 @@ func (c *ProjectConfig) Delete(bundle string) bool {
 }
 
 func (c ProjectConfig) summary() string {
-	return "profile " + c.Profile + ": " + strings.Join(c.Apps, ", ")
+	summary := "profile " + c.Profile + ": " + strings.Join(c.Apps, ", ")
+	if c.Approve {
+		summary += ", review notes approved without review"
+	}
+	return summary
 }
 
 func ProjectConfigPath(projectPath string) string {

@@ -23,6 +23,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yazawa/isotty/internal/isotty/host/review"
 )
 
 // fakeStore stands in for App Store Connect. It takes a request only with
@@ -134,6 +136,12 @@ func (f *fakeStore) serve(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusForbidden)
 		body = strings.TrimPrefix(body, "403 ")
 	}
+	// The two forms of a product page test are not included together.
+	if include := r.URL.Query().Get("include"); strings.Contains(include, "appStoreVersionExperiment,") && strings.Contains(include, "appStoreVersionExperimentV2") {
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"errors":[{"code":"PARAMETER_ERROR.INVALID","title":"A parameter has an invalid value","detail":"You cannot include appStoreVersionExperiment and appStoreVersionExperimentV2 at the same time because they reference different versions of the same type."}]}`)
+		return
+	}
 	// A relationship names its object only when the request includes it.
 	if r.URL.Path == "/v1/reviewSubmissions" && r.URL.Query().Get("include") != "appStoreVersionForReview" {
 		body = strings.ReplaceAll(body, `"appStoreVersionForReview":{"data":`, `"appStoreVersionForReview":{"links":`)
@@ -156,13 +164,31 @@ func urlUnescape(s string) (string, error) {
 type testRelay struct {
 	store   *fakeStore
 	server  *httptest.Server
+	reviews *review.Queue
 	mu      sync.Mutex
-	records []string
+	records []Delivery
+}
+
+// targets are the reads recorded so far.
+func (tr *testRelay) targets() []string {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	targets := make([]string, len(tr.records))
+	for i, d := range tr.records {
+		targets[i] = d.Target
+	}
+	return targets
 }
 
 func newTestRelay(t *testing.T) *testRelay {
+	return newTestRelayApproving(t, false)
+}
+
+// newTestRelayApproving is a relay whose project approved what was told
+// App Review in advance, or did not.
+func newTestRelayApproving(t *testing.T, approve bool) *testRelay {
 	t.Helper()
-	tr := &testRelay{store: newFakeStore(t)}
+	tr := &testRelay{store: newFakeStore(t), reviews: review.For(t.TempDir(), "p")}
 	tr.store.answers["/v1/apps"] = `{"data":[
 		{"type":"apps","id":"A0","attributes":{"bundleId":"com.example.app.widget"}},
 		{"type":"apps","id":"A1","attributes":{"bundleId":"com.example.app"}}],"links":{}}`
@@ -176,9 +202,10 @@ func newTestRelay(t *testing.T) *testRelay {
 		{"type":"appStoreVersionLocalizations","id":"L1","attributes":{"locale":"en-US","whatsNew":"Bug fixes."}}],"links":{}}`
 	tr.store.answers["/v1/appStoreVersions/V2/build"] = `{"data":{"type":"builds","id":"B1","attributes":{"version":"2026121501","processingState":"VALID","uploadedDate":"2026-12-15T01:00:00Z","expirationDate":"2027-03-15T01:00:00Z","expired":false,"buildAudienceType":"APP_STORE_ELIGIBLE"}}}`
 	tr.store.answers["/v1/reviewSubmissions"] = `{"data":[
-		{"type":"reviewSubmissions","id":"R0","attributes":{"state":"COMPLETE","submittedDate":"2026-10-07T03:00:00Z"},"relationships":{"appStoreVersionForReview":{"data":{"type":"appStoreVersions","id":"V1"}}}},
-		{"type":"reviewSubmissions","id":"R1","attributes":{"state":"UNRESOLVED_ISSUES","submittedDate":"2026-12-15T03:00:00Z"},"relationships":{"appStoreVersionForReview":{"data":{"type":"appStoreVersions","id":"V2"}}}},
-		{"type":"reviewSubmissions","id":"R2","attributes":{"state":"WAITING_FOR_REVIEW","submittedDate":"2026-12-15T05:00:00Z"},"relationships":{"appStoreVersionForReview":{"data":{"type":"appStoreVersions","id":"V2"}}}}],"links":{}}`
+		{"type":"reviewSubmissions","id":"R0","attributes":{"platform":"IOS","state":"COMPLETE","submittedDate":"2026-10-07T03:00:00Z"},"relationships":{"appStoreVersionForReview":{"data":{"type":"appStoreVersions","id":"V1"}}}},
+		{"type":"reviewSubmissions","id":"R1","attributes":{"platform":"IOS","state":"UNRESOLVED_ISSUES","submittedDate":"2026-12-15T03:00:00Z"},"relationships":{"appStoreVersionForReview":{"data":{"type":"appStoreVersions","id":"V2"}}}},
+		{"type":"reviewSubmissions","id":"R2","attributes":{"platform":"IOS","state":"WAITING_FOR_REVIEW","submittedDate":"2026-12-15T05:00:00Z"},"relationships":{"appStoreVersionForReview":{"data":{"type":"appStoreVersions","id":"V2"}}}}],
+		"included":[{"type":"appStoreVersions","id":"V1","attributes":{"versionString":"2026.10.7"}},{"type":"appStoreVersions","id":"V2","attributes":{"versionString":"2026.12.15"}}],"links":{}}`
 	tr.store.answers["/v1/builds"] = `{"data":[{"type":"builds","id":"B1",
 		"attributes":{"version":"2026121501","processingState":"VALID","uploadedDate":"2026-12-15T01:00:00Z","expired":false},
 		"relationships":{"buildBetaDetail":{"data":{"type":"buildBetaDetails","id":"B1"}},"betaAppReviewSubmission":{"data":null},
@@ -189,12 +216,30 @@ func newTestRelay(t *testing.T) *testRelay {
 			{"type":"betaGroups","id":"G2","attributes":{"name":"Friends","isInternalGroup":false}},
 			{"type":"betaGroups","id":"G9","attributes":{"name":"Of another build","isInternalGroup":false}},
 			{"type":"appStoreVersions","id":"V2","attributes":{"platform":"IOS","versionString":"2026.12.15","appVersionState":"WAITING_FOR_REVIEW"}}],"links":{}}`
-	handler := Handler(ProjectConfig{Apps: []string{"com.example.app"}}, tr.store.api(), func(target string) error {
+	tr.store.answers["/v1/reviewSubmissions/R0/items"] = `{"data":[
+		{"type":"reviewSubmissionItems","id":"I0","attributes":{"state":"APPROVED"},"relationships":{"appStoreVersion":{"data":{"type":"appStoreVersions","id":"V1"}},"appEvent":{"data":null}}}],
+		"included":[{"type":"appStoreVersions","id":"V1","attributes":{"versionString":"2026.10.7"}}],"links":{}}`
+	tr.store.answers["/v1/reviewSubmissions/R1/items"] = `{"data":[
+		{"type":"reviewSubmissionItems","id":"I1","attributes":{"state":"REJECTED"},"relationships":{"appStoreVersion":{"data":{"type":"appStoreVersions","id":"V2"}}}},
+		{"type":"reviewSubmissionItems","id":"I2","attributes":{"state":"ACCEPTED"},"relationships":{"appEvent":{"data":{"type":"appEvents","id":"E1"}}}}],
+		"included":[{"type":"appStoreVersions","id":"V2","attributes":{"versionString":"2026.12.15"}}],"links":{}}`
+	tr.store.answers["/v1/reviewSubmissions/R2/items"] = `{"data":[
+		{"type":"reviewSubmissionItems","id":"I3","attributes":{"state":"READY_FOR_REVIEW"},"relationships":{"appStoreVersion":{"data":{"type":"appStoreVersions","id":"V2"}}}}],
+		"included":[{"type":"appStoreVersions","id":"V2","attributes":{"versionString":"2026.12.15"}}],"links":{}}`
+	tr.store.answers["/v1/appStoreVersions/V2/appStoreReviewDetail"] = `{"data":{"type":"appStoreReviewDetails","id":"D2",
+		"attributes":{"contactFirstName":"Taro","contactLastName":"Yamada","contactPhone":"+81 90-1234-5678","contactEmail":"taro@example.com",
+			"demoAccountName":"reviewer","demoAccountRequired":true,"notes":"Sign in with the demo account. Questions to taro@example.com."},
+		"relationships":{"appStoreReviewAttachments":{"data":[{"type":"appStoreReviewAttachments","id":"F1"}]}}},
+		"included":[{"type":"appStoreReviewAttachments","id":"F1","attributes":{"fileName":"how-to-pair.mov","fileSize":1048576}}]}`
+	handler, err := Handler(ProjectConfig{Apps: []string{"com.example.app"}, Approve: approve}, tr.store.api(), "", tr.reviews, func(d Delivery) error {
 		tr.mu.Lock()
 		defer tr.mu.Unlock()
-		tr.records = append(tr.records, target)
+		tr.records = append(tr.records, d)
 		return nil
 	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	tr.server = httptest.NewServer(handler)
 	t.Cleanup(tr.server.Close)
 	return tr
@@ -216,7 +261,7 @@ func (tr *testRelay) get(t *testing.T, path string) (int, string) {
 
 func TestRelayReads(t *testing.T) {
 	tr := newTestRelay(t)
-	if status, body := tr.get(t, "/status"); status != 200 || !strings.Contains(body, `"apps":["com.example.app"]`) {
+	if status, body := tr.get(t, "/status"); status != 200 || !strings.Contains(body, `"apps":["com.example.app"]`) || !strings.Contains(body, `"review":true`) {
 		t.Fatalf("status = %d %s", status, body)
 	}
 
@@ -253,8 +298,8 @@ func TestRelayReads(t *testing.T) {
 		"/com.example.app/version?platform=ios&version=2026.12.15",
 		"/com.example.app/build?platform=ios&version=2026.12.15&build=2026121501",
 	}
-	if !slices.Equal(tr.records, want) {
-		t.Fatalf("recorded %q, want %q", tr.records, want)
+	if got := tr.targets(); !slices.Equal(got, want) {
+		t.Fatalf("recorded %q, want %q", got, want)
 	}
 }
 
@@ -302,15 +347,18 @@ func TestRelayRefusals(t *testing.T) {
 	if status, body := tr.get(t, "/com.example.app/build?platform=ios&version=1.0&build=7"); status != 502 || !strings.Contains(body, "answered 403") || !strings.Contains(body, "does not allow this request") {
 		t.Errorf("forbidden = %d %s", status, body)
 	}
-	if len(tr.records) != 0 {
-		t.Errorf("a refused read was recorded: %q", tr.records)
+	if got := tr.targets(); len(got) != 0 {
+		t.Errorf("a refused read was recorded: %q", got)
 	}
 }
 
 // A read that cannot be recorded is not handed over.
 func TestRelayHandsNothingOverUnrecorded(t *testing.T) {
 	tr := newTestRelay(t)
-	handler := Handler(ProjectConfig{Apps: []string{"com.example.app"}}, tr.store.api(), func(string) error { return os.ErrPermission })
+	handler, err := Handler(ProjectConfig{Apps: []string{"com.example.app"}}, tr.store.api(), "", tr.reviews, func(Delivery) error { return os.ErrPermission })
+	if err != nil {
+		t.Fatal(err)
+	}
 	server := httptest.NewServer(handler)
 	defer server.Close()
 	res, err := http.Get(server.URL + "/com.example.app/versions")
@@ -324,11 +372,134 @@ func TestRelayHandsNothingOverUnrecorded(t *testing.T) {
 	}
 }
 
+// The submissions to App Review come the newest first, each with what it
+// held and how each item fared; who submitted is not among it.
+func TestSubmissions(t *testing.T) {
+	tr := newTestRelay(t)
+	status, body := tr.get(t, "/com.example.app/reviews?platform=ios")
+	var answer struct {
+		Submissions []Submission `json:"submissions"`
+		Total       int          `json:"total"`
+	}
+	if err := json.Unmarshal([]byte(body), &answer); status != 200 || err != nil {
+		t.Fatalf("reviews = %d %s (%v)", status, body, err)
+	}
+	if answer.Total != 3 || len(answer.Submissions) != 3 {
+		t.Fatalf("reviews = %s", body)
+	}
+	newest, rejected, oldest := answer.Submissions[0], answer.Submissions[1], answer.Submissions[2]
+	if newest.State != "WAITING_FOR_REVIEW" || newest.Version != "2026.12.15" || newest.Platform != "ios" {
+		t.Errorf("the newest = %+v", newest)
+	}
+	if rejected.State != "UNRESOLVED_ISSUES" || len(rejected.Items) != 2 ||
+		rejected.Items[0] != (SubmissionItem{Kind: "appStoreVersion", State: "REJECTED", Version: "2026.12.15"}) ||
+		rejected.Items[1] != (SubmissionItem{Kind: "appEvent", State: "ACCEPTED"}) {
+		t.Errorf("the rejected one = %+v", rejected)
+	}
+	if oldest.State != "COMPLETE" || oldest.Version != "2026.10.7" || len(oldest.Items) != 1 || oldest.Items[0].State != "APPROVED" {
+		t.Errorf("the oldest = %+v", oldest)
+	}
+	// Each submission's items are a request of their own, so only as many
+	// as asked for are read, and the rest are counted.
+	status, body = tr.get(t, "/com.example.app/reviews?limit=1")
+	if err := json.Unmarshal([]byte(body), &answer); status != 200 || err != nil || answer.Total != 3 || len(answer.Submissions) != 1 || answer.Submissions[0].State != "WAITING_FOR_REVIEW" {
+		t.Fatalf("reviews with a limit = %d %s (%v)", status, body, err)
+	}
+	if status, body := tr.get(t, "/com.example.app/reviews?limit=0"); status != 400 || !strings.Contains(body, "limit must be") {
+		t.Fatalf("reviews with no limit = %d %s", status, body)
+	}
+}
+
+// What was told App Review waits for the human as a mail does: told at
+// once, then delivered to the read that asks again once they approve. The
+// notes go through the filter; who to call is told only as being there.
+func TestReviewNotesWaitForTheHumansReview(t *testing.T) {
+	tr := newTestRelay(t)
+	const path = "/com.example.app/review-notes?platform=ios&version=2026.12.15"
+	if status, body := tr.get(t, path); status != http.StatusConflict || !strings.Contains(body, "ask the human now") {
+		t.Fatalf("first read = %d %s", status, body)
+	}
+	pending := tr.reviews.Pending()
+	if len(pending) != 1 {
+		t.Fatalf("pending = %+v", pending)
+	}
+	shown, err := tr.reviews.Show(pending[0].ID)
+	if err != nil || !strings.Contains(shown.Display, "Questions to [email].") || !strings.Contains(shown.Display, "how-to-pair.mov") {
+		t.Fatalf("shown = %+v, %v", shown, err)
+	}
+	done := make(chan string)
+	go func() {
+		_, body := tr.get(t, path)
+		done <- body
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if err := tr.reviews.Decide(pending[0].ID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	body := <-done
+	var notes ReviewNotes
+	if err := json.Unmarshal([]byte(body), &notes); err != nil {
+		t.Fatalf("after the approval: %s (%v)", body, err)
+	}
+	if notes.Notes != "Sign in with the demo account. Questions to [email]." || !notes.DemoAccountRequired || !notes.DemoAccountSet || !notes.ContactSet ||
+		len(notes.Attachments) != 1 || notes.Attachments[0] != (Attachment{Name: "how-to-pair.mov", Size: 1048576}) {
+		t.Fatalf("notes = %s", body)
+	}
+	for _, kept := range []string{"Taro", "Yamada", "1234", "taro@example.com", "reviewer"} {
+		if strings.Contains(body, kept) {
+			t.Errorf("the answer holds %q: %s", kept, body)
+		}
+	}
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	last := tr.records[len(tr.records)-1]
+	if !last.Reviewed || last.Target != path || !strings.Contains(last.Content, "[email]") || len(last.Marks) != 1 || last.Marks[0].Field != "notes" {
+		t.Fatalf("record = %+v", last)
+	}
+}
+
+// A project that approved it in advance gets it at once; the password of
+// the demo account is not asked of App Store Connect either way.
+func TestReviewNotesApprovedInAdvance(t *testing.T) {
+	tr := newTestRelayApproving(t, true)
+	if status, body := tr.get(t, "/status"); status != 200 || !strings.Contains(body, `"review":false`) {
+		t.Fatalf("status = %d %s", status, body)
+	}
+	status, body := tr.get(t, "/com.example.app/review-notes?platform=ios&version=2026.12.15")
+	if status != 200 || !strings.Contains(body, "[email]") {
+		t.Fatalf("notes = %d %s", status, body)
+	}
+	if len(tr.reviews.Pending()) != 0 {
+		t.Fatal("an approved read waits for review")
+	}
+	tr.store.mu.Lock()
+	for _, claims := range tr.store.claims {
+		if scope := claims["scope"].([]any)[0].(string); strings.Contains(scope, "demoAccountPassword") {
+			t.Errorf("the password was asked for: %s", scope)
+		}
+	}
+	tr.store.mu.Unlock()
+	for _, c := range []struct {
+		path   string
+		status int
+		says   string
+	}{
+		{"/com.example.other/review-notes?platform=ios&version=1.0", 403, "isotty host appstore add com.example.other"},
+		{"/com.example.app/review-notes?platform=ios", 400, "version must be"},
+		{"/com.example.app/review-notes?platform=ios&version=9.9", 404, "no such version"},
+		{"/com.example.app/review-notes?platform=ios&version=2026.10.7", 404, "nothing that was told App Review"},
+	} {
+		if status, body := tr.get(t, c.path); status != c.status || !strings.Contains(body, c.says) {
+			t.Errorf("%s = %d %s, want %d with %q", c.path, status, body, c.status, c.says)
+		}
+	}
+}
+
 func TestClient(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not available")
 	}
-	tr := newTestRelay(t)
+	tr := newTestRelayApproving(t, true)
 	port := strings.TrimPrefix(tr.server.URL, "http://127.0.0.1:")
 	if _, err := strconv.Atoi(port); err != nil {
 		t.Fatalf("test relay URL %s has no port", tr.server.URL)
@@ -369,6 +540,21 @@ func TestClient(t *testing.T) {
 		if code != 0 || !strings.Contains(out, want) {
 			t.Fatalf("build lacks %q: %d\n%s", want, code, out)
 		}
+	}
+	out, code = run("reviews", "--platform", "ios", "--limit", "2")
+	for _, want := range []string{"ios\t2026.12.15\tWAITING_FOR_REVIEW\t2026-12-15T05:00:00Z", "    appStoreVersion 2026.12.15: REJECTED", "    appEvent: ACCEPTED", "2 of 3 submissions, the newest; --limit 3 for all"} {
+		if code != 0 || !strings.Contains(out, want) {
+			t.Fatalf("reviews lacks %q: %d\n%s", want, code, out)
+		}
+	}
+	out, code = run("review-notes", "2026.12.15", "--platform", "ios")
+	for _, want := range []string{"ios 2026.12.15: WAITING_FOR_REVIEW", "demo account: required, set", "contact: set", "attachment: how-to-pair.mov (1048576 bytes)", "Questions to [email]."} {
+		if code != 0 || !strings.Contains(out, want) {
+			t.Fatalf("review-notes lacks %q: %d\n%s", want, code, out)
+		}
+	}
+	if out, code := run("status"); code != 0 || !strings.Contains(out, "review: none") {
+		t.Fatalf("status of an approving project: %d\n%s", code, out)
 	}
 	if out, code := run("versions", "--app", "com.example.other"); code == 0 || !strings.Contains(out, "isotty host appstore add com.example.other") {
 		t.Fatalf("unpinned app: %d\n%s", code, out)

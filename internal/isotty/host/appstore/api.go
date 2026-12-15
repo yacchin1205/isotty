@@ -238,26 +238,27 @@ func (a *API) pages(ctx context.Context, limit int, all bool, path string, param
 	return data, included, nil
 }
 
-// one reads a single object; it is nil when App Store Connect has none
-// there, which it tells with an empty answer or with 404.
-func (a *API) one(ctx context.Context, path string, params ...param) (*resource, error) {
+// one reads a single object, and what the answer includes; the object is
+// nil when App Store Connect has none there, which it tells with an empty
+// answer or with 404.
+func (a *API) one(ctx context.Context, path string, params ...param) (*resource, []resource, error) {
 	token, err := a.token(path, params)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	doc, err := a.fetch(ctx, token, a.address(path, params))
 	if apiErr, ok := err.(*APIError); ok && apiErr.Status == http.StatusNotFound {
-		return nil, nil
+		return nil, nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(doc.Data) == 0 || string(doc.Data) == "null" {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var item resource
 	if err := json.Unmarshal(doc.Data, &item); err != nil {
-		return nil, fmt.Errorf("parse App Store Connect's answer to %s: %w", path, err)
+		return nil, nil, fmt.Errorf("parse App Store Connect's answer to %s: %w", path, err)
 	}
-	return &item, nil
+	return &item, doc.Included, nil
 }

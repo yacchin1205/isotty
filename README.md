@@ -538,7 +538,7 @@ See [Xcode design](docs/XCODE.md).
 
 App Store Connect:
 
-The agent in the VM can read App Store Connect for the apps you name: the versions on the App Store and their states, the "What's New" of a version in each language, where its review stands, and whether an uploaded build was processed and where it stands in TestFlight. It is read only; the API key stays on the host.
+The agent in the VM can read App Store Connect for the apps you name: the versions on the App Store and their states, the "What's New" of a version in each language, where its review stands, whether an uploaded build was processed and where it stands in TestFlight, the submissions to App Review so far, and what you told App Review for a version. It is read only; the API key stays on the host. What you told App Review is filtered as Redmine's and Gmail's answers are, never with the contact or the demo account in it, and waits for you in `isotty review` unless you named the app with `--approve`.
 
 ```bash
 isotty host appstore enable --key ~/Downloads/AuthKey_ABC123DEFG.p8 --key-id ABC123DEFG   # once per host
@@ -557,6 +557,8 @@ Inside the VM:
 ```bash
 isotty-appstore version --platform ios
 isotty-appstore build 2026.12.15 2026121501 --platform ios
+isotty-appstore reviews
+isotty-appstore review-notes 2026.10.7 --platform ios
 ```
 
 See [App Store Connect design](docs/APPSTORE.md).
