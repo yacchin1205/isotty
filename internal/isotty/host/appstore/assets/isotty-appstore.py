@@ -6,7 +6,12 @@ The relay runs in the host's isotty daemon and is reachable only while
 the host is awake and online. It reads the versions and the builds of the
 apps pinned in .isotty/appstore.yaml with the API key kept on the host,
 read only: nothing is created, changed or submitted. The key is not in
-this VM.
+this VM. What the human told App Review for a version is filtered on the
+host: names, e-mail addresses, phone numbers, secrets, IP addresses and
+domain names in it are [name], [email], [phone], [secret], [ip] and
+[domain], and the words the human hid are [hidden]. Unless the project
+approved it in advance, the human reviews that answer on the host before
+it comes back.
 """
 import argparse
 import json
@@ -26,12 +31,16 @@ UNREACHABLE = (
 PLATFORMS = ['ios', 'macos', 'tvos', 'visionos']
 
 
+# A read may wait this long on the host for the human's review.
+REVIEW_WAIT = 600
+
+
 def api(path, params=None):
     url = RELAY + path
     if params:
         url += '?' + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
     try:
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=300) as res:
+        with urllib.request.urlopen(urllib.request.Request(url), timeout=REVIEW_WAIT + 60) as res:
             return json.loads(res.read())
     except urllib.error.HTTPError as e:
         raise SystemExit('isotty-appstore: ' + describe_http_error(e))
@@ -75,10 +84,15 @@ def show(args, answer, render):
 
 
 def cmd_status(_args):
+    status = api('/status')
     print('apps:')
-    for name in apps():
+    for name in status['apps']:
         print(f'  {name}')
-    print('read only: versions, version, build')
+    print('read only: versions, version, build, reviews, review-notes')
+    if status['review']:
+        print('review: review-notes waits until the human approves it in `isotty review` on the host')
+    else:
+        print('review: none')
 
 
 def version_line(v):
@@ -154,6 +168,29 @@ def cmd_build(args):
     show(args, api(app_path(args, '/build'), {'platform': args.platform, 'version': args.version, 'build': args.build}), render)
 
 
+def cmd_reviews(args):
+    def render(answer):
+        for s in answer['submissions']:
+            print(f"{s['platform']}\t{s.get('version', '-')}\t{s['state']}\t{s.get('submitted', 'not submitted')}")
+            for item in s['items']:
+                print(f"    {item['kind']}" + (f" {item['version']}" if item.get('version') else '') + f": {item['state']}")
+        if answer['total'] > len(answer['submissions']):
+            print(f"{len(answer['submissions'])} of {answer['total']} submissions, the newest; --limit {answer['total']} for all")
+    show(args, api(app_path(args, '/reviews'), {'platform': args.platform, 'limit': args.limit}), render)
+
+
+def cmd_review_notes(args):
+    def render(n):
+        print(f"{n['platform']} {n['version']}: {n['state']}")
+        print(f"demo account: {'required' if n['demo_account_required'] else 'not required'}, {'set' if n['demo_account_set'] else 'not set'}")
+        print(f"contact: {'set' if n['contact_set'] else 'not set'}")
+        for a in n['attachments']:
+            print(f"attachment: {a['name']} ({a['size']} bytes)")
+        print('\n== Notes for App Review')
+        print(n['notes'] if n['notes'] else '(empty)')
+    show(args, api(app_path(args, '/review-notes'), {'platform': args.platform, 'version': args.version}), render)
+
+
 def main():
     parser = argparse.ArgumentParser(prog='isotty-appstore', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -180,6 +217,18 @@ def main():
     p.add_argument('build', help='the build number, such as 2026121501')
     p.add_argument('--platform', choices=PLATFORMS, required=True)
     p.set_defaults(func=cmd_build)
+
+    p = sub.add_parser('reviews', parents=[app_parent],
+                       help='the submissions to App Review, the newest first: state, date, and what each held and how it fared')
+    p.add_argument('--platform', choices=PLATFORMS)
+    p.add_argument('--limit', type=int, help='how many of the newest to read; 20 when omitted')
+    p.set_defaults(func=cmd_reviews)
+
+    p = sub.add_parser('review-notes', parents=[app_parent],
+                       help='what the human told App Review for a version: the notes, whether a demo account and a contact were given, the attachments')
+    p.add_argument('version', help='the version, such as 2026.10.7')
+    p.add_argument('--platform', choices=PLATFORMS, required=True)
+    p.set_defaults(func=cmd_review_notes)
 
     args = parser.parse_args()
     args.func(args)

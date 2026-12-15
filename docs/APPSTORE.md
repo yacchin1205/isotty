@@ -43,8 +43,13 @@ agent in VM --isotty-appstore--> 127.0.0.1:61001/appstore ==ssh -R==> host gatew
 | version | the same with a filter, `.../appStoreVersionLocalizations`, `.../build`, `GET /v1/reviewSubmissions` | the version, its "What's New" in each language, the build attached, its last submission to App Review |
 | build | `GET /v1/builds` with the app, version, build number and platform, including its beta detail, beta review, beta groups and App Store version | processing, expiry, the TestFlight states, the beta review, the names of the beta groups, the App Store version it is attached to |
 
+| reviews | `GET /v1/reviewSubmissions` for the app, and each one's `.../items` | the submissions to App Review, the newest first: state, date, and what each held with how it fared |
+| review-notes | `.../appStoreVersions/{id}/appStoreReviewDetail` with its attachments | what was told App Review for a version: the notes, whether a demo account and a contact were given, the attachments' names |
+
 `version` without a version answers the one whose state is
-`READY_FOR_DISTRIBUTION`, the one on the store.
+`READY_FOR_DISTRIBUTION`, the one on the store. `reviews` reads the items
+of the newest twenty submissions unless asked for more, each being a
+request of its own, and says how many there are.
 
 ## Decisions
 
@@ -77,9 +82,22 @@ agent in VM --isotty-appstore--> 127.0.0.1:61001/appstore ==ssh -R==> host gatew
   refuses, and the VM is told so in its words.
 * People are not read: not the testers of a beta group, nor who
   submitted a version. The names of the beta groups are.
-* The answers are not filtered or reviewed, unlike Redmine's, Gmail's and
-  the host's directories': they are the app's own store texts and states,
-  which the human wrote or Apple set, not what other people sent.
+* The store texts and the states are not filtered or reviewed, unlike
+  Redmine's, Gmail's and the host's directories' answers: the human wrote
+  them for the public or Apple set them.
+* What was told App Review is filtered and reviewed as those are (see
+  [REVIEW.md](REVIEW.md)): it is written for Apple alone, and holds who
+  to call and how to sign in. The contact and the demo account are told
+  only as given or not, whatever the filter would make of them, and the
+  demo account's password is not asked of App Store Connect at all. The
+  notes and the attachments' names go through the filter, and the answer
+  waits for the human's review unless the project was named with
+  `--approve`. An attachment's content is not read.
+* What App Review wrote is not read: App Store Connect's API has neither
+  the reason of a rejection nor the messages, which the human reads on
+  its App Review page. A submission has one date, when it was made, and
+  `COMPLETE` is the state of an approved one and of a withdrawn one; the
+  items' states tell which.
 * A request is checked, its app against the pin and its platform,
   version and build number by their form, before anything is asked of
   App Store Connect.
@@ -87,8 +105,11 @@ agent in VM --isotty-appstore--> 127.0.0.1:61001/appstore ==ssh -R==> host gatew
 ## Audit
 
 Every read that was answered is recorded in the VM event log as
-`appstore-read`, with the app and what was asked of it. A read that
-cannot be recorded is not handed over. See [AUDIT.md](AUDIT.md).
+`appstore-read`, with the app and what was asked of it; for what was told
+App Review, also with what the VM received, where the filter changed it
+and whether the human reviewed it, and as `appstore-withheld` when they
+kept it back. A read that cannot be recorded is not handed over. See
+[AUDIT.md](AUDIT.md).
 
 ## Security Posture
 
