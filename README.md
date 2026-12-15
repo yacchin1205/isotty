@@ -536,6 +536,31 @@ isotty-xcode install --project ios/App.xcodeproj --scheme App --device <udid>
 
 See [Xcode design](docs/XCODE.md).
 
+App Store Connect:
+
+The agent in the VM can read App Store Connect for the apps you name: the versions on the App Store and their states, the "What's New" of a version in each language, where its review stands, and whether an uploaded build was processed and where it stands in TestFlight. It is read only; the API key stays on the host.
+
+```bash
+isotty host appstore enable --key ~/Downloads/AuthKey_ABC123DEFG.p8 --key-id ABC123DEFG   # once per host
+isotty host appstore add com.example.app
+isotty up
+```
+
+The key is an individual API key of App Store Connect, which reads what you may there; `isotty host appstore enable --help` shows how to make one. With keys for several teams, give each a name with `--profile <name>` at `enable`, and name it again at `add`. The project setting is stored in:
+
+```text
+./.isotty/appstore.yaml
+```
+
+Inside the VM:
+
+```bash
+isotty-appstore version --platform ios
+isotty-appstore build 2026.12.15 2026121501 --platform ios
+```
+
+See [App Store Connect design](docs/APPSTORE.md).
+
 SSH hosts:
 
 The agent in the VM can log in over SSH to a machine on your network, a Raspberry Pi on your LAN for one, while your host is on that network.
@@ -699,6 +724,7 @@ IsoTTY stores local state under:
 * [DNS design](docs/DNS.md)
 * [Child VM design](docs/CHILD.md)
 * [Xcode design](docs/XCODE.md)
+* [App Store Connect design](docs/APPSTORE.md)
 * [SSH host design](docs/SSH.md)
 * [External command design](docs/EXTCOMMAND.md)
 * [Browser design](docs/BROWSER.md)

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/yazawa/isotty/internal/isotty/host/appstore"
 	"github.com/yazawa/isotty/internal/isotty/host/aws"
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
 	"github.com/yazawa/isotty/internal/isotty/host/browser"
@@ -401,6 +402,8 @@ func upSteps() []upStep {
 			[]string{".skill a .gmail"}, func(c Config) string { return gmail.SetupCommand(c.Runtime.Agents) }),
 		hostClientStep("dir", "Installing directory client", func(c Config) bool { return c.Dir != nil }, nil,
 			[]string{".skill a .dir"}, func(c Config) string { return dir.SetupCommand(c.Runtime.Agents) }),
+		hostClientStep("appstore", "Installing App Store Connect client", func(c Config) bool { return c.AppStore != nil }, nil,
+			[]string{".skill a .appstore"}, func(c Config) string { return appstore.SetupCommand(c.Runtime.Agents) }),
 		hostClientStep("docker", "Installing Docker client", func(c Config) bool { return c.Docker != nil }, nil,
 			[]string{".skill a .docker"}, func(c Config) string { return docker.SetupCommand(c.Runtime.Agents) }),
 		hostClientStep("google", "Installing Google client", func(c Config) bool { return c.Google != nil }, nil,
