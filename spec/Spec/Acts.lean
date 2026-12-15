@@ -39,7 +39,7 @@ deriving DecidableEq, Repr
 
 /-- The clients that are relays of a service on the host. -/
 def relayClients : List Client :=
-  [.epweave, .github, .gitlab, .bitbucket, .redmine, .gmail, .dir, .docker, .google, .aws, .gas, .dns, .child,
+  [.epweave, .github, .gitlab, .bitbucket, .redmine, .gmail, .dir, .appstore, .docker, .google, .aws, .gas, .dns, .child,
    .xcode, .ssh, .extcommand]
 
 def allActs : List Act :=

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host"
+	"github.com/yazawa/isotty/internal/isotty/host/appstore"
 	"github.com/yazawa/isotty/internal/isotty/host/aws"
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
 	"github.com/yazawa/isotty/internal/isotty/host/child"
@@ -53,6 +54,8 @@ type Config struct {
 	Gmail *gmail.ProjectConfig
 	// Dir is nil when the project names no directory of the host.
 	Dir *dir.ProjectConfig
+	// AppStore names the apps of App Store Connect the VM may read.
+	AppStore *appstore.ProjectConfig
 	// Docker is nil when the project has no pinned image repository.
 	Docker *docker.ProjectConfig
 	// Google is nil when the project has not enabled the Google token gateway.
@@ -126,6 +129,10 @@ func LoadConfig(projectPath string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	appstoreConfig, err := appstore.LoadPinned(projectPath, projectHash, homeDir)
+	if err != nil {
+		return Config{}, err
+	}
 	dockerConfig, err := docker.Kind.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
@@ -183,6 +190,7 @@ func LoadConfig(projectPath string) (Config, error) {
 		Redmine:      redmineConfig,
 		Gmail:        gmailConfig,
 		Dir:          dirConfig,
+		AppStore:     appstoreConfig,
 		Docker:       dockerConfig,
 		Google:       googleConfig,
 		AWS:          awsConfig,

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host"
+	"github.com/yazawa/isotty/internal/isotty/host/appstore"
 	"github.com/yazawa/isotty/internal/isotty/host/aws"
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
 	"github.com/yazawa/isotty/internal/isotty/host/child"
@@ -37,6 +38,7 @@ type hostConfig struct {
 	redmine    *redmine.ProjectConfig
 	gmail      *gmail.ProjectConfig
 	dir        *dir.ProjectConfig
+	appstore   *appstore.ProjectConfig
 	docker     *docker.ProjectConfig
 	google     *google.ProjectConfig
 	aws        *aws.ProjectConfig
@@ -103,6 +105,10 @@ func loadHostConfig(projectPath string, state State, homeDir string) hostConfig 
 	})
 	load("Directories", func() (err error) {
 		cfg.dir, err = dir.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		return err
+	})
+	load("App Store Connect", func() (err error) {
+		cfg.appstore, err = appstore.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("Docker", func() (err error) {

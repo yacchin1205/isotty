@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host"
+	"github.com/yazawa/isotty/internal/isotty/host/appstore"
 	"github.com/yazawa/isotty/internal/isotty/host/aws"
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
 	"github.com/yazawa/isotty/internal/isotty/host/browser"
@@ -169,6 +170,11 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host dir remove <name>... [--approve]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host dir clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host dir show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore enable --key <AuthKey_XXXX.p8> --key-id <key id> [--profile <name>]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore disable [--profile <name>]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore add <bundle-id>... [--profile <name>]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore remove <bundle-id>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host appstore show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine login <url>")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine add --project <identifier>... [--approve]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine remove [--project <identifier>...] [--approve]")
@@ -822,7 +828,7 @@ func (a *App) bell() {
 
 // gatewayHandler mounts the host services the VM may use, which the daemon
 // serves while the VM runs.
-func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dirCfg *dir.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, extcommandCfg *extcommand.Config, reload func(), record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
+func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dirCfg *dir.ProjectConfig, appstoreCfg *appstore.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, extcommandCfg *extcommand.Config, reload func(), record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
 	mux := http.NewServeMux()
 	var services []string
 	if epweaveCfg != nil {
@@ -872,6 +878,14 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 		}
 		mux.Handle("/dir/", http.StripPrefix("/dir", handler))
 		services = append(services, "Redmine")
+	}
+	if appstoreCfg != nil {
+		handler, err := a.appstoreHandler(*appstoreCfg, projectHash, record)
+		if err != nil {
+			return nil, nil, err
+		}
+		mux.Handle("/appstore/", http.StripPrefix("/appstore", handler))
+		services = append(services, "App Store Connect")
 	}
 	if gmailCfg != nil {
 		handler, err := a.gmailHandler(*gmailCfg, conn, projectHash)
@@ -1185,6 +1199,26 @@ func (a *App) redmineHandler(cfg redmine.ProjectConfig, conn vmcfg.GCPConnection
 		return nil, fmt.Errorf("redmine: %w", err)
 	}
 	return handler, nil
+}
+
+// appstoreHandler relays reads of the pinned apps on App Store Connect with
+// the key kept on the host, recording every read in the VM event log.
+func (a *App) appstoreHandler(cfg appstore.ProjectConfig, projectHash string, record func(runtimecfg.VMEventRecord) error) (http.Handler, error) {
+	homeDir, err := isottyHome()
+	if err != nil {
+		return nil, err
+	}
+	key, err := appstore.LoadKey(homeDir, cfg.Profile)
+	if err != nil {
+		return nil, err
+	}
+	return appstore.Handler(cfg, appstore.NewAPI(key), func(target string) error {
+		event, err := runtimecfg.NewRelayVMEvent(projectHash, "appstore-read", target, "", nil)
+		if err != nil {
+			return err
+		}
+		return record(event)
+	}), nil
 }
 
 // dirHandler relays reads of the directories of this host that are named
