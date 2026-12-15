@@ -768,7 +768,11 @@ func (a *App) restoreAuditArchives(e *upEnv) error {
 func (a *App) applyOpeco(e *upEnv) error {
 	if opeco.Active(e.cfg.Runtime.Agents, e.cfg.Opeco) {
 		return a.runPhase("Installing opeco (QR page on port %d)", func() error {
-			return e.vm("opeco", opeco.SetupCommand(e.cfg.Runtime.Agents, e.state.OpecoQRPort, e.cfg.Opeco.Persist()))
+			command, err := opeco.SetupCommand(e.cfg.Runtime.Agents, e.state.OpecoQRPort, e.cfg.Opeco.Persist(), e.state.ProjectPath)
+			if err != nil {
+				return err
+			}
+			return e.vm("opeco", command)
 		}, e.state.OpecoQRPort)
 	}
 	if len(e.cfg.Runtime.Agents) == 0 {

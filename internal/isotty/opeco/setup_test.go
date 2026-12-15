@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -92,7 +93,10 @@ func TestOpecoRemoveCommand(t *testing.T) {
 }
 
 func TestOpecoSetupCommand(t *testing.T) {
-	command := SetupCommand([]string{"claude"}, 61002, false)
+	command, err := SetupCommand([]string{"claude"}, 61002, false, "/home/me/my project")
+	if err != nil {
+		t.Fatal(err)
+	}
 	parts := strings.Split(command, " && ")
 	if !strings.Contains(command, "python3-tomli-w") || !strings.Contains(command, " | sudo tee /usr/local/share/isotty/mcp-merge.py ") {
 		t.Fatalf("command = %q, want the merge script put in the VM first", command)
@@ -200,18 +204,44 @@ func TestSetupKeepsTheSessionOnlyWhenAsked(t *testing.T) {
 		}
 		return string(script)
 	}
-	on := decoded(SetupCommand([]string{"claude"}, 61002, true))
+	setup := func(persist bool) string {
+		command, err := SetupCommand([]string{"claude"}, 61002, persist, "/home/me/my project")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return decoded(command)
+	}
+	// opeco's config is written either way: the title prefix is the
+	// project's directory name, and session_dir is there only when kept.
+	config := func(script string) string {
+		m := regexp.MustCompile(`printf %s "([A-Za-z0-9+/=]+)" \| base64 -d > "\$HOME/.opeco/config.json"`).FindStringSubmatch(script)
+		if m == nil {
+			t.Fatalf("the setup does not write opeco's config:\n%s", script)
+		}
+		data, err := base64.StdEncoding.DecodeString(m[1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	on := setup(true)
+	if got, want := config(on), `{"session_dir":"`+SessionDir+`","title_prefix":"my project: "}`; got != want {
+		t.Errorf("config with persist = %s, want %s", got, want)
+	}
 	for _, want := range []string{`persist="1"`, `session_dir="` + SessionDir + `"`, `"$HOME/.opeco/config.json"`, "isotty-opeco-boot.service"} {
 		if !strings.Contains(on, want) {
 			t.Errorf("setup with persist lacks %s", want)
 		}
 	}
-	off := decoded(SetupCommand([]string{"claude"}, 61002, false))
+	off := setup(false)
+	if got, want := config(off), `{"title_prefix":"my project: "}`; got != want {
+		t.Errorf("config without persist = %s, want %s", got, want)
+	}
 	if !strings.Contains(off, `persist="0"`) || !strings.Contains(off, `"$session_client" close`) {
 		t.Errorf("setup without persist does not take the session away:\n%s", off)
 	}
-	if !strings.Contains(decoded(RemoveCommand()), `"$session_client" close`) {
-		t.Error("remove leaves the session")
+	if removed := decoded(RemoveCommand()); !strings.Contains(removed, `"$session_client" close`) || !strings.Contains(removed, `rm -f "$HOME/.opeco/config.json"`) {
+		t.Error("remove leaves the session or opeco's config")
 	}
 }
 

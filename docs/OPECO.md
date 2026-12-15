@@ -82,6 +82,16 @@ and the hooks in each agent's settings, and the skill. It does so on every
 `up`, since an agent's saved state carries the registration into the next
 VM. The daemon then holds no QR forward.
 
+## Whose card it is
+
+An agent names its session after its work and renames it as the work
+changes, so the title alone does not tell the human, who follows several
+projects on one device, which project a card is. `up` therefore sets
+opeco's own `title_prefix` in the VM's `~/.opeco/config.json` to the name
+of the project's directory: opeco puts it in front of whatever title an
+agent gives. It is opeco that does so and not a request to the agent,
+which an agent may not keep.
+
 ## Keeping the session
 
 An agent started anew, after an [idle stop](VM.md#idle-stop) or by a wake,

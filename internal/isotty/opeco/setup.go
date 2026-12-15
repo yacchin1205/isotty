@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,9 +20,11 @@ import (
 
 // minimumVersion is the oldest opeco-link release whose CLI offers what
 // the setup relies on: `--qr-port`, `BROWSER`, hook tools that take the
-// words for an agent without a session, and `session_dir`. The VM gets the
-// latest release, which is the one opeco keeps compatible with its service.
-const minimumVersion = "2026.11.1"
+// words for an agent without a session, `session_dir` and `title_prefix`.
+// An older opeco refuses a config that has `title_prefix`, a key it does
+// not know. The VM gets the latest release, which is the one opeco keeps
+// compatible with its service.
+const minimumVersion = "2026.12.2"
 
 // SessionDir keeps the VM's one opeco session when the host asks for it
 // (persist in ~/.isotty/opeco.yaml): on the VM's disk, outside the synced
@@ -35,7 +38,6 @@ const SessionClientPath = "/usr/local/bin/isotty-opeco-session"
 // unpersist closes the kept session and removes what keeping it installed,
 // for a VM whose host no longer asks for it.
 const unpersist = `if [ -x "$session_client" ]; then "$session_client" close; fi
-rm -f "$HOME/.opeco/config.json"
 sudo rm -rf "$session_dir" "$session_client"
 if [ -f "$boot_unit" ]; then sudo systemctl disable isotty-opeco-boot.service; sudo rm -f "$boot_unit"; sudo systemctl daemon-reload; fi`
 
@@ -97,7 +99,23 @@ func Active(agents []string, settings Settings) bool {
 // BROWSER, and installs opeco's skill. qrPort is the port the project state holds for opeco. The script
 // travels base64-encoded so no shell quoting applies to it, after the
 // commands that put the merge script it runs in the VM.
-func SetupCommand(agents []string, qrPort int, persist bool) string {
+//
+// projectPath is the project's directory on the host. Its name begins
+// every title the VM's agents give their session, by opeco's own
+// `title_prefix`: an agent names the session after its work, and the human
+// who follows several projects has to tell whose card each is.
+func SetupCommand(agents []string, qrPort int, persist bool, projectPath string) (string, error) {
+	config := struct {
+		SessionDir  string `json:"session_dir,omitempty"`
+		TitlePrefix string `json:"title_prefix"`
+	}{TitlePrefix: filepath.Base(projectPath) + ": "}
+	if persist {
+		config.SessionDir = SessionDir
+	}
+	configFile, err := json.Marshal(config)
+	if err != nil {
+		return "", err
+	}
 	flag := func(agent string) string {
 		if slices.Contains(agents, agent) {
 			return "1"
@@ -114,12 +132,13 @@ func SetupCommand(agents []string, qrPort int, persist bool) string {
 		"__CODEX_PAIRING_HOOKS__", base64.StdEncoding.EncodeToString([]byte(pairingHooks("codex"))),
 		"__MERGE_SCRIPT__", gateway.MergeScriptPath,
 		"__PERSIST__", boolFlag(persist),
+		"__OPECO_CONFIG__", base64.StdEncoding.EncodeToString(configFile),
 		"__SESSION_SCRIPT__", base64.StdEncoding.EncodeToString([]byte(renderSession(sessionScript))),
 		"__UNPERSIST__", unpersist,
 		"__SESSION_DIR__", SessionDir,
 		"__SESSION_CLIENT__", SessionClientPath,
 	).Replace(setupScript)
-	return runWithMergeScript(script)
+	return runWithMergeScript(script), nil
 }
 
 // RemoveCommand takes out of the VM what SetupCommand put there, for either

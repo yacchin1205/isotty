@@ -71,11 +71,11 @@ fi
 session_dir="__SESSION_DIR__"
 session_client="__SESSION_CLIENT__"
 boot_unit=/etc/systemd/system/isotty-opeco-boot.service
+install -d -m 700 "$HOME/.opeco"
+printf %s "__OPECO_CONFIG__" | base64 -d > "$HOME/.opeco/config.json"
+chmod 600 "$HOME/.opeco/config.json"
 if [ "$persist" = 1 ]; then
   sudo install -d -m 700 -o "$(id -un)" -g "$(id -gn)" "$session_dir"
-  install -d -m 700 "$HOME/.opeco"
-  printf '{"session_dir": "%s"}\n' "$session_dir" > "$HOME/.opeco/config.json"
-  chmod 600 "$HOME/.opeco/config.json"
   printf %s "__SESSION_SCRIPT__" | base64 -d | sudo tee "$session_client" >/dev/null
   sudo chmod 755 "$session_client"
   printf '%s\n' "# Written by isotty up." "[Unit]" "Description=Tell the paired device that the VM started (isotty)" \
