@@ -4,8 +4,9 @@
 The relay runs in the host's isotty daemon and is reachable only while
 the host is awake and online. It reads the threads under the labels pinned
 in .isotty/gmail.yaml with the human's consent kept on the host; this VM
-holds none. What comes back is filtered on the host: every address is a
-pseudonym (Me for the human's own, otherwise Person- and six hex digits,
+holds none. The human may pin several accounts; --account then says which
+one a command reads, and a thread's id is its account's own. What comes back is filtered on the host: every address is a
+pseudonym (Me for those of the pinned accounts, the human's own, otherwise Person- and six hex digits,
 the same for the same address), and names, e-mail addresses, phone
 numbers, secrets, IP addresses and domain names in the text are [name],
 [email], [phone], [secret], [ip] and [domain]. The filter misses some.
@@ -34,7 +35,7 @@ REVIEW_WAIT = 600
 def api(path, params=None, raw=False, body=None):
     url = RELAY + path
     if params:
-        url += '?' + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
+        url += '?' + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, safe='@')
     request = urllib.request.Request(url)
     if body is not None:
         request = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST',
@@ -69,19 +70,27 @@ def dump(value):
 
 
 def cmd_status(args):
-    status = api('/status')
-    print('labels:')
-    for label in status['labels']:
-        print(f"  {label}")
-    print(f"drafts: {'allowed' if status.get('draft') else 'not allowed'}")
-    if status.get('review'):
-        print('review: every read waits until the human approves it in `isotty review` on the host')
-    else:
-        print('review: none')
+    for account in api('/status')['accounts']:
+        print(f"account: {account['account']}")
+        if 'error' in account:
+            print(f"  not served now: {account['error']}")
+            continue
+        print('  labels:')
+        for label in account['labels']:
+            print(f"    {label}")
+        print(f"  drafts: {'allowed' if account['draft'] else 'not allowed'}")
+        if account['review']:
+            print('  review: every read waits until the human approves it in `isotty review` on the host')
+        else:
+            print('  review: none')
+
+
+def read_thread(args):
+    return api(f"/threads/{urllib.parse.quote(args.thread, safe='')}", {'account': args.account})
 
 
 def cmd_list(args):
-    answer = api('/threads', {'label': args.label, 'q': args.query, 'limit': args.limit, 'page': args.page})
+    answer = api('/threads', {'account': args.account, 'label': args.label, 'q': args.query, 'limit': args.limit, 'page': args.page})
     if args.json:
         dump(answer)
         return
@@ -96,7 +105,7 @@ def cmd_list(args):
 
 
 def cmd_view(args):
-    thread = api(f"/threads/{urllib.parse.quote(args.thread, safe='')}")
+    thread = read_thread(args)
     if args.json:
         dump(thread)
         return
@@ -119,7 +128,7 @@ def cmd_view(args):
 
 
 def cmd_attachment_get(args):
-    thread = api(f"/threads/{urllib.parse.quote(args.thread, safe='')}")
+    thread = read_thread(args)
     message = next((m for m in thread['messages'] if m['id'] == args.message), None)
     if message is None:
         raise SystemExit(f"isotty-gmail: message {args.message} is not in thread {args.thread}")
@@ -127,7 +136,7 @@ def cmd_attachment_get(args):
     if found is None:
         raise SystemExit(f"isotty-gmail: message {args.message} has no attachment at part {args.part}")
     content = api(f"/threads/{urllib.parse.quote(args.thread, safe='')}/messages/"
-                  f"{urllib.parse.quote(args.message, safe='')}/parts/{urllib.parse.quote(args.part, safe='')}", raw=True)
+                  f"{urllib.parse.quote(args.message, safe='')}/parts/{urllib.parse.quote(args.part, safe='')}", {'account': args.account}, raw=True)
     extracted = not (found['mime_type'].startswith('text/') or found['mime_type'] == 'application/json')
     name = os.path.basename(found['filename']) or f"part-{args.part}"
     out = args.out or (name + '.txt' if extracted else name)
@@ -142,7 +151,7 @@ def cmd_draft(args):
     else:
         with open(args.body_file, encoding='utf-8') as f:
             body = f.read()
-    answer = api(f"/threads/{urllib.parse.quote(args.thread, safe='')}/drafts", body={'body': body})
+    answer = api(f"/threads/{urllib.parse.quote(args.thread, safe='')}/drafts", {'account': args.account}, body={'body': body})
     print(f"draft {answer['draft']} written, to {answer['to']}, subject: {answer['subject']}")
     print('It is not sent; the human reads it in Gmail and sends it.')
 
@@ -150,9 +159,12 @@ def cmd_draft(args):
 def main():
     parser = argparse.ArgumentParser(prog='isotty-gmail', description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
-    sub.add_parser('status', help='the pinned labels').set_defaults(func=cmd_status)
+    sub.add_parser('status', help='the pinned accounts and their labels').set_defaults(func=cmd_status)
 
-    p = sub.add_parser('list', help='threads under the pinned labels, newest first')
+    account = argparse.ArgumentParser(add_help=False)
+    account.add_argument('--account', help='the address of the account to read; needed when several are pinned')
+
+    p = sub.add_parser('list', parents=[account], help='threads under the pinned labels, newest first')
     p.add_argument('--label', help='one of the pinned labels (default: all of them)')
     p.add_argument('--query', help="Gmail's search, such as 'is:unread newer_than:7d'")
     p.add_argument('--limit', type=int, help='at most this many (default 20, at most 100)')
@@ -160,18 +172,18 @@ def main():
     p.add_argument('--json', action='store_true')
     p.set_defaults(func=cmd_list)
 
-    p = sub.add_parser('view', help='every message of a thread')
+    p = sub.add_parser('view', parents=[account], help='every message of a thread')
     p.add_argument('thread')
     p.add_argument('--json', action='store_true')
     p.set_defaults(func=cmd_view)
 
-    p = sub.add_parser('draft', help='write a reply draft in a thread, to the latest message from someone else')
+    p = sub.add_parser('draft', parents=[account], help='write a reply draft in a thread, to the latest message from someone else')
     p.add_argument('thread')
     p.add_argument('--body-file', required=True, help="the reply's text in UTF-8, or - for stdin")
     p.set_defaults(func=cmd_draft)
 
     attachment = sub.add_parser('attachment', help='attachments').add_subparsers(dest='attachment_command', required=True)
-    p = attachment.add_parser('get', help='the text of an attachment a thread lists')
+    p = attachment.add_parser('get', parents=[account], help='the text of an attachment a thread lists')
     p.add_argument('thread')
     p.add_argument('message')
     p.add_argument('part')

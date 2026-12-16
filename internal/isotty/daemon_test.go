@@ -115,12 +115,12 @@ func TestLoadHostConfigNamesWhatItRefuses(t *testing.T) {
 func TestLoadHostConfigRefusesGmailOfALoggedOutAccount(t *testing.T) {
 	home, project := t.TempDir(), t.TempDir()
 	t.Setenv("ISOTTY_HOME", home)
-	pinned := gmail.ProjectConfig{Account: "me@example.com", Labels: []string{"isotty/inquiries"}}
+	pinned := gmail.ProjectConfig{Accounts: []gmail.AccountConfig{{Account: "me@example.com", Labels: []string{"isotty/inquiries"}}}}
 	if err := gmail.Save(project, "abc", home, pinned); err != nil {
 		t.Fatal(err)
 	}
 	cfg := loadHostConfig(project, State{ProjectPath: project, ProjectHash: "abc"}, home)
-	if cfg.gmail != nil || len(cfg.refused) != 1 || !strings.Contains(cfg.describeRefused(), "Gmail not served") || !strings.Contains(cfg.describeRefused(), "google-user login") {
+	if cfg.gmail != nil || len(cfg.refused) != 1 || !strings.Contains(cfg.describeRefused(), "Gmail of me@example.com not served") || !strings.Contains(cfg.describeRefused(), "google-user login") {
 		t.Fatalf("logged out: gmail %v, refused %v", cfg.gmail, cfg.refused)
 	}
 	account := googleuser.Account{Address: "me@example.com", ClientID: "id", AuthURI: "https://a", TokenURI: "https://t", RefreshToken: "r", Scopes: []string{"openid"}}
@@ -138,6 +138,15 @@ func TestLoadHostConfigRefusesGmailOfALoggedOutAccount(t *testing.T) {
 	cfg = loadHostConfig(project, State{ProjectPath: project, ProjectHash: "abc"}, home)
 	if cfg.gmail == nil || len(cfg.refused) != 0 {
 		t.Fatalf("logged in: gmail %v, refused %v", cfg.gmail, cfg.refused)
+	}
+	// Of several accounts, only the one logged out is not served.
+	pinned.Put(gmail.AccountConfig{Account: "work@example.com", Labels: []string{"a"}})
+	if err := gmail.Save(project, "abc", home, pinned); err != nil {
+		t.Fatal(err)
+	}
+	cfg = loadHostConfig(project, State{ProjectPath: project, ProjectHash: "abc"}, home)
+	if cfg.gmail == nil || len(cfg.refused) != 1 || !strings.Contains(cfg.describeRefused(), "Gmail of work@example.com not served") {
+		t.Fatalf("one of two logged in: gmail %v, refused %v", cfg.gmail, cfg.refused)
 	}
 }
 

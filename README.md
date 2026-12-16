@@ -317,6 +317,8 @@ isotty host gmail add --account you@example.com --label isotty/inquiries --draft
 isotty up
 ```
 
+`add` with another account adds it: a project may read several, each with its own labels, `--draft` and `--approve`. In the VM a command then names the one it reads with `--account`.
+
 `google-user login` keeps the token in `~/.isotty/google-user/<address>.json`. The project setting is stored in:
 
 ```text

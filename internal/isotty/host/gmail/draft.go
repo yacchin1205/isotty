@@ -32,7 +32,7 @@ type draftAnswer struct {
 // the draft in Gmail and sends it.
 func (r *relay) createDraft(w http.ResponseWriter, req *http.Request) {
 	if !r.draft {
-		gateway.WriteError(w, http.StatusForbidden, "drafts are not allowed for this VM; ask the human to run `isotty host gmail add --account <address> --draft` on the host")
+		gateway.WriteError(w, http.StatusForbidden, fmt.Sprintf("drafts in %s are not allowed for this VM; ask the human to run `isotty host gmail add --account %s --draft` on the host", r.account, r.account))
 		return
 	}
 	labels, ok := r.resolved(w)
@@ -117,10 +117,10 @@ func (r *relay) createDraft(w http.ResponseWriter, req *http.Request) {
 	w.Write(body)
 }
 
-// fromMe says whether a From header is the account's own address.
+// fromMe says whether a From header is the human's own address.
 func (v *view) fromMe(from string) bool {
 	parsed, err := mail.ParseAddress(from)
-	return err == nil && strings.EqualFold(parsed.Address, v.account)
+	return err == nil && v.isMe(parsed.Address)
 }
 
 // replyMessage is the reply as RFC 5322 text, in the original's thread.

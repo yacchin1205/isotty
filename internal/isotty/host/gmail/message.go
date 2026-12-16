@@ -113,24 +113,30 @@ type threadSummary struct {
 // the filter and every address a pseudonym, and keeps where it replaced
 // something.
 type view struct {
-	filter  *redact.Filter
-	salt    []byte
-	account string
-	labels  []Label
-	hidden  []string
-	marks   []Mark
+	filter *redact.Filter
+	salt   []byte
+	own    []string
+	labels []Label
+	hidden []string
+	marks  []Mark
 }
 
 const meMark = "Me"
 
-// person is the pseudonym of an address: Me for the account's own, and
+// isMe says whether an address is one of the human's, those of the accounts
+// the project pins.
+func (v *view) isMe(address string) bool {
+	return slices.ContainsFunc(v.own, func(own string) bool { return strings.EqualFold(own, address) })
+}
+
+// person is the pseudonym of an address: Me for the human's own, and
 // otherwise Person- and six hex digits of a keyed hash, the same for the
 // same address under the project's salt.
 func (v *view) person(address string) string {
-	address = strings.ToLower(address)
-	if address == strings.ToLower(v.account) {
+	if v.isMe(address) {
 		return meMark
 	}
+	address = strings.ToLower(address)
 	mac := hmac.New(sha256.New, v.salt)
 	mac.Write([]byte(address))
 	return "Person-" + hex.EncodeToString(mac.Sum(nil))[:6]

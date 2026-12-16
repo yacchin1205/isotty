@@ -179,11 +179,11 @@ var Scopes = []string{
 	"https://www.googleapis.com/auth/gmail.compose",
 }
 
-// PinnedAccount loads the account the project pins, once its consent
-// covers Gmail. An account logged out, or never asked for Gmail, leaves
-// Gmail unserved and nothing else.
-func PinnedAccount(homeDir string, cfg ProjectConfig) (googleuser.Account, error) {
-	account, err := googleuser.LoadAccount(homeDir, cfg.Account)
+// PinnedAccount loads an account the project pins, once its consent
+// covers Gmail. An account logged out, or never asked for Gmail, is left
+// unserved and nothing else.
+func PinnedAccount(homeDir, address string) (googleuser.Account, error) {
+	account, err := googleuser.LoadAccount(homeDir, address)
 	if err != nil {
 		return googleuser.Account{}, err
 	}

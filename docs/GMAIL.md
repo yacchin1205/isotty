@@ -28,7 +28,7 @@ secrets are hidden, and every answer is recorded.
   reply drafts. `gmail.compose` can also send at Google, but the relay
   offers only the draft, and the token never leaves the host, so the
   human is the one who sends.
-* Drafts are allowed per project with `add --draft`: a project may only
+* Drafts are allowed per account with `add --draft`: a project may only
   need to read.
 * A draft replies to the latest message in the thread from someone other
   than the human, to its Reply-To or else its From, in the same thread
@@ -46,14 +46,23 @@ secrets are hidden, and every answer is recorded.
   nothing when that fails: the consent passes without the Gmail API
   enabled in the client's project, and every read would then fail. The
   failure names the page that enables it.
-* A project pins one account, as it pins one Google service account: the
-  same Mac may hold a personal and a Workspace account for different
-  projects.
+* A project pins one account or several, since one piece of work may reach
+  the human at a personal and a Workspace address. Each has its own
+  labels, and its own say on drafts and on review: what the human is at
+  ease with in one mailbox says nothing of another.
+* With several accounts a read names the one it is of, and reaches that one
+  alone. A thread's id is its mailbox's own, so it says nothing without the
+  account, and a list merged over mailboxes would have what was approved in
+  one account wait for the review of another. With one account it need not
+  be named.
+* The VM names an account by its address, and `status` tells it the
+  addresses, which the synced `.isotty/gmail.yaml` holds in the VM anyway.
 * A pinned account that is logged out, or whose consent does not cover
-  Gmail, leaves Gmail unserved and named in `isotty daemon status`; the
-  rest of the gateway, sync included, stays up. Logging out is an ordinary
-  step, and must not take the project's other services with it.
-* Every read waits for the human's review unless the project is pinned
+  Gmail, is left unserved and named in `isotty daemon status`; the other
+  accounts and the rest of the gateway, sync included, stay up. Logging out
+  is an ordinary step, and must not take the project's other services with
+  it.
+* Every read waits for the human's review unless the account is pinned
   with `--approve` (see [REVIEW.md](REVIEW.md)): mail comes from people
   outside, and the filter misses names the human can tell at a glance.
 * An access token Gmail refuses is dropped and a new one asked for once:
@@ -67,8 +76,10 @@ secrets are hidden, and every answer is recorded.
   Gmail labels messages, and the human's own replies carry none, but a
   reply cannot be written without them. A thread with none is refused,
   attachments included.
-* Every address is a pseudonym keyed with the project's salt, `Me` for the
-  account's own, so the agent can tell who wrote what and whether the human
+* Every address is a pseudonym keyed with the project's salt, the same in
+  every account, `Me` for any of the pinned accounts' own: a thread in one
+  may hold what the human wrote from another, and a reply must not go to
+  themselves. So the agent can tell who wrote what and whether the human
   already replied. Display names are dropped, not filtered: the address
   is the person, and the name is what the filter would hide.
 * The body is the text part, or the HTML part with its tags dropped when

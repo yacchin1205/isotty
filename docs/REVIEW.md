@@ -20,10 +20,10 @@ then on, in this answer and every later one.
 
 ## Decisions
 
-* Reviewing is the default, and `isotty host gmail add --approve` or
-  `isotty host redmine add --approve` turns it off for a project: a
-  project whose labels or Redmine projects hold only what the human is at
-  ease with need not wait for them.
+* Reviewing is the default, and `isotty host gmail add --approve` turns it
+  off for an account, `isotty host redmine add --approve` for a project:
+  labels or Redmine projects that hold only what the human is at ease with
+  need not wait for them.
 * The reads wait: in Gmail `list`, `view` and `attachment get`, in
   Redmine every read but `status`, the lists too, since a subject or a
   title can hold a name. `status` holds only what the human pinned, and
