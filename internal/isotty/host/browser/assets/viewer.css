@@ -4,7 +4,8 @@ body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; color: #
 header { display: flex; gap: 1em; align-items: baseline; padding: .5em 1em; border-bottom: 1px solid #ddd; background: #fafafa; position: sticky; top: 0; z-index: 2; }
 header .path { font-family: ui-monospace, monospace; font-size: .95em; }
 #status { color: #666; font-size: .9em; }
-#copy { margin-left: auto; font: inherit; font-size: .85em; padding: .1em .7em; cursor: pointer; }
+#copy, #as-source { margin-left: auto; font: inherit; font-size: .85em; padding: .1em .7em; cursor: pointer; }
+#as-source + #copy { margin-left: 0; }
 main { display: flex; align-items: flex-start; }
 #content { flex: 1 1 auto; min-width: 0; padding: 1em 1.5em 4em; }
 #comments { flex: 0 0 24em; position: sticky; top: 2.6em; max-height: calc(100vh - 2.6em); overflow: auto; padding: 1em; border-left: 1px solid #ddd; background: #fafafa; }
@@ -37,18 +38,19 @@ table.text tr.focus td { background: #ffe08a; }
 
 /* markdown */
 #content.markdown { max-width: 60em; }
-:is(#content.markdown, .md) img { max-width: 100%; }
-:is(#content.markdown, .md) pre { position: relative; overflow: auto; padding: .75em; background: #f4f4f4; }
-:is(#content.markdown, .md) pre .copy-block { position: absolute; top: .3em; right: .3em; font: inherit; font-size: .75em; padding: 0 .5em; opacity: .6; cursor: pointer; }
-:is(#content.markdown, .md) pre:hover .copy-block { opacity: 1; }
-:is(#content.markdown, .md) code { font-family: ui-monospace, monospace; font-size: .95em; }
-:is(#content.markdown, .md) table { border-collapse: collapse; }
-:is(#content.markdown, .md) th, :is(#content.markdown, .md) td { border: 1px solid #ccc; padding: .25em .6em; }
-:is(#content.markdown, .md) blockquote { margin: 0; padding-left: 1em; border-left: 3px solid #ccc; color: #555; }
-:is(#content.markdown, .md) [data-lines] { position: relative; cursor: pointer; border-left: 3px solid transparent; margin-left: -.75em; padding-left: .75em; }
-:is(#content.markdown, .md) [data-lines]:hover { border-left-color: #c9d6f5; }
-:is(#content.markdown, .md) [data-lines].has { border-left-color: #e6a800; }
-:is(#content.markdown, .md) [data-lines].sel { background: #fff3c4; border-left-color: #e6a800; }
+#content.markdown.as-source { max-width: none; }
+:is(#page, .md) img { max-width: 100%; }
+:is(#page, .md) pre { position: relative; overflow: auto; padding: .75em; background: #f4f4f4; }
+:is(#page, .md) pre .copy-block { position: absolute; top: .3em; right: .3em; font: inherit; font-size: .75em; padding: 0 .5em; opacity: .6; cursor: pointer; }
+:is(#page, .md) pre:hover .copy-block { opacity: 1; }
+:is(#page, .md) code { font-family: ui-monospace, monospace; font-size: .95em; }
+:is(#page, .md) table { border-collapse: collapse; }
+:is(#page, .md) th, :is(#page, .md) td { border: 1px solid #ccc; padding: .25em .6em; }
+:is(#page, .md) blockquote { margin: 0; padding-left: 1em; border-left: 3px solid #ccc; color: #555; }
+:is(#page, .md) [data-lines] { position: relative; cursor: pointer; border-left: 3px solid transparent; margin-left: -.75em; padding-left: .75em; }
+:is(#page, .md) [data-lines]:hover { border-left-color: #c9d6f5; }
+:is(#page, .md) [data-lines].has { border-left-color: #e6a800; }
+:is(#page, .md) [data-lines].sel { background: #fff3c4; border-left-color: #e6a800; }
 
 /* image */
 .canvas { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; user-select: none; }
