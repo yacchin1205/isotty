@@ -36,6 +36,67 @@
     }, (err) => say('Copying failed: ' + err.message));
   }
 
+  // A text on the page is a table, a row per line, and the browser's own
+  // copy of one leaves the empty lines out: so what is selected is copied
+  // as its lines, cut where the selection is.
+  document.addEventListener('copy', (event) => {
+    const s = window.getSelection();
+    if (!s.rangeCount) return;
+    const range = s.getRangeAt(0);
+    const at = range.commonAncestorContainer;
+    const table = (at.nodeType === Node.ELEMENT_NODE ? at : at.parentNode).closest('table.text');
+    if (!table) return;
+    const lines = [];
+    for (const cell of table.querySelectorAll('td.c')) {
+      if (!range.intersectsNode(cell)) continue;
+      const part = document.createRange();
+      part.selectNodeContents(cell);
+      if (range.compareBoundaryPoints(Range.START_TO_START, part) > 0) part.setStart(range.startContainer, range.startOffset);
+      if (range.compareBoundaryPoints(Range.END_TO_END, part) < 0) part.setEnd(range.endContainer, range.endOffset);
+      lines.push(part.toString());
+    }
+    if (!lines.length) return;
+    event.clipboardData.setData('text/plain', lines.join('\n'));
+    event.preventDefault();
+  });
+
+  // A Markdown file is shown as a page or as its source, line by line, from
+  // which a part of it is copied as Markdown. Both carry the same lines,
+  // so the place read and the comments are the same in either.
+  const page = document.getElementById('page');
+  const source = document.getElementById('source');
+  if (kind === 'markdown') {
+    const button = document.createElement('button');
+    button.id = 'as-source';
+    const name = () => {
+      button.textContent = source.hidden ? 'Source' : 'Page';
+      button.title = source.hidden ? 'Show the Markdown source' : 'Show the file as a page';
+    };
+    const header = document.querySelector('header');
+    // The first line shown below the header, by more than a sliver.
+    const lineRead = () => {
+      const top = header.getBoundingClientRect().bottom;
+      const shown = source.hidden ? page.querySelectorAll('[data-lines]') : source.querySelectorAll('td.n');
+      for (const el of shown) {
+        if (el.getBoundingClientRect().bottom > top + 1 && !el.querySelector('[data-lines]')) return parseInt(el.dataset.lines || el.dataset.line, 10);
+      }
+      return null;
+    };
+    button.addEventListener('click', () => {
+      // An empty line has no block of its own; the next block is its place.
+      const line = window.scrollY > 0 ? lineRead() : null;
+      source.hidden = !source.hidden;
+      page.hidden = !source.hidden;
+      content.classList.toggle('as-source', !source.hidden);
+      name();
+      const target = line === null ? null : source.hidden ? blocksOver(page, [line, Infinity])[0] : row(source, line);
+      if (target) window.scrollBy(0, target.getBoundingClientRect().top - header.getBoundingClientRect().bottom);
+      else window.scrollTo(0, 0);
+    });
+    name();
+    header.appendChild(button);
+  }
+
   // The file as it is, not as the page shows it, for a text, a Markdown
   // page or a notebook.
   const rawURL = document.body.dataset.raw;
@@ -169,7 +230,7 @@
     compose();
   }
 
-  if (kind === 'text' || kind === 'notebook') {
+  if (kind === 'text' || kind === 'markdown' || kind === 'notebook') {
     let last = null;
     let lastSection = null;
     content.addEventListener('click', (event) => {
@@ -638,7 +699,7 @@
     if (!comments.length) {
       const hint = document.createElement('p');
       hint.className = 'hint';
-      hint.textContent = { text: 'Click a line number to comment on it; shift-click to extend the range.', markdown: 'Click a paragraph, heading or list item to comment on it.', image: 'Click a spot, or drag over an area, to comment on it.', pdf: 'Click a spot of a page, or drag over an area, to comment on it.', media: 'Pause where you want to comment; the comment is at that moment.', notebook: 'Click the label of a cell or an output to comment on it, or a line number of code or a paragraph of Markdown for a part of a cell.', other: 'Comment on the file as a whole.' }[kind];
+      hint.textContent = { text: 'Click a line number to comment on it; shift-click to extend the range.', markdown: 'Click a paragraph, heading or list item to comment on it, or a line number in the source.', image: 'Click a spot, or drag over an area, to comment on it.', pdf: 'Click a spot of a page, or drag over an area, to comment on it.', media: 'Pause where you want to comment; the comment is at that moment.', notebook: 'Click the label of a cell or an output to comment on it, or a line number of code or a paragraph of Markdown for a part of a cell.', other: 'Comment on the file as a whole.' }[kind];
       list.append(hint);
     }
   }
@@ -704,7 +765,8 @@
     if (anchor.output) {
       target = scope.querySelector('.output[data-output="' + anchor.output + '"]');
     } else if (anchor.lines) {
-      target = row(scope, anchor.lines[0]) || blocksOver(scope, anchor.lines)[0] || null;
+      const block = blocksOver(scope, anchor.lines)[0] || null;
+      target = kind === 'markdown' && source.hidden ? block : row(scope, anchor.lines[0]) || block;
     } else if (anchor.cell) {
       target = scope;
     } else if (anchor.point || anchor.rect) {

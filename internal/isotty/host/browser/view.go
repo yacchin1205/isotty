@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -148,13 +149,17 @@ func (f *Files) view(w http.ResponseWriter, r *http.Request) {
 	switch shown {
 	case kindMarkdown:
 		source, err := io.ReadAll(file)
+		var page []byte
 		if err == nil {
-			content, err = renderMarkdown(source, prefix, rel)
+			page, err = renderMarkdown(source, prefix, rel)
 		}
 		if err != nil {
 			http.Error(w, "rendering the file failed", http.StatusInternalServerError)
 			return
 		}
+		// The source is on the page too, hidden until the human asks for it:
+		// what they select to copy from the rendered page is not Markdown.
+		content = slices.Concat([]byte(`<div id="page">`), page, []byte(`</div><div id="source" hidden>`), renderLines(string(source), ""), []byte(`</div>`))
 	case kindNotebook:
 		nb, err := readNotebook(file)
 		if err == nil {

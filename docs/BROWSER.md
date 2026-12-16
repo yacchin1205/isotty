@@ -113,6 +113,15 @@ that copies the file as it is, and each code block of a Markdown page its
 own, since a page shows the text in a table or as rendered and what a
 selection copies from it is not the source.
 
+A button of a Markdown page shows its source in its place, line by line as
+a text, for a part of it to be selected and copied as Markdown, and shows
+the page again. Both are in what the server sends and carry the same
+lines, so the place read is kept and a comment made in one is marked in
+the other. What is selected over several lines of a text, here, in a text
+file or in a notebook's code, is copied as those lines: the browser's own
+copy of a table's rows leaves the empty ones out, which in Markdown runs
+paragraphs together.
+
 The comments are kept beside the project, one file per reviewed file:
 
 ```text

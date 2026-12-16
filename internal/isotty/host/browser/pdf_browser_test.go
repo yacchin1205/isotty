@@ -73,60 +73,11 @@ func writePDF(t *testing.T, name string, pages int, latin, japanese string) {
 // It runs a real browser: `go test -tags browser` with ISOTTY_TEST_CHROME
 // set to Chrome or its headless shell.
 func TestViewerDrawsAPDFAndQuotesTheTextUnderAnArea(t *testing.T) {
-	chrome := os.Getenv("ISOTTY_TEST_CHROME")
-	if chrome == "" {
-		t.Fatal("ISOTTY_TEST_CHROME names no browser")
-	}
 	project := t.TempDir()
 	writePDF(t, filepath.Join(project, "report.pdf"), 40, "Hello PDF", "日本語の報告")
 	files := newFiles(t, project, func() error { return nil })
 
-	// What the browser prints, for a browser that does not start.
-	var output bytes.Buffer
-	var outputMu sync.Mutex
-	allocator, cancel := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(chrome), chromedp.WindowSize(1000, 1200), chromedp.NoSandbox, chromedp.CombinedOutput(lockedWriter{&outputMu, &output}))...)
-	defer cancel()
-	ctx, cancel := chromedp.NewContext(allocator)
-	defer cancel()
-	// A browser's first start on a fresh machine takes a while.
-	ctx, cancel = context.WithTimeout(ctx, 90*time.Second)
-	defer cancel()
-
-	// What the browser complains of: a policy violation, a script error, a
-	// file it could not load.
-	var mu sync.Mutex
-	var complaints []string
-	// The tab is opened first, so that Console does not start it alongside.
-	if err := chromedp.Do(ctx); err != nil {
-		outputMu.Lock()
-		defer outputMu.Unlock()
-		t.Fatalf("%v; the browser printed:\n%s", err, output.String())
-	}
-	messages := chromedp.Console(ctx)
-	read := make(chan struct{})
-	go func() {
-		defer close(read)
-		for m, err := range messages {
-			if err != nil {
-				return
-			}
-			// Chrome asks for the site's icon on its own, not the page; the
-			// server has none.
-			if strings.HasSuffix(m.URL, "/favicon.ico") {
-				continue
-			}
-			if m.Type == chromedp.ConsoleError || m.Type == chromedp.ConsoleException || m.Type == chromedp.ConsoleWarning {
-				mu.Lock()
-				complaints = append(complaints, m.String()+" ("+m.URL+")")
-				mu.Unlock()
-			}
-		}
-	}()
-	said := func() []string {
-		mu.Lock()
-		defer mu.Unlock()
-		return append([]string(nil), complaints...)
-	}
+	ctx, said, stop := startBrowser(t)
 	if err := chromedp.Do(ctx,
 		chromedp.Navigate(files.url("report.pdf")),
 		chromedp.WaitVisible(chromedp.CSS(`.canvas.page.drawn[data-page="1"] canvas`)),
@@ -292,12 +243,70 @@ func TestViewerDrawsAPDFAndQuotesTheTextUnderAnArea(t *testing.T) {
 	if err := chromedp.Do(ctx, chromedp.Sleep(300*time.Millisecond)); err != nil {
 		t.Fatal(err)
 	}
-	cancel()
-	<-read
-	mu.Lock()
-	defer mu.Unlock()
-	for _, complaint := range complaints {
+	stop()
+	for _, complaint := range said() {
 		t.Errorf("the browser said %s", complaint)
+	}
+}
+
+// startBrowser starts the browser ISOTTY_TEST_CHROME names with a tab
+// open. said is what the browser has complained of so far; stop closes it,
+// after which said is everything.
+func startBrowser(t *testing.T) (ctx context.Context, said func() []string, stop func()) {
+	t.Helper()
+	chrome := os.Getenv("ISOTTY_TEST_CHROME")
+	if chrome == "" {
+		t.Fatal("ISOTTY_TEST_CHROME names no browser")
+	}
+	// What the browser prints, for a browser that does not start.
+	var output bytes.Buffer
+	var outputMu sync.Mutex
+	allocator, cancel := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(chrome), chromedp.WindowSize(1000, 1200), chromedp.NoSandbox, chromedp.CombinedOutput(lockedWriter{&outputMu, &output}))...)
+	t.Cleanup(cancel)
+	ctx, cancel = chromedp.NewContext(allocator)
+	t.Cleanup(cancel)
+	// A browser's first start on a fresh machine takes a while.
+	ctx, cancel = context.WithTimeout(ctx, 90*time.Second)
+	t.Cleanup(cancel)
+
+	// What the browser complains of: a policy violation, a script error, a
+	// file it could not load.
+	var mu sync.Mutex
+	var complaints []string
+	// The tab is opened first, so that Console does not start it alongside.
+	if err := chromedp.Do(ctx); err != nil {
+		outputMu.Lock()
+		defer outputMu.Unlock()
+		t.Fatalf("%v; the browser printed:\n%s", err, output.String())
+	}
+	messages := chromedp.Console(ctx)
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		for m, err := range messages {
+			if err != nil {
+				return
+			}
+			// Chrome asks for the site's icon on its own, not the page; the
+			// server has none.
+			if strings.HasSuffix(m.URL, "/favicon.ico") {
+				continue
+			}
+			if m.Type == chromedp.ConsoleError || m.Type == chromedp.ConsoleException || m.Type == chromedp.ConsoleWarning {
+				mu.Lock()
+				complaints = append(complaints, m.String()+" ("+m.URL+")")
+				mu.Unlock()
+			}
+		}
+	}()
+	said = func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), complaints...)
+	}
+	return ctx, said, func() {
+		cancel()
+		<-read
 	}
 }
 
