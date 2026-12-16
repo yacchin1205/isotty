@@ -97,10 +97,13 @@ func loadHostConfig(projectPath string, state State, homeDir string) hostConfig 
 		if err != nil || pinned == nil {
 			return err
 		}
-		if _, err := gmail.PinnedAccount(homeDir, *pinned); err != nil {
-			return err
+		for _, address := range pinned.Addresses() {
+			if _, err := gmail.PinnedAccount(homeDir, address); err != nil {
+				cfg.refused["Gmail of "+address] = err
+				continue
+			}
+			cfg.gmail = pinned
 		}
-		cfg.gmail = pinned
 		return nil
 	})
 	load("Directories", func() (err error) {

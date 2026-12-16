@@ -12,11 +12,18 @@ drafts when `draft: true` is there.
 
 ```
 isotty-gmail status
-isotty-gmail list [--label <label>] [--query <Gmail search>] [--limit <n>] [--page <token>] [--json]
-isotty-gmail view <thread> [--json]
-isotty-gmail attachment get <thread> <message> <part> [--out <path>]
-isotty-gmail draft <thread> --body-file <path or ->
+isotty-gmail list [--account <address>] [--label <label>] [--query <Gmail search>] [--limit <n>] [--page <token>] [--json]
+isotty-gmail view <thread> [--account <address>] [--json]
+isotty-gmail attachment get <thread> <message> <part> [--account <address>] [--out <path>]
+isotty-gmail draft <thread> --body-file <path or -> [--account <address>]
 ```
+
+The human may pin several of their accounts, each with its own labels, and
+its own say on drafts and on review. `isotty-gmail status` lists them. With
+several, every other command needs `--account`, and reads that one alone:
+to look everywhere, run `list` for each. A thread's id belongs to its
+account, so give `view`, `attachment get` and `draft` the account `list`
+found it in. A draft is written in that account, from its address.
 
 `list` shows the threads under every pinned label, newest first, or under
 the one `--label` names. `--query` is Gmail's own search (`is:unread`,
@@ -29,9 +36,10 @@ thread, the human's own replies included, which Gmail does not label.
 
 The host filters everything before it reaches this VM:
 
-- Every address in From, To and Cc is a pseudonym. `Me` is the human
-  whose mailbox this is; anyone else is `Person-` and six hex digits, the
-  same for the same address in every thread. Display names are dropped.
+- Every address in From, To and Cc is a pseudonym. `Me` is the human, at
+  any of the accounts pinned; anyone else is `Person-` and six hex digits, the
+  same for the same address in every thread and account. Display names are
+  dropped.
 - In the subjects, bodies and file names, names are replaced by `[name]`,
   e-mail addresses by `[email]`, phone numbers by `[phone]`, tokens,
   keys and other secrets by `[secret]`, IP addresses by `[ip]` and domain
@@ -52,8 +60,8 @@ reason.
 
 ## Waiting for the human's review
 
-Unless the project approved its reads in advance (`isotty-gmail status`
-says `review: none`), an answer may have to be read by the human on the
+Unless the account's reads were approved in advance (`isotty-gmail status`
+says `review: none` under it), an answer may have to be read by the human on the
 host before it reaches you. `list`, `view` and `attachment get` then fail
 at once, saying the answer waits for the human's review: tell the human
 right away to run `isotty review` in the project on the host, and run the

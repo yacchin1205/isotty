@@ -35,6 +35,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/gitlab"
 	"github.com/yazawa/isotty/internal/isotty/host/gmail"
 	"github.com/yazawa/isotty/internal/isotty/host/google"
+	"github.com/yazawa/isotty/internal/isotty/host/googleuser"
 	"github.com/yazawa/isotty/internal/isotty/host/redact"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/review"
@@ -181,7 +182,7 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host redmine show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail add --account <address> [--label <label>...] [--draft] [--approve]")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail remove [--label <label>...] [--draft] [--approve]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail remove [--account <address>] [--label <label>...] [--draft] [--approve]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host gmail show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host docker add --repo <registry/path>... [--allow read|write]")
@@ -1289,15 +1290,11 @@ func (a *App) dirHandler(cfg dir.ProjectConfig, conn vmcfg.GCPConnection, projec
 }
 
 // gmailHandler relays reads of the threads under the pinned Gmail labels
-// with the account's consent kept on the host, every answer filtered with
+// with the accounts' consents kept on the host, every answer filtered with
 // the project's salt and recorded in the VM event log before the VM gets
 // it, over stdin as the Redmine relay's are.
 func (a *App) gmailHandler(cfg gmail.ProjectConfig, conn vmcfg.GCPConnection, projectHash string) (http.Handler, error) {
 	homeDir, err := isottyHome()
-	if err != nil {
-		return nil, err
-	}
-	account, err := gmail.PinnedAccount(homeDir, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -1329,7 +1326,8 @@ func (a *App) gmailHandler(cfg gmail.ProjectConfig, conn vmcfg.GCPConnection, pr
 		}
 		return vmcfg.RunGCPRemoteCommandWithInput(conn, runtimecfg.VMEventInputCommand(), bytes.NewReader(data))
 	}
-	handler, err := gmail.Handler(account, cfg, salt, redact.GitleaksConfigPath(homeDir), review.For(homeDir, projectHash), record)
+	load := func(address string) (googleuser.Account, error) { return gmail.PinnedAccount(homeDir, address) }
+	handler, err := gmail.Handler(load, cfg, salt, redact.GitleaksConfigPath(homeDir), review.For(homeDir, projectHash), record)
 	if err != nil {
 		return nil, fmt.Errorf("gmail: %w", err)
 	}

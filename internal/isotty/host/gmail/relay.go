@@ -50,11 +50,13 @@ var (
 	partPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]+)*$`)
 )
 
-// relay serves the threads under the pinned labels, every answer filtered
-// and recorded.
+// relay serves the threads under the pinned labels of one account, every
+// answer filtered and recorded. own are the addresses of every account the
+// project pins, all of them the human's.
 type relay struct {
 	api     *api
 	account string
+	own     []string
 	pins    []string
 	draft   bool
 	approve bool
@@ -67,63 +69,147 @@ type relay struct {
 	labels []Label
 }
 
+// mailbox is an account the project pins: its relay, or why the host does
+// not serve it.
+type mailbox struct {
+	address  string
+	relay    *relay
+	unserved error
+}
+
 // Handler serves reads of the threads under the pinned labels with the
-// account's consent; the host gateway mounts it under /gmail. Every answer
-// is passed to record before the VM gets it, and withheld when that fails.
-// Reads wait for the human in reviews unless the project approved them in
-// advance; the words the human listed there are hidden either way.
-func Handler(account googleuser.Account, cfg ProjectConfig, salt []byte, gitleaksConfig string, reviews *review.Queue, record func(Delivery) error) (http.Handler, error) {
-	if account.Address != cfg.Account {
-		return nil, fmt.Errorf("the account %s is not the pinned %s", account.Address, cfg.Account)
-	}
-	if !account.Has(Scopes) {
-		return nil, fmt.Errorf("the consent of %s does not cover Gmail; run `isotty host gmail add --account %s` to consent", account.Address, account.Address)
-	}
+// accounts' consents, which load gives; the host gateway mounts it under
+// /gmail. Every answer is passed to record before the VM gets it, and
+// withheld when that fails. Reads wait for the human in reviews unless the
+// account was approved in advance; the words the human listed there are
+// hidden either way.
+//
+// A read names its account in the query parameter account, which may be
+// left out while the project pins one: a thread's id is its mailbox's own.
+func Handler(load func(address string) (googleuser.Account, error), cfg ProjectConfig, salt []byte, gitleaksConfig string, reviews *review.Queue, record func(Delivery) error) (http.Handler, error) {
 	filter, err := redact.NewFilter(gitleaksConfig)
 	if err != nil {
 		return nil, err
 	}
-	r := &relay{api: newAPI(account), account: account.Address, pins: cfg.Labels, draft: cfg.Draft, approve: cfg.Approve, reviews: reviews, filter: filter, salt: salt, record: record}
+	var mailboxes []mailbox
+	for _, pinned := range cfg.Accounts {
+		account, err := load(pinned.Account)
+		if err != nil {
+			mailboxes = append(mailboxes, mailbox{address: pinned.Account, unserved: err})
+			continue
+		}
+		mailboxes = append(mailboxes, mailbox{address: pinned.Account, relay: &relay{api: newAPI(account), account: pinned.Account, own: cfg.Addresses(), pins: pinned.Labels, draft: pinned.Draft, approve: pinned.Approve, reviews: reviews, filter: filter, salt: salt, record: record}})
+	}
+	of := func(serve func(*relay, http.ResponseWriter, *http.Request)) http.HandlerFunc {
+		return func(w http.ResponseWriter, req *http.Request) {
+			if r, ok := named(mailboxes, w, req); ok {
+				serve(r, w, req)
+			}
+		}
+	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /status", r.status)
-	mux.HandleFunc("GET /threads", r.threads)
-	mux.HandleFunc("GET /threads/{id}", r.thread)
-	mux.HandleFunc("GET /threads/{id}/messages/{mid}/parts/{part}", r.attachment)
-	mux.HandleFunc("POST /threads/{id}/drafts", r.createDraft)
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, req *http.Request) { status(mailboxes, record, w, req) })
+	mux.HandleFunc("GET /threads", of((*relay).threads))
+	mux.HandleFunc("GET /threads/{id}", of((*relay).thread))
+	mux.HandleFunc("GET /threads/{id}/messages/{mid}/parts/{part}", of((*relay).attachment))
+	mux.HandleFunc("POST /threads/{id}/drafts", of((*relay).createDraft))
 	return mux, nil
 }
 
-// resolved finds the ids of the pinned labels on first use, so that an
-// attach does not depend on Gmail being reachable, and answers 502 while
-// they cannot be found.
-func (r *relay) resolved(w http.ResponseWriter) ([]Label, bool) {
+// named returns the relay of the account the request names, or of the only
+// one when it names none, and answers the request when there is none.
+func named(mailboxes []mailbox, w http.ResponseWriter, req *http.Request) (*relay, bool) {
+	address := req.URL.Query().Get("account")
+	if address == "" && len(mailboxes) == 1 {
+		address = mailboxes[0].address
+	}
+	var addresses []string
+	for _, m := range mailboxes {
+		if m.address != address {
+			addresses = append(addresses, m.address)
+			continue
+		}
+		if m.unserved != nil {
+			gateway.WriteError(w, http.StatusBadGateway, fmt.Sprintf("the host does not serve %s now: %s", address, m.unserved))
+			return nil, false
+		}
+		return m.relay, true
+	}
+	if address == "" {
+		gateway.WriteError(w, http.StatusBadRequest, fmt.Sprintf("several accounts are pinned for this VM; name one with --account: %s", strings.Join(addresses, ", ")))
+		return nil, false
+	}
+	gateway.WriteError(w, http.StatusForbidden, fmt.Sprintf("the account %s is not among those pinned for this VM (%s); ask the human to run `isotty host gmail add --account %s --label <label>` on the host if it should be", address, strings.Join(addresses, ", "), address))
+	return nil, false
+}
+
+// resolve finds the ids of the pinned labels on first use, so that an
+// attach does not depend on Gmail being reachable.
+func (r *relay) resolve() ([]Label, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.labels == nil {
 		labels, err := r.api.resolveLabels(r.pins)
 		if err != nil {
-			gateway.WriteError(w, http.StatusBadGateway, err.Error())
-			return nil, false
+			return nil, err
 		}
 		r.labels = labels
 	}
-	return r.labels, true
+	return r.labels, nil
+}
+
+// resolved are the pinned labels, and answers 502 while they cannot be
+// found.
+func (r *relay) resolved(w http.ResponseWriter) ([]Label, bool) {
+	labels, err := r.resolve()
+	if err != nil {
+		gateway.WriteError(w, http.StatusBadGateway, err.Error())
+		return nil, false
+	}
+	return labels, true
 }
 
 func (r *relay) newView(labels []Label, hidden []string) *view {
-	return &view{filter: r.filter, salt: r.salt, account: r.account, labels: labels, hidden: hidden}
+	return &view{filter: r.filter, salt: r.salt, own: r.own, labels: labels, hidden: hidden}
 }
 
-func (r *relay) status(w http.ResponseWriter, req *http.Request) {
-	if _, ok := r.resolved(w); !ok {
-		return
+// accountStatus is what the VM may do in an account, or why the host does
+// not serve it.
+type accountStatus struct {
+	Account string   `json:"account"`
+	Labels  []string `json:"labels,omitempty"`
+	Draft   bool     `json:"draft"`
+	Review  bool     `json:"review"`
+	Error   string   `json:"error,omitempty"`
+}
+
+// status tells what the human pinned, the accounts' addresses included,
+// which the synced config holds as well. An account that does not answer
+// is told so beside the others.
+func status(mailboxes []mailbox, record func(Delivery) error, w http.ResponseWriter, req *http.Request) {
+	var accounts []accountStatus
+	for _, m := range mailboxes {
+		err := m.unserved
+		if err == nil {
+			_, err = m.relay.resolve()
+		}
+		if err != nil {
+			accounts = append(accounts, accountStatus{Account: m.address, Error: err.Error()})
+			continue
+		}
+		accounts = append(accounts, accountStatus{Account: m.address, Labels: m.relay.pins, Draft: m.relay.draft, Review: !m.relay.approve})
 	}
-	rendered, err := renderJSON(map[string]any{"labels": r.pins, "draft": r.draft, "review": !r.approve}, nil, "")
+	rendered, err := renderJSON(map[string]any{"accounts": accounts}, nil, "")
 	if err != nil {
 		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	r.deliver(w, req, rendered, Delivery{})
+	if err := record(Delivery{Target: req.URL.RequestURI(), Content: rendered.Content}); err != nil {
+		gateway.WriteError(w, http.StatusBadGateway, "the answer is withheld because its audit record could not be written: "+err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", rendered.ContentType)
+	w.Write([]byte(rendered.Content))
 }
 
 // threads lists the threads under one pinned label, or under each of them
@@ -136,8 +222,8 @@ func (r *relay) threads(w http.ResponseWriter, req *http.Request) {
 	}
 	query := req.URL.Query()
 	for key := range query {
-		if key != "label" && key != "q" && key != "limit" && key != "page" {
-			gateway.WriteError(w, http.StatusBadRequest, fmt.Sprintf("query parameter %s is not accepted; the list takes label, q, limit and page", key))
+		if key != "account" && key != "label" && key != "q" && key != "limit" && key != "page" {
+			gateway.WriteError(w, http.StatusBadRequest, fmt.Sprintf("query parameter %s is not accepted; the list takes account, label, q, limit and page", key))
 			return
 		}
 	}
@@ -154,7 +240,7 @@ func (r *relay) threads(w http.ResponseWriter, req *http.Request) {
 	if name := query.Get("label"); name != "" {
 		i := slices.IndexFunc(labels, func(l Label) bool { return l.Name == name })
 		if i < 0 {
-			gateway.WriteError(w, http.StatusForbidden, fmt.Sprintf("label %s is not among the labels pinned for this VM (%s); ask the human to run `isotty host gmail add --account <address> --label %s` on the host", name, strings.Join(r.pins, ", "), name))
+			gateway.WriteError(w, http.StatusForbidden, fmt.Sprintf("label %s is not among the labels pinned for this VM in %s (%s); ask the human to run `isotty host gmail add --account %s --label %s` on the host", name, r.account, strings.Join(r.pins, ", "), r.account, name))
 			return
 		}
 		targets = labels[i : i+1]
@@ -377,15 +463,4 @@ func (r *relay) answer(w http.ResponseWriter, req *http.Request, render review.R
 			return r.record(Delivery{Reviewed: how.Reviewed, Reviewer: how.Reviewer, Score: how.Score, Target: target, Content: rendered.Content, Marks: rendered.Marks})
 		},
 		func() error { return r.record(Delivery{Withheld: true, Target: target}) })
-}
-
-// deliver records the answer and only then gives it to the VM.
-func (r *relay) deliver(w http.ResponseWriter, req *http.Request, rendered review.Rendered, how Delivery) {
-	how.Target, how.Content, how.Marks = req.URL.RequestURI(), rendered.Content, rendered.Marks
-	if err := r.record(how); err != nil {
-		gateway.WriteError(w, http.StatusBadGateway, "the answer is withheld because its audit record could not be written: "+err.Error())
-		return
-	}
-	w.Header().Set("Content-Type", rendered.ContentType)
-	w.Write([]byte(rendered.Content))
 }

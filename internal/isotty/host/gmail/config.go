@@ -6,6 +6,8 @@
 package gmail
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -23,15 +25,41 @@ import (
 // Name is the file name under .isotty/ and the pin kind.
 const Name = "gmail"
 
-// ProjectConfig names the account the VM reads and the labels whose threads
-// it may read.
+// ProjectConfig lists the accounts the VM reads.
 type ProjectConfig struct {
+	Accounts []AccountConfig `json:"accounts"`
+}
+
+// AccountConfig names an account the VM reads and the labels whose threads
+// it may read there.
+type AccountConfig struct {
 	Account string   `json:"account"`
 	Labels  []string `json:"labels"`
 	// Draft lets the VM write reply drafts in the pinned threads.
 	Draft bool `json:"draft,omitempty"`
 	// Approve hands the VM what it reads without the human's review.
 	Approve bool `json:"approve,omitempty"`
+}
+
+// UnmarshalJSON also reads the config of when a project had one account,
+// which stood where the list is now: the pins made then are in use.
+func (c *ProjectConfig) UnmarshalJSON(data []byte) error {
+	var file struct {
+		Accounts []AccountConfig `json:"accounts"`
+		AccountConfig
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&file); err != nil {
+		return err
+	}
+	if file.Accounts == nil {
+		file.Accounts = []AccountConfig{file.AccountConfig}
+	} else if file.Account != "" || file.Labels != nil || file.Draft || file.Approve {
+		return errors.New("account, labels, draft and approve belong to an entry of accounts")
+	}
+	c.Accounts = file.Accounts
+	return nil
 }
 
 // ValidateLabel accepts a label name as Gmail shows it, nested labels with
@@ -85,11 +113,28 @@ func ParseProjectConfig(data []byte) (ProjectConfig, error) {
 }
 
 func (c ProjectConfig) validate() error {
+	if len(c.Accounts) == 0 {
+		return errors.New("accounts must name at least one account")
+	}
+	seen := map[string]bool{}
+	for _, account := range c.Accounts {
+		if err := account.validate(); err != nil {
+			return err
+		}
+		if seen[account.Account] {
+			return fmt.Errorf("account %s is listed twice", account.Account)
+		}
+		seen[account.Account] = true
+	}
+	return nil
+}
+
+func (c AccountConfig) validate() error {
 	if err := googleuser.ValidateAddress(c.Account); err != nil {
 		return err
 	}
 	if len(c.Labels) == 0 {
-		return errors.New("labels must name at least one label")
+		return fmt.Errorf("labels of %s must name at least one label", c.Account)
 	}
 	seen := map[string]bool{}
 	for _, label := range c.Labels {
@@ -104,8 +149,36 @@ func (c ProjectConfig) validate() error {
 	return nil
 }
 
+// Find returns the entry of the account, or the zero one.
+func (c ProjectConfig) Find(address string) (AccountConfig, bool) {
+	for _, account := range c.Accounts {
+		if account.Account == address {
+			return account, true
+		}
+	}
+	return AccountConfig{}, false
+}
+
+// Put sets the entry of the account, and drops it when no label is left.
+func (c *ProjectConfig) Put(entry AccountConfig) {
+	c.Accounts = slices.DeleteFunc(c.Accounts, func(a AccountConfig) bool { return a.Account == entry.Account })
+	if len(entry.Labels) > 0 {
+		c.Accounts = append(c.Accounts, entry)
+		slices.SortFunc(c.Accounts, func(a, b AccountConfig) int { return strings.Compare(a.Account, b.Account) })
+	}
+}
+
+// Addresses are the accounts' addresses.
+func (c ProjectConfig) Addresses() []string {
+	addresses := make([]string, len(c.Accounts))
+	for i, account := range c.Accounts {
+		addresses[i] = account.Account
+	}
+	return addresses
+}
+
 // Put adds the label unless it is listed already.
-func (c *ProjectConfig) Put(label string) {
+func (c *AccountConfig) Put(label string) {
 	if !slices.Contains(c.Labels, label) {
 		c.Labels = append(c.Labels, label)
 		sort.Strings(c.Labels)
@@ -113,7 +186,7 @@ func (c *ProjectConfig) Put(label string) {
 }
 
 // Delete reports whether the label was listed.
-func (c *ProjectConfig) Delete(label string) bool {
+func (c *AccountConfig) Delete(label string) bool {
 	i := slices.Index(c.Labels, label)
 	if i < 0 {
 		return false
@@ -123,20 +196,29 @@ func (c *ProjectConfig) Delete(label string) bool {
 }
 
 func (c ProjectConfig) summary() string {
-	summary := c.Account + ": " + strings.Join(c.Labels, ", ")
-	if c.Draft {
-		summary += ", with drafts"
+	var parts []string
+	for _, account := range c.Accounts {
+		part := account.Account + ": " + strings.Join(account.Labels, ", ")
+		if account.Draft {
+			part += ", with drafts"
+		}
+		if account.Approve {
+			part += ", approved without review"
+		}
+		parts = append(parts, part)
 	}
-	if c.Approve {
-		summary += ", approved without review"
-	}
-	return summary
+	return strings.Join(parts, "; ")
 }
 
 func (c ProjectConfig) same(other ProjectConfig) bool {
-	a := slices.Sorted(slices.Values(c.Labels))
-	b := slices.Sorted(slices.Values(other.Labels))
-	return c.Account == other.Account && slices.Equal(a, b) && c.Draft == other.Draft && c.Approve == other.Approve
+	equal := func(a, b AccountConfig) bool {
+		return a.Account == b.Account && a.Draft == b.Draft && a.Approve == b.Approve &&
+			slices.Equal(slices.Sorted(slices.Values(a.Labels)), slices.Sorted(slices.Values(b.Labels)))
+	}
+	byAddress := func(accounts []AccountConfig) []AccountConfig {
+		return slices.SortedFunc(slices.Values(accounts), func(a, b AccountConfig) int { return strings.Compare(a.Account, b.Account) })
+	}
+	return slices.EqualFunc(byAddress(c.Accounts), byAddress(other.Accounts), equal)
 }
 
 // VerifyPinned returns the synced config only when it matches the host pin.
@@ -189,10 +271,10 @@ func PinPath(homeDir, projectHash string) string {
 	return pin.Path(homeDir, projectHash, Name)
 }
 
-// Save writes the synced file and the pin together; no label is no config
-// at all.
+// Save writes the synced file and the pin together; no account is no
+// config at all.
 func Save(projectPath, projectHash, homeDir string, cfg ProjectConfig) error {
-	if len(cfg.Labels) == 0 {
+	if len(cfg.Accounts) == 0 {
 		if err := os.Remove(ProjectConfigPath(projectPath)); err != nil && !os.IsNotExist(err) {
 			return fmt.Errorf("remove %s: %w", ProjectConfigPath(projectPath), err)
 		}

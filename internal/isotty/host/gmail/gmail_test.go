@@ -13,6 +13,8 @@ import (
 	"net/mail"
 	"net/url"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -25,19 +27,38 @@ import (
 	"golang.org/x/text/encoding/japanese"
 )
 
-const me = "me@example.com"
+const (
+	me   = "me@example.com"
+	work = "work@example.com"
+)
 
 var testSalt = bytes.Repeat([]byte{7}, 32)
 
+// one is the config of a project that pins the account me.
+func one(labels []string, draft, approve bool) ProjectConfig {
+	return ProjectConfig{Accounts: []AccountConfig{{Account: me, Labels: labels, Draft: draft, Approve: approve}}}
+}
+
 func TestParseProjectConfig(t *testing.T) {
-	if _, err := ParseProjectConfig([]byte("account: me@example.com\nlabels: [isotty/問い合わせ]\n")); err != nil {
-		t.Fatal(err)
+	cfg, err := ParseProjectConfig([]byte("accounts:\n- account: me@example.com\n  labels: [isotty/問い合わせ]\n- account: work@example.com\n  labels: [a, b]\n  draft: true\n"))
+	if err != nil || len(cfg.Accounts) != 2 || cfg.Accounts[0].Draft || !cfg.Accounts[1].Draft {
+		t.Fatalf("two accounts = %+v, %v", cfg, err)
+	}
+	// The config of when a project had one account.
+	cfg, err = ParseProjectConfig([]byte("account: me@example.com\nlabels: [a]\ndraft: true\n"))
+	if err != nil || !cfg.same(one([]string{"a"}, true, false)) {
+		t.Fatalf("the former config = %+v, %v", cfg, err)
 	}
 	for _, bad := range []string{
 		"labels: [a]\n",
 		"account: me@example.com\n",
 		"account: me@example.com\nlabels: [a, a]\n",
 		"account: ../x@y\nlabels: [a]\n",
+		"accounts: []\n",
+		"accounts:\n- account: me@example.com\n",
+		"accounts:\n- {account: me@example.com, labels: [a]}\n- {account: me@example.com, labels: [b]}\n",
+		"accounts:\n- {account: me@example.com, labels: [a]}\napprove: true\n",
+		"accounts:\n- {account: me@example.com, labels: [a], aprove: true}\n",
 	} {
 		if _, err := ParseProjectConfig([]byte(bad)); err == nil {
 			t.Errorf("%q accepted", bad)
@@ -47,25 +68,43 @@ func TestParseProjectConfig(t *testing.T) {
 
 func TestPinnedConfig(t *testing.T) {
 	home, project := t.TempDir(), t.TempDir()
-	cfg := ProjectConfig{Account: me, Labels: []string{"b", "a"}}
+	cfg := one([]string{"b", "a"}, false, false)
+	cfg.Put(AccountConfig{Account: work, Labels: []string{"c"}})
 	if err := Save(project, "hash", home, cfg); err != nil {
 		t.Fatal(err)
 	}
 	got, err := LoadPinned(project, "hash", home)
-	if err != nil || got == nil || got.Account != me {
+	if err != nil || got == nil || len(got.Accounts) != 2 {
 		t.Fatalf("LoadPinned = %v, %v", got, err)
 	}
-	if err := os.WriteFile(ProjectConfigPath(project), []byte("account: me@example.com\nlabels: [a, b, c]\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadPinned(project, "hash", home); err == nil || !strings.Contains(err.Error(), "differs") {
-		t.Fatalf("widened labels = %v", err)
+	for what, synced := range map[string]string{
+		"widened labels":             "accounts:\n- {account: me@example.com, labels: [a, b, c]}\n- {account: work@example.com, labels: [c]}\n",
+		"an account more":            "accounts:\n- {account: me@example.com, labels: [a, b]}\n- {account: work@example.com, labels: [c]}\n- {account: x@example.com, labels: [c]}\n",
+		"approval of another":        "accounts:\n- {account: me@example.com, labels: [a, b]}\n- {account: work@example.com, labels: [c], approve: true}\n",
+		"labels of the two switched": "accounts:\n- {account: me@example.com, labels: [c]}\n- {account: work@example.com, labels: [a, b]}\n",
+	} {
+		if err := os.WriteFile(ProjectConfigPath(project), []byte(synced), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadPinned(project, "hash", home); err == nil || !strings.Contains(err.Error(), "differs") {
+			t.Errorf("%s = %v", what, err)
+		}
 	}
 	if err := Save(project, "hash", home, ProjectConfig{}); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := LoadPinned(project, "hash", home); got != nil || err != nil {
 		t.Fatalf("after clear = %v, %v", got, err)
+	}
+	// A project pinned when it had one account goes on without the human.
+	former := []byte("account: me@example.com\nlabels: [a]\n")
+	for _, path := range []string{ProjectConfigPath(project), PinPath(home, "hash")} {
+		if err := os.WriteFile(path, former, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := LoadPinned(project, "hash", home); err != nil || got == nil || !got.same(one([]string{"a"}, false, false)) {
+		t.Fatalf("the former pin = %v, %v", got, err)
 	}
 }
 
@@ -83,6 +122,10 @@ type fakeGoogle struct {
 	// refresh token both.
 	current string
 	revoked bool
+	// work are the threads of the mailbox of the account work, and
+	// workDrafts what was written there.
+	work       map[string]thread
+	workDrafts []map[string]string
 }
 
 func encode(data []byte) string {
@@ -103,9 +146,28 @@ func (f *fakeGoogle) account() googleuser.Account {
 	return googleuser.Account{Address: me, ClientID: "id", ClientSecret: "s", AuthURI: "https://accounts.example/auth", TokenURI: f.server.URL + "/token", RefreshToken: "refresh", Scopes: append([]string{"openid"}, Scopes...)}
 }
 
+// load is how Handler gets the accounts.
+func (f *fakeGoogle) load(address string) (googleuser.Account, error) {
+	account := f.account()
+	if address == work {
+		account.Address, account.RefreshToken = work, "refresh-work"
+	}
+	return account, nil
+}
+
 func (f *fakeGoogle) serve(w http.ResponseWriter, req *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if req.URL.Path == "/token" && req.FormValue("refresh_token") == "refresh-work" {
+		fmt.Fprint(w, `{"access_token":"access-work","expires_in":3600}`)
+		return
+	}
+	if f.work != nil && req.Header.Get("Authorization") == "Bearer access-work" {
+		mailbox := &fakeGoogle{t: f.t, threads: f.work, current: "access-work"}
+		mailbox.serve(w, req)
+		f.workDrafts = append(f.workDrafts, mailbox.drafts...)
+		return
+	}
 	if req.URL.Path == "/token" {
 		req.ParseForm()
 		if req.Form.Get("refresh_token") != "refresh" || f.revoked {
@@ -228,12 +290,16 @@ func newTestRelayWith(t *testing.T, draft bool) *testRelay {
 }
 
 func newTestRelayReviewed(t *testing.T, draft, approve bool) *testRelay {
+	return newTestRelayOf(t, one([]string{"isotty/問い合わせ"}, draft, approve))
+}
+
+func newTestRelayOf(t *testing.T, cfg ProjectConfig) *testRelay {
 	home := t.TempDir()
 	tr := &testRelay{google: newFakeGoogle(t), reviews: review.For(home, "p"), home: home}
 	tr.google.threads["18c1"] = inquiry()
 	private := message{ID: "18d9", ThreadID: "18c9", LabelIDs: []string{"Label_2"}}
 	tr.google.threads["18c9"] = thread{ID: "18c9", Messages: []message{private}}
-	handler, err := Handler(tr.google.account(), ProjectConfig{Account: me, Labels: []string{"isotty/問い合わせ"}, Draft: draft, Approve: approve}, testSalt, "", tr.reviews, func(d Delivery) error {
+	handler, err := Handler(tr.google.load, cfg, testSalt, "", tr.reviews, func(d Delivery) error {
 		if tr.failRecord {
 			return errors.New("disk full")
 		}
@@ -588,12 +654,151 @@ func TestCheckPointsAtTheAPIsActivation(t *testing.T) {
 	}
 }
 
-func TestHandlerNeedsTheGmailConsent(t *testing.T) {
+// twoAccounts is a relay of two accounts whose mailboxes hold a thread of
+// the same id. Only work's reads were approved, and only it takes drafts.
+func twoAccounts(t *testing.T) *testRelay {
+	cfg := one([]string{"isotty/問い合わせ"}, false, false)
+	cfg.Put(AccountConfig{Account: work, Labels: []string{"private"}, Draft: true, Approve: true})
+	tr := newTestRelayOf(t, cfg)
+	theirs := message{ID: "18d1", ThreadID: "18c1", LabelIDs: []string{"Label_2"}, InternalDate: "1765000000000"}
+	theirs.Payload.Headers = []header{{"From", "taro@example.org"}, {"To", work}, {"Subject", "Work"}}
+	// The human wrote from the other account of theirs last.
+	mine := message{ID: "18d2", ThreadID: "18c1", InternalDate: "1765000600000"}
+	mine.Payload.Headers = []header{{"From", me}, {"To", "taro@example.org"}, {"Subject", "Re: Work"}}
+	tr.google.work = map[string]thread{"18c1": {ID: "18c1", Messages: []message{theirs, mine}}}
+	return tr
+}
+
+// A read names the account, gets that account's thread, and follows what
+// the human said of that account.
+func TestEachAccountIsReadOnItsOwn(t *testing.T) {
+	tr := twoAccounts(t)
+	status, body := get(t, tr.server.URL+"/threads/18c1?account="+work)
+	var th threadView
+	if err := json.Unmarshal([]byte(body), &th); status != 200 || err != nil || len(th.Messages) != 2 || th.Messages[0].Subject != "Work" {
+		t.Fatalf("work's thread = %d %s", status, body)
+	}
+	// Both addresses are the human's, and a person is the same in either.
+	if th.Messages[0].To[0] != meMark || th.Messages[1].From[0] != meMark {
+		t.Errorf("the human is not Me in %s", body)
+	}
+	sender := th.Messages[0].From[0]
+	if tr.deliveries[0].Target != "/threads/18c1?account="+work {
+		t.Errorf("recorded as %s", tr.deliveries[0].Target)
+	}
+	if status, body := get(t, tr.server.URL+"/threads/18c1?account="+me); status != 409 {
+		t.Fatalf("me's thread did not wait for review: %d %s", status, body)
+	}
+	pending := tr.reviews.Pending()
+	if len(pending) != 1 || !strings.Contains(pending[0].Target, me) {
+		t.Fatalf("pending = %+v", pending)
+	}
+	if shown, err := tr.reviews.Show(pending[0].ID); err != nil || !strings.Contains(shown.Display, sender) || !strings.Contains(shown.Display, "見積もり") {
+		t.Fatalf("shown = %+v, %v", shown, err)
+	}
+	// A label is the account's own.
+	if status, body := get(t, tr.server.URL+"/threads?label=private&account="+me); status != 403 || !strings.Contains(body, "--account "+me) {
+		t.Errorf("work's label in me = %d %s", status, body)
+	}
+	if status, body := get(t, tr.server.URL+"/threads?account="+work); status != 200 || !strings.Contains(body, `"subject":"Work"`) || strings.Contains(body, "見積もり") {
+		t.Errorf("work's list = %d %s", status, body)
+	}
+}
+
+func TestAReadOfSeveralAccountsNamesOne(t *testing.T) {
+	tr := twoAccounts(t)
+	for _, path := range []string{"/threads", "/threads/18c1", "/threads/18c1/messages/18d1/parts/1"} {
+		if status, body := get(t, tr.server.URL+path); status != 400 || !strings.Contains(body, me+", "+work) {
+			t.Errorf("%s = %d %s", path, status, body)
+		}
+	}
+	if status, body := get(t, tr.server.URL+"/threads?account=x@example.com"); status != 403 || !strings.Contains(body, "gmail add --account x@example.com") {
+		t.Errorf("an account not pinned = %d %s", status, body)
+	}
+	if status, _ := post(t, tr.server.URL+"/threads/18c1/drafts", draftBody(t, "x")); status != 400 {
+		t.Errorf("a draft in no account = %d", status)
+	}
+	if len(tr.google.queries) != 0 || len(tr.deliveries) != 0 {
+		t.Errorf("Gmail was asked %v, recorded %v", tr.google.queries, tr.deliveries)
+	}
+}
+
+func TestADraftIsWrittenInTheAccountNamed(t *testing.T) {
+	tr := twoAccounts(t)
+	if status, body := post(t, tr.server.URL+"/threads/18c1/drafts?account="+me, draftBody(t, "x")); status != 403 || !strings.Contains(body, "--account "+me+" --draft") {
+		t.Fatalf("a draft in me = %d %s", status, body)
+	}
+	if status, body := post(t, tr.server.URL+"/threads/18c1/drafts?account="+work, draftBody(t, "x")); status != 200 {
+		t.Fatalf("a draft in work = %d %s", status, body)
+	}
+	if len(tr.google.drafts) != 0 || len(tr.google.workDrafts) != 1 {
+		t.Fatalf("drafts = %v, %v", tr.google.drafts, tr.google.workDrafts)
+	}
+	// It replies to the sender, not to the human's own other address.
+	m, _ := parseDraft(t, tr.google.workDrafts[0]["raw"])
+	if m.Header.Get("From") != work || !strings.Contains(m.Header.Get("To"), "taro@example.org") {
+		t.Fatalf("headers = %v", m.Header)
+	}
+}
+
+// An account the host cannot serve, logged out say, is told so, and the
+// other is read all the same.
+func TestAnAccountNotServedLeavesTheOther(t *testing.T) {
+	cfg := one([]string{"isotty/問い合わせ"}, false, true)
+	cfg.Put(AccountConfig{Account: work, Labels: []string{"private"}})
 	f := newFakeGoogle(t)
-	account := f.account()
-	account.Scopes = []string{"openid", "email"}
-	if _, err := Handler(account, ProjectConfig{Account: me, Labels: []string{"a"}}, testSalt, "", review.For(t.TempDir(), "p"), nil); err == nil || !strings.Contains(err.Error(), "does not cover Gmail") {
-		t.Fatalf("Handler = %v", err)
+	load := func(address string) (googleuser.Account, error) {
+		if address == work {
+			return googleuser.Account{}, errors.New("work is logged out")
+		}
+		return f.load(address)
+	}
+	handler, err := Handler(load, cfg, testSalt, "", review.For(t.TempDir(), "p"), func(Delivery) error { return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	if status, body := get(t, server.URL+"/threads?account="+work); status != 502 || !strings.Contains(body, "work is logged out") {
+		t.Errorf("the account logged out = %d %s", status, body)
+	}
+	if status, body := get(t, server.URL+"/threads?account="+me); status != 200 {
+		t.Errorf("the other = %d %s", status, body)
+	}
+	status, body := get(t, server.URL+"/status")
+	if status != 200 || !strings.Contains(body, `"labels":["isotty/問い合わせ"]`) || !strings.Contains(body, `"error":"work is logged out"`) {
+		t.Errorf("status = %d %s", status, body)
+	}
+}
+
+// The VM's client reads the accounts, and passes the one it is given.
+func TestClientNamesTheAccount(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not available")
+	}
+	tr := twoAccounts(t)
+	script := filepath.Join(t.TempDir(), "isotty-gmail")
+	if err := os.WriteFile(script, []byte(strings.ReplaceAll(clientScript, "http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/gmail", tr.server.URL)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		cmd := exec.Command("python3", append([]string{"-I", script}, args...)...)
+		cmd.Stdin = strings.NewReader("a reply")
+		out, _ := cmd.CombinedOutput()
+		return string(out)
+	}
+	for _, c := range []struct{ args, want string }{
+		{"status", "account: me@example.com\n  labels:\n    isotty/問い合わせ\n  drafts: not allowed\n  review: every read waits"},
+		{"status", "account: work@example.com\n  labels:\n    private\n  drafts: allowed\n  review: none"},
+		{"list", "several accounts are pinned for this VM; name one with --account: me@example.com, work@example.com"},
+		{"list --account work@example.com", "| Work |"},
+		{"view 18c1 --account work@example.com", "## Work"},
+		{"draft 18c1 --body-file - --account work@example.com", "draft r-123 written"},
+		{"view 18c1 --account me@example.com", "waits for the human's review"},
+	} {
+		if out := run(strings.Fields(c.args)...); !strings.Contains(out, c.want) {
+			t.Errorf("%s printed %q, want %q", c.args, out, c.want)
+		}
 	}
 }
 
