@@ -92,7 +92,7 @@ Come back to the agent where it was:
 isotty up --resume
 ```
 
-`isotty up --resume --prompt "look at the CI of the open pull request"` also gives that conversation the prompt, so the agent is at work by the time you are in; one that is in the middle of work is left alone.
+`isotty up --prompt "look at the CI of the open pull request"` does the same and gives that conversation the prompt, whether the agent still runs, as after an `up` for a changed setting, or is resumed, so it is at work by the time you are in; one that is in the middle of work is left alone.
 
 With one agent configured, the terminal opens on its last conversation: on its window when the agent still runs, else resumed in a new one, or a new conversation when there is none. See [Agent design](docs/AGENT.md#resume).
 

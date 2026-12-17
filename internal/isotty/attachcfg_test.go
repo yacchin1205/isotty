@@ -1,7 +1,9 @@
 package isotty
 
 import (
+	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -56,5 +58,30 @@ func TestResumableAgent(t *testing.T) {
 	}
 	if _, err := resumableAgent(with("claude")); err == nil || !strings.Contains(err.Error(), "tmux") {
 		t.Fatalf("without tmux: %v", err)
+	}
+}
+
+// up --prompt opens on the conversation it is for without --resume beside
+// it, so it is held to what --resume needs, before up starts.
+func TestUpTakesAPromptOnItsOwn(t *testing.T) {
+	t.Setenv("ISOTTY_HOME", t.TempDir())
+	bin, project := t.TempDir(), t.TempDir()
+	for _, tool := range []string{"gcloud", "ssh", "mutagen"} {
+		if err := os.WriteFile(filepath.Join(bin, tool), []byte("#!/bin/sh\necho stand-in\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("PATH", bin)
+	if err := writeFile(filepath.Join(project, ".isotty", "agent.yaml"), "agents:\n  claude: {}\n  codex: {}\n"); err != nil {
+		t.Fatal(err)
+	}
+	up := func(args ...string) error {
+		return (&App{stdout: io.Discard, stderr: io.Discard}).runUp(append(args, project))
+	}
+	if err := up("--prompt", "go on"); err == nil || !strings.Contains(err.Error(), "exactly one agent") {
+		t.Errorf("--prompt with two agents = %v", err)
+	}
+	if err := up("--prompt", "go on", "--no-attach"); err == nil || !strings.Contains(err.Error(), "--no-attach") {
+		t.Errorf("--prompt with --no-attach = %v", err)
 	}
 }

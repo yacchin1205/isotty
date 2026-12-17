@@ -133,7 +133,7 @@ func usageText() string {
 
 func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "Usage:")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] up [PATH] [--sync one-way-safe|two-way-safe] [--user <name>] [--no-attach] [--resume [--prompt <prompt>]]")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] up [PATH] [--sync one-way-safe|two-way-safe] [--user <name>] [--no-attach] [--resume] [--prompt <prompt>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] attach [--user <name>] [--no-tmux]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] down [--force]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] stop")
@@ -249,7 +249,7 @@ func (a *App) runUp(args []string) error {
 	user := fs.String("user", "", "SSH username to use for auto-attach")
 	noAttach := fs.Bool("no-attach", false, "do not attach after preparing the environment")
 	resume := fs.Bool("resume", false, "attach on the configured agent's last conversation, resuming it when its agent does not run")
-	prompt := fs.String("prompt", "", "with --resume: the prompt to give that conversation, so the agent starts on it while you get there")
+	prompt := fs.String("prompt", "", "as --resume, and give that conversation the prompt, so the agent starts on it while you get there")
 	rest := fs.Bool("rest", false, "do the steps an earlier up left for the background; up starts this itself")
 	ignoreRunning := fs.Bool("ignore-running", false, "go on without waiting for what an earlier, interrupted up left running in the VM; its steps may then not reach their result")
 	if err := fs.Parse(args); err != nil {
@@ -261,11 +261,10 @@ func (a *App) runUp(args []string) error {
 	if *noAttach && *user != "" {
 		return errors.New("up does not accept --user with --no-attach")
 	}
+	// The prompt is for the conversation the terminal opens on.
+	*resume = *resume || *prompt != ""
 	if *noAttach && *resume {
-		return errors.New("up does not accept --resume with --no-attach: --resume opens the terminal on the conversation")
-	}
-	if *prompt != "" && !*resume {
-		return errors.New("up takes --prompt with --resume: the prompt is for the conversation --resume opens on")
+		return errors.New("up does not accept --resume or --prompt with --no-attach: they open the terminal on the conversation")
 	}
 	if fs.NArg() > 1 {
 		return errors.New("up accepts at most one path argument")
@@ -352,7 +351,7 @@ func (a *App) runUp(args []string) error {
 // in the tmux attach. It is checked before up starts. See docs/AGENT.md.
 func resumableAgent(cfg Config) (string, error) {
 	if len(cfg.Runtime.Agents) != 1 {
-		return "", fmt.Errorf("up --resume needs exactly one agent in .isotty/agent.yaml, not %d: which one to resume would be a guess", len(cfg.Runtime.Agents))
+		return "", fmt.Errorf("up --resume and --prompt need exactly one agent in .isotty/agent.yaml, not %d: which one to resume would be a guess", len(cfg.Runtime.Agents))
 	}
 	homeDir, err := isottyHome()
 	if err != nil {
@@ -363,7 +362,7 @@ func resumableAgent(cfg Config) (string, error) {
 		return "", err
 	}
 	if !shell.Tmux {
-		return "", errors.New("up --resume needs the tmux attach, and ~/.isotty/attach.yaml turns it off: a plain shell has no window to open on")
+		return "", errors.New("up --resume and --prompt need the tmux attach, and ~/.isotty/attach.yaml turns it off: a plain shell has no window to open on")
 	}
 	return cfg.Runtime.Agents[0], nil
 }

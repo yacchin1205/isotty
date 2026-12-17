@@ -90,7 +90,8 @@ or was made again.
   lasts, but the conversations themselves are in the agents' homes, which
   `down` saves and `up` restores, so the agent is the one that knows them.
 
-`--prompt` gives that conversation a prompt, so the agent is at work while
+`isotty up --prompt "<prompt>"` does the same and gives that conversation the
+prompt, with or without `--resume` beside it, so the agent is at work while
 the human gets there: an `up` takes minutes on a VM that was off, and the
 human would otherwise wait for it only to type.
 
