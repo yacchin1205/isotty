@@ -321,7 +321,7 @@ func TestViewerShowsAMarkdownFileAsAPageWithItsLines(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(project, "docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	source := "# Report\n\n![plot](../figs/plot.png) and <https://example.com/> and [more](more.md#top) and [root](/README.md)\n\n<script>fetch('/')</script>\n\n- one\n- two\n  more\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
+	source := "# Report\n\n![plot](../figs/plot.png) and <https://example.com/> and [more](more.md#top) and [root](/README.md) and [top](#report) and https://example.com/bare\n\n<script>fetch('/')</script>\n\n- one\n- two\n  more\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
 	if err := os.WriteFile(filepath.Join(project, "docs", "report.md"), []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -330,7 +330,8 @@ func TestViewerShowsAMarkdownFileAsAPageWithItsLines(t *testing.T) {
 	// The page is the server's own: the source's HTML is left out, every
 	// top-level block and list item says which source lines it came from,
 	// an image the file names is fetched from the server as a file and a
-	// link leads to the page of its target.
+	// link leads to the page of its target, in a window of its own unless
+	// it leads to a place in this page.
 	resp := get(t, files.url("docs/report.md"), "")
 	body, _ := io.ReadAll(resp.Body)
 	page := string(body)
@@ -342,9 +343,11 @@ func TestViewerShowsAMarkdownFileAsAPageWithItsLines(t *testing.T) {
 		"<title>report.md</title>",
 		`<div class="block" data-lines="1-1"><h1>Report</h1>`,
 		`<div class="block" data-lines="3-3"><p><img src="/` + token + `/raw/figs/plot.png" alt="plot">`,
-		`<a href="https://example.com/"`,
-		`<a href="/` + token + `/view/docs/more.md#top"`,
-		`<a href="/` + token + `/view/README.md"`,
+		`<a href="https://example.com/" target="_blank" rel="noopener">`,
+		`<a href="/` + token + `/view/docs/more.md#top" target="_blank" rel="noopener">`,
+		`<a href="/` + token + `/view/README.md" target="_blank" rel="noopener">`,
+		`<a href="#report">top</a>`,
+		`<a href="https://example.com/bare" target="_blank" rel="noopener">`,
 		`<div class="block" data-lines="7-9"><ul>`,
 		`<li data-lines="7-7">one</li>`,
 		`<li data-lines="8-9">two`,

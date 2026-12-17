@@ -58,7 +58,9 @@ for its code; a PDF page by page (see [PDF](#pdf)); what is none of
 those, a binary, is not put on the page but linked, for the browser to
 show as it can. A path a Markdown file
 names leads to the neighbour under the same prefix, resolved and checked
-like any other: an image to the file itself, a link to its page.
+like any other: an image to the file itself, a link to its page. A link
+opens in a window of its own, so that the page keeps the place read and a
+comment being written; one to a place in the page itself stays in it.
 
 What the VM wrote is shown inert. The viewer is the server's code, so its
 own script runs, under a `Content-Security-Policy` of `default-src 'none'`

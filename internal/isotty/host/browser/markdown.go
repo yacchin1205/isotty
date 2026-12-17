@@ -129,9 +129,21 @@ func (reviewable) Transform(doc *ast.Document, reader text.Reader, pc parser.Con
 			n.Destination = []byte(served(string(n.Destination), prefix+"raw/", dir))
 		case *ast.Link:
 			n.Destination = []byte(served(string(n.Destination), prefix+"view/", dir))
+			if !strings.HasPrefix(string(n.Destination), "#") {
+				openApart(n)
+			}
+		case *ast.AutoLink:
+			openApart(n)
 		}
 		return ast.WalkContinue, nil
 	})
+}
+
+// openApart has a link open beside the page, which keeps the place read and
+// a comment being written.
+func openApart(link ast.Node) {
+	link.SetAttributeString("target", []byte("_blank"))
+	link.SetAttributeString("rel", []byte("noopener"))
 }
 
 // served turns a path the file names, relative to its own directory or to
