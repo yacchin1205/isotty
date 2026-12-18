@@ -329,6 +329,7 @@ Inside the VM:
 
 ```bash
 isotty-gmail list --query is:unread
+isotty-gmail count --query is:unread   # threads, messages and dates only, without waiting for your review
 isotty-gmail view <thread>
 isotty-gmail draft <thread> --body-file reply.txt   # waits in Gmail's drafts for you to send
 ```

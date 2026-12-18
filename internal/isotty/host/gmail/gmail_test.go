@@ -771,6 +771,46 @@ func TestAnAccountNotServedLeavesTheOther(t *testing.T) {
 	}
 }
 
+// A count tells how many threads and messages there are and when each
+// thread last got one, and nothing a mail says, so it does not wait for
+// the review the list of the same threads waits for.
+func TestRelayCountsThreadsWithoutReview(t *testing.T) {
+	tr := newTestRelayReviewed(t, false, false)
+	if status, body := get(t, tr.server.URL+"/threads?q="+url.QueryEscape("is:unread")); status != 409 {
+		t.Fatalf("the list did not wait for review: %d %s", status, body)
+	}
+	status, body := get(t, tr.server.URL+"/count?q="+url.QueryEscape("is:unread"))
+	var answer struct {
+		Threads []map[string]any `json:"threads"`
+	}
+	if err := json.Unmarshal([]byte(body), &answer); status != 200 || err != nil || len(answer.Threads) != 1 {
+		t.Fatalf("count = %d %s, %v", status, body, err)
+	}
+	counted := answer.Threads[0]
+	if len(counted) != 3 || counted["id"] != "18c1" || counted["messages"] != float64(2) || counted["date"] == "" {
+		t.Fatalf("a thread's count = %v", counted)
+	}
+	if strings.Contains(body, "見積") || strings.Contains(body, "Person-") {
+		t.Fatalf("the count quotes a mail: %s", body)
+	}
+	if q := tr.google.queries[len(tr.google.queries)-1]; q.Get("labelIds") != "Label_1" || q.Get("q") != "is:unread" {
+		t.Fatalf("Gmail was asked %v", q)
+	}
+	if len(tr.reviews.Pending()) != 1 {
+		t.Fatalf("only the list waits: %+v", tr.reviews.Pending())
+	}
+	if len(tr.deliveries) != 1 || tr.deliveries[0].Content != body || tr.deliveries[0].Target != "/count?q=is%3Aunread" || tr.deliveries[0].Reviewed {
+		t.Fatalf("deliveries = %+v", tr.deliveries)
+	}
+	if status, body := get(t, tr.server.URL+"/count?label=private"); status != 403 || !strings.Contains(body, "is not among the labels pinned") {
+		t.Fatalf("a count under a label not pinned = %d %s", status, body)
+	}
+	tr.failRecord = true
+	if status, body := get(t, tr.server.URL+"/count"); status != 502 || !strings.Contains(body, "audit record") {
+		t.Fatalf("a count that is not recorded = %d %s", status, body)
+	}
+}
+
 // The VM's client reads the accounts, and passes the one it is given.
 func TestClientNamesTheAccount(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
@@ -795,6 +835,8 @@ func TestClientNamesTheAccount(t *testing.T) {
 		{"view 18c1 --account work@example.com", "## Work"},
 		{"draft 18c1 --body-file - --account work@example.com", "draft r-123 written"},
 		{"view 18c1 --account me@example.com", "waits for the human's review"},
+		{"count --account me@example.com", "1 threads, 2 messages\n| thread | date | messages |\n|---|---|---|\n| 18c1 | "},
+		{"count", "several accounts are pinned for this VM; name one with --account"},
 	} {
 		if out := run(strings.Fields(c.args)...); !strings.Contains(out, c.want) {
 			t.Errorf("%s printed %q, want %q", c.args, out, c.want)
