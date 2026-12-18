@@ -29,6 +29,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/guide"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
+	"github.com/yazawa/isotty/internal/isotty/host/syncrule"
 	"github.com/yazawa/isotty/internal/isotty/host/wake"
 	"github.com/yazawa/isotty/internal/isotty/host/xcode"
 	"github.com/yazawa/isotty/internal/isotty/opeco"
@@ -439,7 +440,11 @@ func upSteps() []upStep {
 		// up does not wait for the sync: the attach tells the VM how it stands.
 		{label: "Starting sync session", host: true, needs: []string{".vm", ".sshConfig", ".sshWrappers", ".workspace"}, tag: "mutagen", kind: kindStep, base: []string{".mutagen"}, cond: always, rerun: true,
 			run: func(e *upEnv) error {
-				if err := recreateMutagenSession(*e.state, e.a.debug); err != nil {
+				rules, err := syncrule.Load(e.cfg.HomeDir, e.cfg.ProjectHash)
+				if err != nil {
+					return err
+				}
+				if err := recreateMutagenSession(*e.state, rules, e.a.debug); err != nil {
 					return err
 				}
 				data, err := json.Marshal(syncReport{Status: "starting"})

@@ -29,6 +29,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 	"github.com/yazawa/isotty/internal/isotty/host/review"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
+	"github.com/yazawa/isotty/internal/isotty/host/syncrule"
 	"github.com/yazawa/isotty/internal/isotty/host/wake"
 	"github.com/yazawa/isotty/internal/isotty/opeco"
 	runtimecfg "github.com/yazawa/isotty/internal/isotty/runtime"
@@ -342,7 +343,21 @@ func (h *hold) connect(ctx context.Context, state State) error {
 	if err != nil {
 		return err
 	}
-	files := &browser.Files{Workspace: workspacePath, Project: state.ProjectPath, Flush: func() error { return flushMutagenSession(state) }, Ignored: syncIgnored}
+	// What the viewer shows goes by the project's rules, read again at a
+	// reload, which `up` asks for once it made the sync session with them.
+	var rules atomic.Pointer[syncrule.Rules]
+	loadRules := func() error {
+		loaded, err := syncrule.Load(h.d.homeDir, state.ProjectHash)
+		if err != nil {
+			return err
+		}
+		rules.Store(&loaded)
+		return nil
+	}
+	if err := loadRules(); err != nil {
+		return err
+	}
+	files := &browser.Files{Workspace: workspacePath, Project: state.ProjectPath, Flush: func() error { return flushMutagenSession(state) }, Kept: func(rel string) bool { return rules.Load().KeptFile(rel) }}
 	if err := files.Serve(); err != nil {
 		return err
 	}
@@ -450,6 +465,10 @@ func (h *hold) connect(ctx context.Context, state State) error {
 			next := read
 			nextRelay, err := h.serve(next, state, conn, files, gw, record, fail)
 			if err != nil {
+				fail(fmt.Errorf("read the project again: %w", err))
+				continue
+			}
+			if err := loadRules(); err != nil {
 				fail(fmt.Errorf("read the project again: %w", err))
 				continue
 			}

@@ -124,7 +124,7 @@ func (f *Files) view(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hostPath, rel, err := f.locate(r.PathValue("path"))
-	if err != nil || f.ignored(rel) {
+	if err != nil || f.kept(rel) {
 		http.NotFound(w, r)
 		return
 	}

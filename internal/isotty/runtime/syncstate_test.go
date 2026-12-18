@@ -10,8 +10,14 @@ import (
 	"time"
 )
 
-// syncClient runs isotty-sync as `up` installs it, reading state.
+// syncClient runs isotty-sync as `up` installs it, reading state, as the
+// conversation "first" has it for its hook.
 func runSyncClient(t *testing.T, state string, args ...string) (string, error) {
+	t.Helper()
+	return runSyncClientIn(t, "first", state, args...)
+}
+
+func runSyncClientIn(t *testing.T, session, state string, args ...string) (string, error) {
 	t.Helper()
 	script := filepath.Join(t.TempDir(), "isotty-sync")
 	client := strings.ReplaceAll(renderSyncClient(syncClient), SyncStatePath, state)
@@ -19,7 +25,10 @@ func runSyncClient(t *testing.T, state string, args ...string) (string, error) {
 	if err := os.WriteFile(script, []byte(client), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command("python3", append([]string{"-I", script}, args...)...).CombinedOutput()
+	cmd := exec.Command("python3", append([]string{"-I", script}, args...)...)
+	cmd.Stdin = strings.NewReader(`{"hook_event_name":"UserPromptSubmit","session_id":"` + session + `"}`)
+	cmd.Env = append(os.Environ(), "HOME="+filepath.Dir(state))
+	out, err := cmd.CombinedOutput()
 	return string(out), err
 }
 
@@ -133,5 +142,63 @@ func TestSyncClientTellsOfTheSetup(t *testing.T) {
 	}
 	if out, err := runSyncClient(t, state, "wait"); err != nil || out != "sync: done\n" {
 		t.Fatalf("wait when all is done = %q, %v", out, err)
+	}
+}
+
+// What the sync keeps on the host is told where the agent learns that the
+// sync is done, and once to a conversation that did not wait for it.
+func TestSyncClientTellsWhatTheSyncKeepsOnTheHost(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 not available")
+	}
+	state := filepath.Join(t.TempDir(), "sync.json")
+	write := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(state, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const told = "The project on the host also holds these, which the sync keeps there and /workspace lacks: .env, node_modules/. "
+
+	write(`{"status":"scanning","done":false}`)
+	if out, err := runSyncClient(t, state, "hook"); err != nil || !strings.Contains(out, "not fully synced") || strings.Contains(out, "also holds") {
+		t.Fatalf("hook before the sync is done = %q, %v", out, err)
+	}
+
+	write(`{"status":"watching","done":true,"kept":[".env","node_modules/"]}`)
+	for _, command := range []string{"status", "wait"} {
+		if out, err := runSyncClient(t, state, command); err != nil || !strings.Contains(out, "sync: done\n"+told) || !strings.Contains(out, "`isotty host sync add <path>`") {
+			t.Fatalf("%s = %q, %v", command, out, err)
+		}
+	}
+	if out, err := runSyncClient(t, state, "hook"); err != nil || !strings.Contains(out, `"additionalContext": "isotty: `+told) {
+		t.Fatalf("the first hook after the sync is done = %q, %v", out, err)
+	}
+	if out, err := runSyncClient(t, state, "hook"); err != nil || out != "" {
+		t.Fatalf("the second hook = %q, %v", out, err)
+	}
+	if out, err := runSyncClientIn(t, "second", state, "hook"); err != nil || !strings.Contains(out, "also holds") {
+		t.Fatalf("another conversation's first hook = %q, %v", out, err)
+	}
+
+	// The next up writes the state again, and what it keeps may differ.
+	later := time.Now().Add(time.Minute)
+	write(`{"status":"watching","done":true,"kept":["node_modules/"]}`)
+	if err := os.Chtimes(state, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runSyncClient(t, state, "hook"); err != nil || !strings.Contains(out, "/workspace lacks: node_modules/. ") {
+		t.Fatalf("the first hook after the next sync = %q, %v", out, err)
+	}
+
+	write(`{"status":"watching","done":true}`)
+	if err := os.Chtimes(state, later.Add(time.Minute), later.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runSyncClient(t, state, "hook"); err != nil || out != "" {
+		t.Fatalf("hook when nothing is kept = %q, %v", out, err)
+	}
+	if out, err := runSyncClient(t, state, "status"); err != nil || out != "setup: done\nsync: done\n" {
+		t.Fatalf("status when nothing is kept = %q, %v", out, err)
 	}
 }

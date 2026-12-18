@@ -44,10 +44,10 @@ type Files struct {
 	Project string
 	// Flush waits for the sync to carry the VM's writes to the host.
 	Flush func() error
-	// Ignored says whether the sync keeps a project-relative path on the
+	// Kept says whether the sync keeps a project-relative path on the
 	// host; such a file is not on the VM's side and is not shown. Nil
-	// ignores nothing.
-	Ignored func(rel string) bool
+	// keeps nothing.
+	Kept func(rel string) bool
 
 	listener net.Listener
 	token    string
@@ -116,7 +116,7 @@ func (f *Files) serve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	hostPath, rel, err := f.locate(r.PathValue("path"))
-	if err != nil || f.ignored(rel) {
+	if err != nil || f.kept(rel) {
 		http.NotFound(w, r)
 		return
 	}
@@ -136,8 +136,8 @@ func (f *Files) serve(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, path.Base(rel), info.ModTime(), file)
 }
 
-func (f *Files) ignored(rel string) bool {
-	return f.Ignored != nil && f.Ignored(rel)
+func (f *Files) kept(rel string) bool {
+	return f.Kept != nil && f.Kept(rel)
 }
 
 // own reports whether a URL points at this file server, which the VM may
@@ -174,9 +174,10 @@ func (f *Files) resolve(vmPath string) (string, string, int, error) {
 	if err := f.Flush(); err != nil {
 		return "", "", http.StatusBadGateway, fmt.Errorf("waiting for the sync to carry %s to the host failed: %w", vmPath, err)
 	}
-	notOnHost := fmt.Errorf("%s is not on the host; the sync keeps secrets, keys and the like out of it", vmPath)
-	if f.ignored(strings.TrimPrefix(cleaned, f.Workspace+"/")) {
-		return "", "", http.StatusNotFound, notOnHost
+	notOnHost := fmt.Errorf("%s is not on the host", vmPath)
+	notSynced := fmt.Errorf("%s is not synced: the sync keeps it on the host, as `isotty-sync status` lists. The human lets it through with `isotty host sync add` on the host", vmPath)
+	if f.kept(strings.TrimPrefix(cleaned, f.Workspace+"/")) {
+		return "", "", http.StatusNotFound, notSynced
 	}
 	hostPath, rel, err := f.locate(strings.TrimPrefix(cleaned, f.Workspace))
 	if err != nil {
@@ -188,8 +189,8 @@ func (f *Files) resolve(vmPath string) (string, string, int, error) {
 		}
 		return "", "", http.StatusBadGateway, fmt.Errorf("%s could not be resolved on the host", vmPath)
 	}
-	if f.ignored(rel) {
-		return "", "", http.StatusNotFound, notOnHost
+	if f.kept(rel) {
+		return "", "", http.StatusNotFound, notSynced
 	}
 	info, err := os.Stat(hostPath)
 	if err != nil || !info.Mode().IsRegular() {

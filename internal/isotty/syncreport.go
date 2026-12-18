@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/yazawa/isotty/internal/isotty/host/syncrule"
 	runtimecfg "github.com/yazawa/isotty/internal/isotty/runtime"
 	vmcfg "github.com/yazawa/isotty/internal/isotty/vm"
 )
@@ -18,15 +19,21 @@ type syncReport struct {
 	Done          bool   `json:"done"`
 	ReceivedFiles uint64 `json:"received_files,omitempty"`
 	ExpectedFiles uint64 `json:"expected_files,omitempty"`
+	// Kept lists, once the sync is done, what the project holds that the
+	// sync leaves on the host, so that the VM does not take it for absent.
+	Kept []string `json:"kept,omitempty"`
 }
 
 // parseSyncReport reads the report out of `mutagen sync list --template
-// '{{json .}}'` for one session.
-func parseSyncReport(data []byte) (syncReport, error) {
+// '{{json .}}'` for one session, and the rules the session was made with.
+func parseSyncReport(data []byte) (syncReport, syncrule.Rules, error) {
 	var sessions []struct {
 		Status           string `json:"status"`
 		SuccessfulCycles uint64 `json:"successfulCycles"`
-		Beta             struct {
+		Ignore           struct {
+			Paths []string `json:"paths"`
+		} `json:"ignore"`
+		Beta struct {
 			StagingProgress *struct {
 				ReceivedFiles uint64 `json:"receivedFiles"`
 				ExpectedFiles uint64 `json:"expectedFiles"`
@@ -34,10 +41,10 @@ func parseSyncReport(data []byte) (syncReport, error) {
 		} `json:"beta"`
 	}
 	if err := json.Unmarshal(data, &sessions); err != nil {
-		return syncReport{}, fmt.Errorf("parse the sync session: %w", err)
+		return syncReport{}, syncrule.Rules{}, fmt.Errorf("parse the sync session: %w", err)
 	}
 	if len(sessions) != 1 {
-		return syncReport{}, fmt.Errorf("expected one sync session, found %d", len(sessions))
+		return syncReport{}, syncrule.Rules{}, fmt.Errorf("expected one sync session, found %d", len(sessions))
 	}
 	session := sessions[0]
 	report := syncReport{Status: session.Status, Done: session.SuccessfulCycles > 0}
@@ -45,7 +52,8 @@ func parseSyncReport(data []byte) (syncReport, error) {
 		report.ReceivedFiles = progress.ReceivedFiles
 		report.ExpectedFiles = progress.ExpectedFiles
 	}
-	return report, nil
+	rules, err := syncrule.FromIgnores(session.Ignore.Paths)
+	return report, rules, err
 }
 
 func writeSyncReport(conn vmcfg.GCPConnection, report syncReport) error {
@@ -57,7 +65,8 @@ func writeSyncReport(conn vmcfg.GCPConnection, report syncReport) error {
 }
 
 // reportSync tells the VM how the sync stands, every interval, until the
-// session has finished a sync cycle or stop is closed. A round that fails
+// session has finished a sync cycle or stop is closed, and then what the
+// session's rules keep on the host. A round that fails
 // is tried again at the next; the failures are reported when it ends.
 func reportSync(state State, conn vmcfg.GCPConnection, stop <-chan struct{}) error {
 	ticker := time.NewTicker(runtimecfg.SyncInterval)
@@ -86,9 +95,16 @@ func reportSyncOnce(state State, conn vmcfg.GCPConnection) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	report, err := parseSyncReport([]byte(data))
+	report, rules, err := parseSyncReport([]byte(data))
 	if err != nil {
 		return false, err
+	}
+	// The session's own rules, not the project's: between an `add` and the
+	// `up` that makes the session again, the two differ.
+	if report.Done {
+		if report.Kept, err = rules.Scan(state.ProjectPath); err != nil {
+			return false, err
+		}
 	}
 	return report.Done, writeSyncReport(conn, report)
 }

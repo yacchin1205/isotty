@@ -29,6 +29,24 @@ it has returned. `wait` keeps waiting while the host is asleep or offline,
 or its isotty daemon is not running, and says so; if your command runner
 times out, run it again.
 
+## What the sync keeps on the host
+
+Not all of the project is synced. The sync keeps on the host what usually
+holds secrets, `.env` files and keys, and what is large and made again
+here, `node_modules` and `.venv`. So a file the project has on the human's
+machine may not be in `/workspace`, and nothing in `/workspace` shows it.
+
+Once the sync is done, `isotty-sync status` and `isotty-sync wait` list
+what the project holds of those, a directory by its name alone; the first
+prompt after the sync is done carries the list once. Before you conclude
+that the project has no `.env`, no configuration or no key, look at that
+list. A file on it is not yours to make up: a build or a deploy that runs
+without its `.env` may succeed with the wrong settings. Tell the human that
+the work needs the file. They decide whether it may reach this VM, and let
+it through on the host with `isotty host sync add <path>`, then `isotty up`.
+A file you create here under one of those names is kept here in the same
+way, and is gone with the VM.
+
 If the setup failed, the prompt's line and `wait` say at which step and
 with what error. You cannot mend it from here: tell the human to leave the
 session and run `isotty up` again on the host.
