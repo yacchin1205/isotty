@@ -9,35 +9,16 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/yazawa/isotty/internal/isotty/host/syncrule"
 	runtimecfg "github.com/yazawa/isotty/internal/isotty/runtime"
 )
 
-var defaultIgnores = []string{
-	// Audit archives are large and for the host; `up` hands the VM what it
-	// needs from them.
-	"/.isotty/audit/",
-	".env",
-	".env.*",
-	".npmrc",
-	".pypirc",
-	"*.pem",
-	"*.key",
-	".ssh/",
-	".aws/",
-	".gcloud/",
-	".azure/",
-	".kube/",
-	".docker/",
-	"node_modules/",
-	".venv/",
-}
-
-func recreateMutagenSession(state State, debug bool) error {
+func recreateMutagenSession(state State, rules syncrule.Rules, debug bool) error {
 	if err := terminateMutagenSession(state); err != nil {
 		return err
 	}
 
-	return runMutagenCommand(state.MutagenEnv(), debug, buildMutagenCreateArgs(state)...)
+	return runMutagenCommand(state.MutagenEnv(), debug, buildMutagenCreateArgs(state, rules)...)
 }
 
 func terminateMutagenSession(state State) error {
@@ -65,7 +46,7 @@ func describeMutagenSession(state State) (string, error) {
 	return captureMutagenCommand(state.MutagenEnv(), "sync", "list", "-l", state.SessionName)
 }
 
-func buildMutagenCreateArgs(state State) []string {
+func buildMutagenCreateArgs(state State, rules syncrule.Rules) []string {
 	args := []string{
 		"sync", "create",
 		"--name", state.SessionName,
@@ -75,7 +56,7 @@ func buildMutagenCreateArgs(state State) []string {
 	for _, label := range state.MutagenLabels() {
 		args = append(args, "--label", label)
 	}
-	for _, ignore := range defaultIgnores {
+	for _, ignore := range rules.Ignores() {
 		args = append(args, "--ignore", ignore)
 	}
 	args = append(args, state.ProjectPath, state.RemoteEndpoint())

@@ -13,7 +13,7 @@ import (
 
 func Run(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
-		return errors.New("host requires a subcommand: forward, epweave, github, gitlab, bitbucket, redmine, gmail, dir, appstore, docker, google, google-user, aws, gas, dns, children, xcode, ssh, extcommand, or opeco")
+		return errors.New("host requires a subcommand: forward, epweave, github, gitlab, bitbucket, redmine, gmail, dir, appstore, docker, google, google-user, aws, gas, dns, children, xcode, ssh, extcommand, opeco, or sync")
 	}
 
 	switch args[0] {
@@ -57,6 +57,8 @@ func Run(projectPath, projectHash, homeDir string, args []string, stdout, stderr
 		return runExtcommand(projectHash, homeDir, args[1:], stdout, stderr)
 	case "opeco":
 		return runOpeco(projectPath, homeDir, args[1:], stdout, stderr)
+	case "sync":
+		return runSync(projectPath, projectHash, homeDir, args[1:], stdout)
 	default:
 		return fmt.Errorf("unknown host subcommand %q", args[0])
 	}

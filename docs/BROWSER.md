@@ -92,9 +92,10 @@ be a regular file under the project as the host finds it: a symlink that
 leads out of the project is refused, because the VM can make one and the
 sync carries it, and every request to the file server resolves the path
 again and serves the file it checked. A file the sync keeps on the host
-(see the ignores in [SYNC.md](SYNC.md): `.env`, keys, `.ssh/`, the audit
-archives and the like) is not on the VM's side and is reported as not on
-the host, so the VM learns nothing about it. No refusal names a host path.
+(see [SYNC.md](SYNC.md): `.env`, keys, `.ssh/`, the audit archives and the
+like) is not on the VM's side and is not shown; the refusal says that it
+is not synced, as the agent is told of every such file anyway, so that it
+does not take the file for absent. No refusal names a host path.
 The event log records the file's real path as the VM names it, never the
 server's URL.
 

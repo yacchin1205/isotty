@@ -10,6 +10,11 @@ __ISOTTY_SYNC_INTERVAL__ seconds while its isotty daemon holds this VM, until
 the first sync is done. While the host is asleep or offline, or its daemon
 is not running, nobody writes the sync state, and one older than
 __ISOTTY_SYNC_STALE__ seconds says only how it stood then.
+
+The sync leaves some of the project on the host: what usually holds
+secrets, .env and keys, and what is large and made again here,
+node_modules. The state of a sync that is done lists what the project
+holds of those, so that none is taken for a file the project lacks.
 """
 import argparse
 import json
@@ -20,6 +25,8 @@ import time
 STATE = '__ISOTTY_SYNC_STATE__'
 SETUP = '__ISOTTY_SETUP_STATE__'
 STALE = int('__ISOTTY_SYNC_STALE__')
+# Which sync each conversation was told the kept paths of.
+TOLD = os.path.expanduser('~/.cache/isotty-sync')
 
 
 def read(path=STATE):
@@ -46,6 +53,17 @@ def describe(state, age):
     return line
 
 
+def describe_kept(state):
+    """What the project holds that is not in /workspace, or '' for nothing."""
+    kept = (state or {}).get('kept') or []
+    if not kept:
+        return ''
+    return ('The project on the host also holds these, which the sync keeps there and /workspace lacks: '
+            + ', '.join(kept) + '. Do not take one for absent, and do not make one in its place: if the work '
+            'needs it, tell the human, who lets it through with `isotty host sync add <path>` on the host '
+            'and `isotty up`.')
+
+
 def setup_failed(setup):
     return (f"setting this VM up failed at \"{setup['failed_step']}\": {setup['error']}. What came after it "
             'was not done. Tell the human to leave the session and run `isotty up` again on the host')
@@ -65,7 +83,10 @@ def describe_setup(setup):
 
 def cmd_status(_args):
     print('setup: ' + describe_setup(read(SETUP)[0]))
-    print('sync: ' + describe(*read()))
+    state, age = read()
+    print('sync: ' + describe(state, age))
+    if state is not None and state['done'] and describe_kept(state):
+        print(describe_kept(state))
 
 
 def cmd_wait(args):
@@ -87,6 +108,8 @@ def cmd_wait(args):
             line = 'sync: ' + describe(state, age)
             if state is not None and state['done']:
                 print(line, flush=True)
+                if describe_kept(state):
+                    print(describe_kept(state), flush=True)
                 return
         if line != last:
             print(line, flush=True)
@@ -94,9 +117,29 @@ def cmd_wait(args):
         time.sleep(5)
 
 
+def tell_once(session):
+    """Whether this conversation has yet to be told of the sync that is
+    done now; it is told once, since the list does not change until the
+    next `isotty up` writes the state again."""
+    stamp = str(os.stat(STATE).st_mtime_ns)
+    path = os.path.join(TOLD, session)
+    try:
+        with open(path, encoding='utf-8') as f:
+            if f.read() == stamp:
+                return False
+    except FileNotFoundError:
+        pass
+    os.makedirs(TOLD, exist_ok=True)
+    with open(path, 'w', encoding='utf-8') as f:
+        f.write(stamp)
+    return True
+
+
 def cmd_hook(_args):
-    """UserPromptSubmit hook of Claude Code and Codex: says nothing once the
-    setup and the first sync are done."""
+    """UserPromptSubmit hook of Claude Code and Codex: once the setup and
+    the first sync are done, it tells a conversation once what the sync
+    keeps on the host, and nothing after."""
+    session = json.load(sys.stdin)['session_id']
     notes = []
     setup, _ = read(SETUP)
     if setup is not None and setup['state'] == 'failed':
@@ -111,6 +154,8 @@ def cmd_hook(_args):
     if state is not None and not state['done']:
         notes.append(f'isotty: /workspace is not fully synced from the host yet ({describe(state, age)}). '
                      'Files may be missing until it is; run `isotty-sync wait` before relying on them.')
+    elif state is not None and describe_kept(state) and tell_once(session):
+        notes.append('isotty: ' + describe_kept(state) + ' `isotty-sync status` lists them again.')
     if notes:
         json.dump({'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': ' '.join(notes)}}, sys.stdout)
 

@@ -115,7 +115,7 @@ func TestHandlerAnswersBeforeBookkeeping(t *testing.T) {
 
 func newFiles(t *testing.T, project string, flush func() error) *Files {
 	t.Helper()
-	files := &Files{Workspace: "/workspace", Project: project, Flush: flush, Ignored: func(rel string) bool {
+	files := &Files{Workspace: "/workspace", Project: project, Flush: flush, Kept: func(rel string) bool {
 		return rel == ".env" || strings.HasPrefix(rel, ".ssh/")
 	}}
 	if err := files.Serve(); err != nil {
@@ -269,6 +269,10 @@ func TestHandlerServesWorkspaceFilesToTheHostBrowser(t *testing.T) {
 		}
 		if strings.Contains(text, project) || strings.Contains(text, realProject) {
 			t.Fatalf("%s: the error names a host path: %s", body, text)
+		}
+		// A file the sync keeps on the host is said to be that, not absent.
+		if kept := strings.Contains(body, "/workspace/.env") || strings.Contains(body, "/workspace/.ssh/"); kept != strings.Contains(text, "is not synced: the sync keeps it on the host") {
+			t.Fatalf("%s: %s", body, text)
 		}
 	}
 	if len(opened) != 4 {

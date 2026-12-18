@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/yazawa/isotty/internal/isotty/host/syncrule"
 )
 
 func TestBuildMutagenCreateArgs(t *testing.T) {
@@ -19,7 +21,7 @@ func TestBuildMutagenCreateArgs(t *testing.T) {
 	}
 	state.populateDerivedFields("/tmp/isotty-home")
 
-	args := buildMutagenCreateArgs(state)
+	args := buildMutagenCreateArgs(state, syncrule.Rules{Allow: []string{"config/.env"}})
 
 	if !slices.Contains(args, "--mode") {
 		t.Fatal("expected --mode flag in mutagen create args")
@@ -29,6 +31,16 @@ func TestBuildMutagenCreateArgs(t *testing.T) {
 	}
 	if !slices.Contains(args, "--no-global-configuration") {
 		t.Fatal("expected --no-global-configuration flag in mutagen create args")
+	}
+	// What the human let through follows what is kept by default, which it overrides.
+	ignores := []string{}
+	for i, arg := range args {
+		if arg == "--ignore" {
+			ignores = append(ignores, args[i+1])
+		}
+	}
+	if !slices.Equal(ignores, append(slices.Clone(syncrule.Defaults), "!config/.env")) {
+		t.Fatalf("ignores: %v", ignores)
 	}
 	if !slices.Contains(args, "--label") {
 		t.Fatal("expected labels in mutagen create args")

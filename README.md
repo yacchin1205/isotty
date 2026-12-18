@@ -690,6 +690,22 @@ Files placed under `~/.isotty/home` on the host are copied into the home directo
 
 The directory must hold copies: `isotty up` stops if it finds a symbolic link, naming the link. They are copied after the agents' saved state is restored, and over it.
 
+## What Is Not Synced
+
+The sync keeps some of the project on your machine: files that usually hold secrets, such as `.env`, `.npmrc`, `*.pem` and `*.key`, directories such as `.ssh/` and `.aws/`, and what is large and made again in the VM, `node_modules/` and `.venv/`. The agent is told which of them your project holds, so it does not mistake one for a file that is missing, and asks you when its work needs one.
+
+If a file of those is one the VM should have, a `.env` that holds settings and no secret say, let it through for this project:
+
+```bash
+isotty host sync show                       # what is kept, what you let through, what is not synced now
+isotty host sync add config/.env '.env.*'   # a path, or a pattern for names at any depth
+isotty host sync add /node_modules/         # a directory, here the project's own
+isotty host sync remove '.env.*'
+isotty up                                   # the sync follows
+```
+
+A secret is better left on your machine: let the agent use it through the host instead, with one of the relays above or a [command of your own](docs/EXTCOMMAND.md).
+
 ## Sync Modes
 
 Default:

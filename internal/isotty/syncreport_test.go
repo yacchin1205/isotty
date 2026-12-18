@@ -3,22 +3,28 @@ package isotty
 import (
 	"errors"
 	"os/exec"
+	"reflect"
 	"testing"
 	"time"
 )
 
 func TestParseSyncReport(t *testing.T) {
 	staging := `[{"name":"isotty-5ef1","beta":{"connected":true,"scanned":true,"directories":1,"stagingProgress":{"path":"a.pack","receivedSize":17,"expectedSize":131,"receivedFiles":157255,"expectedFiles":166913,"totalReceivedSize":5420948660}},"paused":false,"status":"staging-beta"}]`
-	report, err := parseSyncReport([]byte(staging))
-	if err != nil || report != (syncReport{Status: "staging-beta", ReceivedFiles: 157255, ExpectedFiles: 166913}) {
+	report, _, err := parseSyncReport([]byte(staging))
+	if err != nil || !reflect.DeepEqual(report, syncReport{Status: "staging-beta", ReceivedFiles: 157255, ExpectedFiles: 166913}) {
 		t.Fatalf("staging = %+v, %v", report, err)
 	}
 	// A rescan after the first cycle is still a finished sync.
-	done := `[{"name":"isotty-5ef1","beta":{"connected":true,"scanned":true},"paused":false,"status":"scanning","successfulCycles":1}]`
-	if report, err := parseSyncReport([]byte(done)); err != nil || report != (syncReport{Status: "scanning", Done: true}) {
+	// The session tells the rules it was made with, which decide what is kept.
+	done := `[{"name":"isotty-5ef1","ignore":{"paths":[".env","node_modules/","!config/.env"]},"beta":{"connected":true,"scanned":true},"paused":false,"status":"scanning","successfulCycles":1}]`
+	report, rules, err := parseSyncReport([]byte(done))
+	if err != nil || !reflect.DeepEqual(report, syncReport{Status: "scanning", Done: true}) {
 		t.Fatalf("done = %+v, %v", report, err)
 	}
-	if _, err := parseSyncReport([]byte(`[]`)); err == nil {
+	if !rules.KeptFile(".env") || rules.KeptFile("config/.env") || !rules.KeptFile("node_modules/x.js") {
+		t.Fatalf("the session's rules = %+v", rules)
+	}
+	if _, _, err := parseSyncReport([]byte(`[]`)); err == nil {
 		t.Fatal("no session parsed")
 	}
 }
