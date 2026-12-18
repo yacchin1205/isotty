@@ -13,6 +13,7 @@ drafts when `draft: true` is there.
 ```
 isotty-gmail status
 isotty-gmail list [--account <address>] [--label <label>] [--query <Gmail search>] [--limit <n>] [--page <token>] [--json]
+isotty-gmail count [--account <address>] [--label <label>] [--query <Gmail search>] [--limit <n>] [--page <token>] [--json]
 isotty-gmail view <thread> [--account <address>] [--json]
 isotty-gmail attachment get <thread> <message> <part> [--account <address>] [--out <path>]
 isotty-gmail draft <thread> --body-file <path or -> [--account <address>]
@@ -30,6 +31,13 @@ the one `--label` names. `--query` is Gmail's own search (`is:unread`,
 `newer_than:7d`, `subject:見積`), and only narrows the list further: it
 cannot reach a thread outside the labels. `view` shows every message of a
 thread, the human's own replies included, which Gmail does not label.
+
+`count` takes what `list` takes and tells of the same threads only their
+ids, when each last got a message and how many it has, with the totals
+first. It quotes nothing of a mail, so it never waits for the human's
+review: use it for a check that has to work while the human is away, a
+scheduled look for new mail say (`count --query is:unread`), and read the
+threads themselves with `list` and `view` when the human can review.
 `attachment get` takes the thread, the message and the part `view` lists.
 
 ## What the host hid
@@ -62,7 +70,7 @@ reason.
 
 Unless the account's reads were approved in advance (`isotty-gmail status`
 says `review: none` under it), an answer may have to be read by the human on the
-host before it reaches you. `list`, `view` and `attachment get` then fail
+host before it reaches you. `count` and `status` never wait. `list`, `view` and `attachment get` then fail
 at once, saying the answer waits for the human's review: tell the human
 right away to run `isotty review` in the project on the host, and run the
 same command again. That second run waits for their decision, up to 10

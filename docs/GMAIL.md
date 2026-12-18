@@ -65,6 +65,16 @@ secrets are hidden, and every answer is recorded.
 * Every read waits for the human's review unless the account is pinned
   with `--approve` (see [REVIEW.md](REVIEW.md)): mail comes from people
   outside, and the filter misses names the human can tell at a glance.
+* A count is the one read that does not wait: it tells of the threads a
+  list would show their ids, the date of each one's latest message and
+  its number of messages, and nothing a mail says. An agent that looks
+  for new mail on a schedule runs when the human is not there to review,
+  and a check that only waits tells it nothing. The count takes Gmail's
+  search as the list does, so it also tells whether some mail matches a
+  search, and a series of searches tells more: that is accepted, since
+  IsoTTY trusts the agent, and the review is there for what the filter
+  misses in a mail's text, which a count does not carry. It is recorded
+  like every other answer.
 * An access token Gmail refuses is dropped and a new one asked for once:
   Google refuses a revoked consent's tokens at once, long before they
   expire, and only the new token's refusal says why.

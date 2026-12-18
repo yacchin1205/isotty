@@ -110,6 +110,7 @@ func Handler(load func(address string) (googleuser.Account, error), cfg ProjectC
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, req *http.Request) { status(mailboxes, record, w, req) })
 	mux.HandleFunc("GET /threads", of((*relay).threads))
+	mux.HandleFunc("GET /count", of((*relay).count))
 	mux.HandleFunc("GET /threads/{id}", of((*relay).thread))
 	mux.HandleFunc("GET /threads/{id}/messages/{mid}/parts/{part}", of((*relay).attachment))
 	mux.HandleFunc("POST /threads/{id}/drafts", of((*relay).createDraft))
@@ -199,7 +200,13 @@ func status(mailboxes []mailbox, record func(Delivery) error, w http.ResponseWri
 		}
 		accounts = append(accounts, accountStatus{Account: m.address, Labels: m.relay.pins, Draft: m.relay.draft, Review: !m.relay.approve})
 	}
-	rendered, err := renderJSON(map[string]any{"accounts": accounts}, nil, "")
+	unreviewed(record, w, req, map[string]any{"accounts": accounts})
+}
+
+// unreviewed hands the VM an answer that holds nothing of a mail's text,
+// so it does not wait for the human; it is recorded like any other.
+func unreviewed(record func(Delivery) error, w http.ResponseWriter, req *http.Request, answer any) {
+	rendered, err := renderJSON(answer, nil, "")
 	if err != nil {
 		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -212,82 +219,22 @@ func status(mailboxes []mailbox, record func(Delivery) error, w http.ResponseWri
 	w.Write([]byte(rendered.Content))
 }
 
+// found is what a list or a count asked Gmail for.
+type found struct {
+	labels  []Label
+	threads []thread
+	limit   int
+	next    string
+}
+
 // threads lists the threads under one pinned label, or under each of them
-// merged, newest first. q is Gmail's search, narrowed by the label id
-// Gmail itself applies, so it cannot reach beyond the label.
+// merged, newest first.
 func (r *relay) threads(w http.ResponseWriter, req *http.Request) {
-	labels, ok := r.resolved(w)
+	f, ok := r.find(w, req)
 	if !ok {
 		return
 	}
-	query := req.URL.Query()
-	for key := range query {
-		if key != "account" && key != "label" && key != "q" && key != "limit" && key != "page" {
-			gateway.WriteError(w, http.StatusBadRequest, fmt.Sprintf("query parameter %s is not accepted; the list takes account, label, q, limit and page", key))
-			return
-		}
-	}
-	limit := defaultLimit
-	if s := query.Get("limit"); s != "" {
-		n, err := strconv.Atoi(s)
-		if err != nil || n < 1 || n > maxLimit {
-			gateway.WriteError(w, http.StatusBadRequest, fmt.Sprintf("limit is a number from 1 to %d", maxLimit))
-			return
-		}
-		limit = n
-	}
-	targets := labels
-	if name := query.Get("label"); name != "" {
-		i := slices.IndexFunc(labels, func(l Label) bool { return l.Name == name })
-		if i < 0 {
-			gateway.WriteError(w, http.StatusForbidden, fmt.Sprintf("label %s is not among the labels pinned for this VM in %s (%s); ask the human to run `isotty host gmail add --account %s --label %s` on the host", name, r.account, strings.Join(r.pins, ", "), r.account, name))
-			return
-		}
-		targets = labels[i : i+1]
-	}
-	if query.Get("page") != "" && len(targets) != 1 {
-		gateway.WriteError(w, http.StatusBadRequest, "page needs label: with several labels pinned, name the one to page through")
-		return
-	}
-	var ids []string
-	next := ""
-	for _, label := range targets {
-		params := url.Values{"labelIds": {label.ID}, "maxResults": {strconv.Itoa(limit)}}
-		if q := query.Get("q"); q != "" {
-			params.Set("q", q)
-		}
-		if page := query.Get("page"); page != "" {
-			params.Set("pageToken", page)
-		}
-		var answer struct {
-			Threads []struct {
-				ID string `json:"id"`
-			} `json:"threads"`
-			NextPageToken string `json:"nextPageToken"`
-		}
-		if err := r.api.get("/threads", params, &answer); err != nil {
-			gateway.WriteError(w, http.StatusBadGateway, err.Error())
-			return
-		}
-		for _, t := range answer.Threads {
-			if !slices.Contains(ids, t.ID) {
-				ids = append(ids, t.ID)
-			}
-		}
-		next = answer.NextPageToken
-	}
-	var fetched []thread
-	for _, id := range ids {
-		t, err := r.metadata(id)
-		if err != nil {
-			gateway.WriteError(w, http.StatusBadGateway, err.Error())
-			return
-		}
-		fetched = append(fetched, t)
-	}
-	if len(targets) != 1 {
-		next = ""
-	}
+	labels, fetched, limit, next := f.labels, f.threads, f.limit, f.next
 	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
 		// Each summary keeps its own marks, numbered once the list is sorted.
 		type listed struct {
@@ -318,6 +265,122 @@ func (r *relay) threads(w http.ResponseWriter, req *http.Request) {
 		}
 		return renderJSON(answer, marks, displayList(summaries, next))
 	})
+}
+
+// threadCount is a thread without anything a mail says: when its latest
+// message came and how many it has.
+type threadCount struct {
+	ID       string `json:"id"`
+	Date     string `json:"date"`
+	Messages int    `json:"messages"`
+}
+
+// count tells of the threads a list would show only their ids, dates and
+// numbers of messages, and does not wait for the human's review: a check
+// for new mail has to work while nobody is there to review, and what it
+// answers quotes no mail. A search still tells whether a mail matches it,
+// which the human accepted by pinning the label for an agent they trust.
+func (r *relay) count(w http.ResponseWriter, req *http.Request) {
+	f, ok := r.find(w, req)
+	if !ok {
+		return
+	}
+	counts := []threadCount{}
+	for _, t := range f.threads {
+		c := threadCount{ID: t.ID, Messages: len(t.Messages)}
+		if len(t.Messages) > 0 {
+			c.Date = date(t.Messages[len(t.Messages)-1].InternalDate)
+		}
+		counts = append(counts, c)
+	}
+	sort.SliceStable(counts, func(i, j int) bool { return counts[i].Date > counts[j].Date })
+	if len(counts) > f.limit {
+		counts = counts[:f.limit]
+	}
+	answer := map[string]any{"threads": counts}
+	if f.next != "" {
+		answer["next_page"] = f.next
+	}
+	unreviewed(r.record, w, req, answer)
+}
+
+// find reads the threads under one pinned label, or under each of them.
+// q is Gmail's search, narrowed by the label id Gmail itself applies, so
+// it cannot reach beyond the label.
+func (r *relay) find(w http.ResponseWriter, req *http.Request) (found, bool) {
+	labels, ok := r.resolved(w)
+	if !ok {
+		return found{}, false
+	}
+	query := req.URL.Query()
+	for key := range query {
+		if key != "account" && key != "label" && key != "q" && key != "limit" && key != "page" {
+			gateway.WriteError(w, http.StatusBadRequest, fmt.Sprintf("query parameter %s is not accepted; a list and a count take account, label, q, limit and page", key))
+			return found{}, false
+		}
+	}
+	limit := defaultLimit
+	if s := query.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 || n > maxLimit {
+			gateway.WriteError(w, http.StatusBadRequest, fmt.Sprintf("limit is a number from 1 to %d", maxLimit))
+			return found{}, false
+		}
+		limit = n
+	}
+	targets := labels
+	if name := query.Get("label"); name != "" {
+		i := slices.IndexFunc(labels, func(l Label) bool { return l.Name == name })
+		if i < 0 {
+			gateway.WriteError(w, http.StatusForbidden, fmt.Sprintf("label %s is not among the labels pinned for this VM in %s (%s); ask the human to run `isotty host gmail add --account %s --label %s` on the host", name, r.account, strings.Join(r.pins, ", "), r.account, name))
+			return found{}, false
+		}
+		targets = labels[i : i+1]
+	}
+	if query.Get("page") != "" && len(targets) != 1 {
+		gateway.WriteError(w, http.StatusBadRequest, "page needs label: with several labels pinned, name the one to page through")
+		return found{}, false
+	}
+	var ids []string
+	next := ""
+	for _, label := range targets {
+		params := url.Values{"labelIds": {label.ID}, "maxResults": {strconv.Itoa(limit)}}
+		if q := query.Get("q"); q != "" {
+			params.Set("q", q)
+		}
+		if page := query.Get("page"); page != "" {
+			params.Set("pageToken", page)
+		}
+		var answer struct {
+			Threads []struct {
+				ID string `json:"id"`
+			} `json:"threads"`
+			NextPageToken string `json:"nextPageToken"`
+		}
+		if err := r.api.get("/threads", params, &answer); err != nil {
+			gateway.WriteError(w, http.StatusBadGateway, err.Error())
+			return found{}, false
+		}
+		for _, t := range answer.Threads {
+			if !slices.Contains(ids, t.ID) {
+				ids = append(ids, t.ID)
+			}
+		}
+		next = answer.NextPageToken
+	}
+	var fetched []thread
+	for _, id := range ids {
+		t, err := r.metadata(id)
+		if err != nil {
+			gateway.WriteError(w, http.StatusBadGateway, err.Error())
+			return found{}, false
+		}
+		fetched = append(fetched, t)
+	}
+	if len(targets) != 1 {
+		next = ""
+	}
+	return found{labels: labels, threads: fetched, limit: limit, next: next}, true
 }
 
 func (r *relay) metadata(id string) (thread, error) {

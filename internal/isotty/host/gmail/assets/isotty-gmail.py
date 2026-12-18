@@ -104,6 +104,21 @@ def cmd_list(args):
         print(f"\nmore: --page {answer['next_page']}")
 
 
+def cmd_count(args):
+    answer = api('/count', {'account': args.account, 'label': args.label, 'q': args.query, 'limit': args.limit, 'page': args.page})
+    if args.json:
+        dump(answer)
+        return
+    threads = answer['threads']
+    print(f"{len(threads)} threads, {sum(t['messages'] for t in threads)} messages")
+    print('| thread | date | messages |')
+    print('|---|---|---|')
+    for t in threads:
+        print(f"| {t['id']} | {t.get('date', '')} | {t['messages']} |")
+    if answer.get('next_page'):
+        print(f"\nmore: --page {answer['next_page']}")
+
+
 def cmd_view(args):
     thread = read_thread(args)
     if args.json:
@@ -164,13 +179,16 @@ def main():
     account = argparse.ArgumentParser(add_help=False)
     account.add_argument('--account', help='the address of the account to read; needed when several are pinned')
 
-    p = sub.add_parser('list', parents=[account], help='threads under the pinned labels, newest first')
-    p.add_argument('--label', help='one of the pinned labels (default: all of them)')
-    p.add_argument('--query', help="Gmail's search, such as 'is:unread newer_than:7d'")
-    p.add_argument('--limit', type=int, help='at most this many (default 20, at most 100)')
-    p.add_argument('--page', help='the next page a list printed (needs --label)')
-    p.add_argument('--json', action='store_true')
+    found = argparse.ArgumentParser(add_help=False)
+    found.add_argument('--label', help='one of the pinned labels (default: all of them)')
+    found.add_argument('--query', help="Gmail's search, such as 'is:unread newer_than:7d'")
+    found.add_argument('--limit', type=int, help='at most this many (default 20, at most 100)')
+    found.add_argument('--page', help='the next page the command printed (needs --label)')
+    found.add_argument('--json', action='store_true')
+    p = sub.add_parser('list', parents=[account, found], help='threads under the pinned labels, newest first')
     p.set_defaults(func=cmd_list)
+    p = sub.add_parser('count', parents=[account, found], help='how many threads and messages a list would show and when each thread last got one, without waiting for a review')
+    p.set_defaults(func=cmd_count)
 
     p = sub.add_parser('view', parents=[account], help='every message of a thread')
     p.add_argument('thread')
