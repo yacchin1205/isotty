@@ -62,6 +62,16 @@ like any other: an image to the file itself, a link to its page. A link
 opens in a window of its own, so that the page keeps the place read and a
 comment being written; one to a place in the page itself stays in it.
 
+An image is fitted to the width of the window at first, which shows the
+whole of it and loses the detail of a large one: a screenshot of a wide
+table, a diagram, a figure with small labels. The header has a button
+that shows it at its own size instead, steps to a larger and a smaller
+scale, and a field for a scale of the human's own, in percent of the
+image's pixels. A scaled image scrolls within the content, with the
+comments still beside it, and a change of scale keeps what was in the
+middle of the view there. A spot or an area is kept in fractions of the
+image, so a comment is on the same place at any scale.
+
 What the VM wrote is shown inert. The viewer is the server's code, so its
 own script runs, under a `Content-Security-Policy` of `default-src 'none'`
 with `script-src`, `style-src`, `img-src`, `connect-src`, `font-src`,

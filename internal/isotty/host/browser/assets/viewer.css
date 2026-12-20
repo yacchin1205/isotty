@@ -55,6 +55,11 @@ table.text tr.focus td { background: #ffe08a; }
 /* image */
 .canvas { position: relative; display: inline-block; max-width: 100%; cursor: crosshair; user-select: none; }
 .canvas img { display: block; max-width: 100%; height: auto; }
+#zoom-bar { margin-left: auto; display: flex; gap: .3em; align-items: center; font-size: .9em; }
+#zoom-bar button { font: inherit; padding: 0 .5em; cursor: pointer; }
+#zoom-bar #zoom { width: 4em; font: inherit; text-align: right; }
+#content.zoomed { overflow: auto; max-height: calc(100vh - 2.6em); }
+#content.zoomed .canvas, #content.zoomed .canvas img { max-width: none; }
 .canvas.page { display: block; width: max-content; margin: 0 0 1em; box-shadow: 0 0 0 1px #ccc; }
 .canvas.page canvas { display: block; max-width: 100%; }
 .canvas.page:not(.drawn) canvas { background: #f4f4f4; }
