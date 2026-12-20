@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
+	"github.com/yazawa/isotty/internal/isotty/host/review"
 	runtimecfg "github.com/yazawa/isotty/internal/isotty/runtime"
 )
 
@@ -30,7 +31,7 @@ func SetupCommand(agents []string) string {
 		"sudo chmod 755 " + ClientPath,
 	}
 	parts = append(parts, gateway.KeepaliveCommands()...)
-	parts = append(parts, gateway.SkillCommands(runtimecfg.AgentSkillDirs(agents), SkillName, render(skill))...)
+	parts = append(parts, gateway.SkillCommands(runtimecfg.AgentSkillDirs(agents), SkillName, review.RenderSkill(render(skill)))...)
 	return strings.Join(parts, " && ")
 }
 
