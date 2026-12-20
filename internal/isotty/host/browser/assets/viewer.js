@@ -321,7 +321,78 @@
   }
 
   if (kind === 'image') {
-    pointable(content.querySelector('.canvas'), document.getElementById('image'), (anchor) => anchor);
+    const image = document.getElementById('image');
+    pointable(content.querySelector('.canvas'), image, (anchor) => anchor);
+    if (image.complete) scalable(image);
+    else image.addEventListener('load', () => scalable(image), { once: true });
+  }
+
+  // An image is shown fitted to the width of the window, or at a scale of
+  // its own pixels, in which a large one keeps the detail that fitting
+  // loses. A scaled image scrolls within the content, so the comments
+  // stay beside it. A spot is a fraction of the image, the same at any
+  // scale.
+  function scalable(image) {
+    const steps = [10, 25, 50, 75, 100, 150, 200, 300, 400, 800, 1600];
+    const header = document.querySelector('header');
+    const bar = document.createElement('span');
+    bar.id = 'zoom-bar';
+    bar.innerHTML = '<button id="zoom-fit"></button><button id="zoom-out" title="Smaller">−</button>' +
+      '<input id="zoom" inputmode="numeric" title="Scale, in percent of the image\'s own size"><span>%</span>' +
+      '<button id="zoom-in" title="Larger">+</button>';
+    header.appendChild(bar);
+    const fit = bar.querySelector('#zoom-fit');
+    const field = bar.querySelector('#zoom');
+    let scale = null; // percent of the image's own size, or null when fitted
+    const shown = () => Math.round(image.getBoundingClientRect().width / image.naturalWidth * 100);
+    const name = () => {
+      fit.textContent = scale === null ? 'Actual size' : 'Fit';
+      fit.title = scale === null ? 'Show the image at its own size' : 'Fit the image to the width of the window';
+      field.value = scale === null ? shown() : scale;
+    };
+    // The part of the window the image is seen in.
+    const view = () => {
+      const box = content.getBoundingClientRect();
+      const top = Math.max(box.top, header.getBoundingClientRect().bottom);
+      return [(box.left + Math.min(box.right, window.innerWidth)) / 2, (top + Math.min(box.bottom, window.innerHeight)) / 2];
+    };
+    const set = (next) => {
+      // What was in the middle stays there.
+      const [x, y] = view();
+      const before = image.getBoundingClientRect();
+      const at = [clamp((x - before.left) / before.width), clamp((y - before.top) / before.height)];
+      scale = next;
+      content.classList.toggle('zoomed', scale !== null);
+      image.style.width = scale === null ? '' : image.naturalWidth * scale / 100 + 'px';
+      name();
+      const after = image.getBoundingClientRect();
+      const [nx, ny] = view();
+      const dx = after.left + at[0] * after.width - nx;
+      const dy = after.top + at[1] * after.height - ny;
+      if (scale === null) window.scrollBy(0, dy);
+      else content.scrollBy(dx, dy);
+    };
+    fit.addEventListener('click', () => set(scale === null ? 100 : null));
+    bar.querySelector('#zoom-in').addEventListener('click', () => {
+      const from = scale === null ? shown() : scale;
+      set(steps.find((s) => s > from) || steps[steps.length - 1]);
+    });
+    bar.querySelector('#zoom-out').addEventListener('click', () => {
+      const from = scale === null ? shown() : scale;
+      set(steps.slice().reverse().find((s) => s < from) || steps[0]);
+    });
+    field.addEventListener('change', () => {
+      const asked = Number(field.value);
+      if (Number.isFinite(asked) && asked >= steps[0] && asked <= steps[steps.length - 1]) {
+        say('');
+        set(asked);
+        return;
+      }
+      say('The scale is a number from ' + steps[0] + ' to ' + steps[steps.length - 1] + '.');
+      name();
+    });
+    window.addEventListener('resize', name);
+    name();
   }
 
   // A PDF is drawn page by page by PDF.js, which the server holds. A page
@@ -746,8 +817,8 @@
     el.className = className;
     if (anchor.point) {
       el.classList.add('point');
-      el.style.left = pct(anchor.point[0]);
-      el.style.top = pct(anchor.point[1]);
+      el.style.left = anchor.point[0] * 100 + '%';
+      el.style.top = anchor.point[1] * 100 + '%';
     } else {
       el.style.left = anchor.rect[0] * 100 + '%';
       el.style.top = anchor.rect[1] * 100 + '%';
