@@ -3,8 +3,10 @@
 package open
 
 import (
+	"fmt"
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -119,11 +121,20 @@ func TestViewerShowsAnImageAtAScale(t *testing.T) {
 		const mark = document.querySelector('.canvas .mark.sel');
 		return [parseFloat(mark.style.left), parseFloat(mark.style.top)].join();
 	})()`
-	if got := text(marked); got != spot {
+	// The spot is kept to a thousandth of the image, which the two round
+	// each in its own way.
+	near := func(got string) bool {
+		var gx, gy, sx, sy float64
+		if _, err := fmt.Sscanf(got+" "+spot, "%f,%f %f,%f", &gx, &gy, &sx, &sy); err != nil {
+			t.Fatalf("a spot reads %q, clicked at %q: %v", got, spot, err)
+		}
+		return math.Abs(gx-sx) <= 0.11 && math.Abs(gy-sy) <= 0.11
+	}
+	if got := text(marked); !near(got) {
 		t.Fatalf("the spot is marked at %s, clicked at %s", got, spot)
 	}
 	click("#zoom-fit")
-	if got := text(shown); got != fitted+",Actual size,"+text(`String(Math.round(`+fitted+` / 30))`)+",false,false" || text(marked) != spot {
+	if got := text(shown); got != fitted+",Actual size,"+text(`String(Math.round(`+fitted+` / 30))`)+",false,false" || !near(text(marked)) {
 		t.Fatalf("fitted again: %s, the spot at %s", got, text(marked))
 	}
 }
