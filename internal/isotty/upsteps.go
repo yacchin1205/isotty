@@ -13,7 +13,6 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/appstore"
 	"github.com/yazawa/isotty/internal/isotty/host/aws"
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
-	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/child"
 	"github.com/yazawa/isotty/internal/isotty/host/dir"
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
@@ -27,6 +26,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/gmail"
 	"github.com/yazawa/isotty/internal/isotty/host/google"
 	"github.com/yazawa/isotty/internal/isotty/host/guide"
+	"github.com/yazawa/isotty/internal/isotty/host/open"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 	"github.com/yazawa/isotty/internal/isotty/host/syncrule"
@@ -357,7 +357,7 @@ func upSteps() []upStep {
 		// opeco shows its pairing page with the opener, as the session starts.
 		{label: "Installing browser opener", first: true, tag: "open", kind: kindStep, base: []string{".client .open"}, each: []string{".skill a .open"},
 			cond: always, rerun: true,
-			run: func(e *upEnv) error { return e.vm("open", browser.SetupCommand(e.cfg.Runtime.Agents)) }},
+			run: func(e *upEnv) error { return e.vm("open", open.SetupCommand(e.cfg.Runtime.Agents)) }},
 		{label: "opeco", first: true, kind: kindSpecial, special: "opecoT", run: func(e *upEnv) error { return e.a.applyOpeco(e) }},
 		// What the agent's own acts need, each its own: done once the user is
 		// let in.

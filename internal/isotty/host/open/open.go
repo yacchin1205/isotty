@@ -1,7 +1,7 @@
-// Package browser lets the VM show a URL in the human's browser on the
+// Package open lets the VM show a URL in the human's browser on the
 // host: the `isotty-open` command in the VM, which is also its BROWSER,
 // and the gateway service that runs the host's opener.
-package browser
+package open
 
 import (
 	"context"

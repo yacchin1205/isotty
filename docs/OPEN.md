@@ -1,4 +1,4 @@
-# Browser Design
+# Open Design
 
 The VM has no display, but the human on the host has a browser. IsoTTY
 lets the agent open a URL there: `isotty-open <url>` in the VM asks the host

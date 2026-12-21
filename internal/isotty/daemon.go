@@ -24,9 +24,9 @@ import (
 	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host"
-	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
+	"github.com/yazawa/isotty/internal/isotty/host/open"
 	"github.com/yazawa/isotty/internal/isotty/host/review"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 	"github.com/yazawa/isotty/internal/isotty/host/syncrule"
@@ -357,7 +357,7 @@ func (h *hold) connect(ctx context.Context, state State) error {
 	if err := loadRules(); err != nil {
 		return err
 	}
-	files := &browser.Files{Workspace: workspacePath, Project: state.ProjectPath, Flush: func() error { return flushMutagenSession(state) }, Kept: func(rel string) bool { return rules.Load().KeptFile(rel) }}
+	files := &open.Files{Workspace: workspacePath, Project: state.ProjectPath, Flush: func() error { return flushMutagenSession(state) }, Kept: func(rel string) bool { return rules.Load().KeptFile(rel) }}
 	if err := files.Serve(); err != nil {
 		return err
 	}
@@ -520,7 +520,7 @@ func (h *hold) requestReload() {
 }
 
 // serve puts the project's relays, as read, behind the gateway.
-func (h *hold) serve(cfg hostConfig, state State, conn vmcfg.GCPConnection, files *browser.Files, gw *swappable, record func(runtimecfg.VMEventRecord) error, fail func(error)) (*sshRelayCloser, error) {
+func (h *hold) serve(cfg hostConfig, state State, conn vmcfg.GCPConnection, files *open.Files, gw *swappable, record func(runtimecfg.VMEventRecord) error, fail func(error)) (*sshRelayCloser, error) {
 	relay := &sshRelayCloser{}
 	if cfg.ssh != nil {
 		relay.relay = sshhost.NewRelay(*cfg.ssh)

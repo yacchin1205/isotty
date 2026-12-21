@@ -25,7 +25,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y python3-tomli-w
 
       - name: Fetch PDF.js for the viewer
-        run: go generate ./internal/isotty/host/browser/pdfjs/
+        run: go generate ./internal/isotty/host/open/pdfjs/
 
       - name: Run tests
         run: go test ./...
@@ -38,7 +38,7 @@ jobs:
       # Ubuntu keeps Chrome's sandbox from its user namespaces; the test
       # starts Chrome without it, on pages of its own.
       - name: Run the viewer's tests in a browser
-        run: go test -tags browser -count=1 ./internal/isotty/host/browser/
+        run: go test -tags browser -count=1 ./internal/isotty/host/open/
         env:
           ISOTTY_TEST_CHROME: /usr/bin/google-chrome
 
@@ -75,7 +75,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Fetch PDF.js for the viewer
-        run: go generate ./internal/isotty/host/browser/pdfjs/
+        run: go generate ./internal/isotty/host/open/pdfjs/
 
       - name: Run end-to-end tests
         run: go test -tags e2e -count=1 -v -timeout 30m ./e2e/
