@@ -112,7 +112,7 @@ when the first sync is done the daemon lists it, by the rules the sync
 session itself was made with, and writes it with the sync's state, `isotty-sync status` and `isotty-sync wait` show it, and the
 first prompt of a conversation after that carries it once, for the agent
 that never had to wait. The viewer says the same of such a file (see
-[BROWSER.md](BROWSER.md)).
+[OPEN.md](OPEN.md)).
 
 The VM learns the paths, not the contents. IsoTTY trusts the agent and
 distrusts mistakes; hiding from the agent that a file exists made a

@@ -14,8 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
+	"github.com/yazawa/isotty/internal/isotty/host/open"
 )
 
 // minimumVersion is the oldest opeco-link release whose CLI offers what
@@ -125,7 +125,7 @@ func SetupCommand(agents []string, qrPort int, persist bool, projectPath string)
 	script := strings.NewReplacer(
 		"__OPECO_MINIMUM_VERSION__", minimumVersion,
 		"__OPECO_QR_PORT__", strconv.Itoa(qrPort),
-		"__OPEN_CLIENT__", browser.ClientPath,
+		"__OPEN_CLIENT__", open.ClientPath,
 		"__INSTALL_CLAUDE__", flag("claude"),
 		"__INSTALL_CODEX__", flag("codex"),
 		"__CLAUDE_PAIRING_HOOKS__", base64.StdEncoding.EncodeToString([]byte(pairingHooks("claude"))),

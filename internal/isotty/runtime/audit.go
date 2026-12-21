@@ -102,6 +102,7 @@ type VMEventRecord struct {
 	Settings       string `json:"settings,omitempty"`
 	Archive        string `json:"archive,omitempty"`
 	Bundles        string `json:"bundles,omitempty"`
+	Digest         string `json:"digest,omitempty"`
 	// Content and Replaced are what a Redmine read handed the VM and where
 	// the filter replaced something in it.
 	Content  string          `json:"content,omitempty"`
@@ -345,6 +346,24 @@ func NewXcodeVMEvent(projectHash, operation, project, scheme, destination, setti
 	record.Archive = archive
 	record.Bundles = bundles
 	record.Result = result
+	return record, nil
+}
+
+// NewBrowserVMEvent records what happened in the Chrome window the agent
+// drives on the host: kind is open, navigate, input, capture, refused or
+// close. where is the page, content what was done or why it was refused;
+// by is "agent" for a move that followed the agent's act, and empty for
+// one that did not, the human's or the page's own; size and digest are of a picture or a recording handed to the VM.
+func NewBrowserVMEvent(projectHash, kind, where, content, by string, size int, digest string) (VMEventRecord, error) {
+	record, err := newVMEvent(projectHash, "browser-"+kind)
+	if err != nil {
+		return VMEventRecord{}, err
+	}
+	record.Target = where
+	record.Content = content
+	record.Result = by
+	record.Received = int64(size)
+	record.Digest = digest
 	return record, nil
 }
 

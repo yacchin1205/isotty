@@ -9,27 +9,28 @@ import (
 	runtimecfg "github.com/yazawa/isotty/internal/isotty/runtime"
 )
 
-//go:embed assets/isotty-open.py
+//go:embed assets/isotty-browser.py
 var clientScript string
 
 //go:embed assets/SKILL.md
 var skill string
 
 const (
-	ClientPath = "/usr/local/bin/isotty-open"
-	SkillName  = "isotty-open"
+	ClientPath = "/usr/local/bin/isotty-browser"
+	SkillName  = "isotty-browser"
 )
 
-// SetupCommand installs `isotty-open` and the skill for each configured
-// agent. It runs on every `isotty up`; `isotty attach` names the client as
-// BROWSER in the session it opens.
+// SetupCommand installs the VM-side client, the sshd keepalive and, for
+// each configured agent, the skill that tells how to connect Playwright.
+// It runs on every `isotty up`.
 func SetupCommand(agents []string) string {
 	parts := []string{
 		"set -euo pipefail",
 		gateway.WriteFileCommand(ClientPath, render(clientScript), true),
 		"sudo chmod 755 " + ClientPath,
 	}
-	parts = append(parts, gateway.SkillCommands(runtimecfg.AgentSkillDirs(agents), SkillName, skill)...)
+	parts = append(parts, gateway.KeepaliveCommands()...)
+	parts = append(parts, gateway.SkillCommands(runtimecfg.AgentSkillDirs(agents), SkillName, render(skill))...)
 	return strings.Join(parts, " && ")
 }
 

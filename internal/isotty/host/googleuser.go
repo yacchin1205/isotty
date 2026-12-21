@@ -9,8 +9,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/googleuser"
+	"github.com/yazawa/isotty/internal/isotty/host/open"
 )
 
 func runGoogleUser(projectPath, homeDir string, args []string, stdout, stderr io.Writer) error {
@@ -45,7 +45,7 @@ func googleUserFlags(name string, args []string, stderr io.Writer, define func(*
 // browserConsent asks for a consent in the host's browser.
 func browserConsent(stdout io.Writer) googleuser.Consenter {
 	return googleuser.Consent(context.Background(), func(url string) error {
-		return browser.OpenInBrowser(context.Background(), url)
+		return open.OpenInBrowser(context.Background(), url)
 	}, stdout)
 }
 

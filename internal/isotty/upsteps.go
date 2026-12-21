@@ -27,6 +27,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/gmail"
 	"github.com/yazawa/isotty/internal/isotty/host/google"
 	"github.com/yazawa/isotty/internal/isotty/host/guide"
+	"github.com/yazawa/isotty/internal/isotty/host/open"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 	"github.com/yazawa/isotty/internal/isotty/host/syncrule"
@@ -357,7 +358,7 @@ func upSteps() []upStep {
 		// opeco shows its pairing page with the opener, as the session starts.
 		{label: "Installing browser opener", first: true, tag: "open", kind: kindStep, base: []string{".client .open"}, each: []string{".skill a .open"},
 			cond: always, rerun: true,
-			run: func(e *upEnv) error { return e.vm("open", browser.SetupCommand(e.cfg.Runtime.Agents)) }},
+			run: func(e *upEnv) error { return e.vm("open", open.SetupCommand(e.cfg.Runtime.Agents)) }},
 		{label: "opeco", first: true, kind: kindSpecial, special: "opecoT", run: func(e *upEnv) error { return e.a.applyOpeco(e) }},
 		// What the agent's own acts need, each its own: done once the user is
 		// let in.
@@ -420,6 +421,8 @@ func upSteps() []upStep {
 		hostClientStep("xcode", "Installing Xcode client", func(c Config) bool { return c.Xcode != nil }, nil,
 			[]string{".skill a .xcode"}, func(c Config) string { return xcode.SetupCommand(c.Runtime.Agents) }),
 		sshHostStep(),
+		hostClientStep("browser", "Installing browser client", func(c Config) bool { return c.Browser != nil }, nil,
+			[]string{".skill a .browser"}, func(c Config) string { return browser.SetupCommand(c.Runtime.Agents) }),
 		extcommandStep(),
 		{label: "Making the agents ring the terminal bell", tag: "notify", kind: kindStep, base: mergeScriptRes,
 			each: []string{".notifySetting a"}, cond: agentsCond(), rerun: true,

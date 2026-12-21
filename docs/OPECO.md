@@ -16,7 +16,7 @@ opeco shows a one-shot QR code on a loopback page of the machine it runs on
 and opens it with the command named by `BROWSER`. In the VM there is no
 browser, so the [host daemon](FORWARD.md#the-host-daemon) carries both the
 page and the "open it" request to the host, through the opener described in
-[BROWSER.md](BROWSER.md):
+[OPEN.md](OPEN.md):
 
 ```text
 VM:   opeco mcp --qr-port <port>, BROWSER=/usr/local/bin/isotty-open

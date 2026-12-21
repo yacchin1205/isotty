@@ -1,4 +1,4 @@
-package browser
+package open
 
 import (
 	"bytes"
@@ -14,7 +14,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/yazawa/isotty/internal/isotty/host/browser/pdfjs"
+	"github.com/yazawa/isotty/internal/isotty/host/open/pdfjs"
 )
 
 //go:embed assets/viewer.css

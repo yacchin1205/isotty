@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
+	"github.com/yazawa/isotty/internal/isotty/host/open"
 	runtimecfg "github.com/yazawa/isotty/internal/isotty/runtime"
 )
 
@@ -38,6 +38,6 @@ func render(template string) string {
 		"__ISOTTY_GATEWAY_PORT__", strconv.Itoa(gateway.VMPort),
 		"__ISOTTY_IDLE_STATE__", runtimecfg.IdleStateDir,
 		"__ISOTTY_IDLE_CONFIG__", runtimecfg.IdleConfigPath,
-		"__ISOTTY_OPEN_CLIENT__", browser.ClientPath,
+		"__ISOTTY_OPEN_CLIENT__", open.ClientPath,
 	).Replace(template)
 }

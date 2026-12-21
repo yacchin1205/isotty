@@ -46,6 +46,7 @@ def after : List (Template Config) :=
   , step [.client .child, .keepalive] (each := fun a => [.skill a .child]) (cond := (fun cfg => decide (.child ∈ cfg.clients))) (rerun := true)
   , step [.client .xcode, .keepalive] (each := fun a => [.skill a .xcode]) (cond := (fun cfg => decide (.xcode ∈ cfg.clients))) (rerun := true)
   , step [.client .ssh, .keepalive] (each := fun a => [.skill a .ssh]) (cond := (fun cfg => decide (.ssh ∈ cfg.clients))) (rerun := true)
+  , step [.client .browser, .keepalive] (each := fun a => [.skill a .browser]) (cond := (fun cfg => decide (.browser ∈ cfg.clients))) (rerun := true)
   , step [.client .extcommand, .keepalive] (each := fun a => [.skill a .extcommand]) (cond := (fun cfg => decide (.extcommand ∈ cfg.clients))) (rerun := true)
   , step [.mergeScript, .pkg "python3-tomli-w"] (each := fun a => [.notifySetting a]) (cond := (!·.agents.isEmpty)) (rerun := true)
   , step [.client .forward] (each := fun a => [.skill a .forward]) (rerun := true)
@@ -96,6 +97,7 @@ def stepNames : List String :=
   , "Installing child VM client"
   , "Installing Xcode client"
   , "Setting up SSH hosts"
+  , "Installing browser client"
   , "Installing external commands"
   , "Making the agents ring the terminal bell"
   , "Installing forward client"
@@ -132,6 +134,7 @@ def stepNeeds : List (List Kind) :=
   , [.vm]
   , [.vm]
   , []
+  , [.vm]
   , [.vm]
   , [.vm]
   , [.vm]

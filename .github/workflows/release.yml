@@ -23,7 +23,7 @@ jobs:
           go-version-file: go.mod
 
       - name: Fetch PDF.js for the viewer
-        run: go generate ./internal/isotty/host/browser/pdfjs/
+        run: go generate ./internal/isotty/host/open/pdfjs/
 
       - name: Run tests
         run: go test ./...

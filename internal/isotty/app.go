@@ -36,6 +36,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/gmail"
 	"github.com/yazawa/isotty/internal/isotty/host/google"
 	"github.com/yazawa/isotty/internal/isotty/host/googleuser"
+	"github.com/yazawa/isotty/internal/isotty/host/open"
 	"github.com/yazawa/isotty/internal/isotty/host/redact"
 	"github.com/yazawa/isotty/internal/isotty/host/redmine"
 	"github.com/yazawa/isotty/internal/isotty/host/review"
@@ -215,6 +216,10 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host ssh add <name> --host <host> --user <user> [--port <port>] [--key-type ed25519|ecdsa]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host ssh remove <name> [--force]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host ssh show")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host browser add <origin>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host browser remove <origin>...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host browser clear")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host browser show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host extcommand add <name> --skill <SKILL.md> -- <command> [arguments]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host extcommand remove <name>")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host extcommand show")
@@ -833,7 +838,7 @@ func (a *App) bell() {
 
 // gatewayHandler mounts the host services the VM may use, which the daemon
 // serves while the VM runs.
-func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *browser.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dirCfg *dir.ProjectConfig, appstoreCfg *appstore.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, extcommandCfg *extcommand.Config, reload func(), record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
+func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files *open.Files, epweaveCfg *epweave.ProjectConfig, githubCfg *github.ProjectConfig, gitlabCfg *gitlab.ProjectConfig, bitbucketCfg *bitbucket.ProjectConfig, redmineCfg *redmine.ProjectConfig, gmailCfg *gmail.ProjectConfig, dirCfg *dir.ProjectConfig, appstoreCfg *appstore.ProjectConfig, dockerCfg *docker.ProjectConfig, googleCfg *google.ProjectConfig, awsCfg *aws.ProjectConfig, gasCfg *gas.ProjectConfig, dnsCfg *dns.ProjectConfig, childCfg *child.ProjectConfig, xcodeCfg *xcode.ProjectConfig, sshRelay *sshhost.Relay, browserRelay *browser.Relay, extcommandCfg *extcommand.Config, reload func(), record func(runtimecfg.VMEventRecord) error, fail func(error)) (http.Handler, []string, error) {
 	mux := http.NewServeMux()
 	var services []string
 	if epweaveCfg != nil {
@@ -965,6 +970,10 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 		})))
 		services = append(services, "SSH hosts")
 	}
+	if browserRelay != nil {
+		mux.Handle("/browser/", http.StripPrefix("/browser", browserRelay.Handler()))
+		services = append(services, "browser")
+	}
 	if extcommandCfg != nil {
 		if files == nil {
 			return nil, nil, errors.New("external commands run in the host's copy of the project, and this attach has none")
@@ -995,7 +1004,7 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 		})))
 		services = append(services, "forward requests")
 	}
-	mux.Handle("/open", browser.Handler(browser.OpenInBrowser, func(target string) {
+	mux.Handle("/open", open.Handler(open.OpenInBrowser, func(target string) {
 		event, err := runtimecfg.NewOpenVMEvent(projectHash, target)
 		if err == nil {
 			err = record(event)
@@ -1037,7 +1046,7 @@ func (a *App) childHandler(cfg child.ProjectConfig, conn vmcfg.GCPConnection, pr
 // xcodeHandler builds the host's copy of the synced project with the
 // host's Xcode, recording installs, archives, validations and uploads in the
 // VM event log.
-func (a *App) xcodeHandler(cfg xcode.ProjectConfig, projectHash string, files *browser.Files, record func(runtimecfg.VMEventRecord) error) (http.Handler, error) {
+func (a *App) xcodeHandler(cfg xcode.ProjectConfig, projectHash string, files *open.Files, record func(runtimecfg.VMEventRecord) error) (http.Handler, error) {
 	if files == nil {
 		return nil, errors.New("the Xcode relay builds the host's copy of the project, and this attach has none")
 	}
@@ -1458,12 +1467,12 @@ func buildAttachSSHArgs(conn vmcfg.GCPConnection, workspacePath string, shell at
 // session; a terminal reattaching after the network dropped its connection
 // joins this way while the VM still counts the old one attached.
 func attachShellCommand(workspacePath string, shell attachShell) string {
-	env := "BROWSER=" + browser.ClientPath + " "
+	env := "BROWSER=" + open.ClientPath + " "
 	if !shell.Tmux {
 		return env + "exec ${SHELL:-/bin/bash} -l"
 	}
 	create := env + "exec tmux new-session -A -s " + tmuxSession + " -c " + workspacePath +
-		" ';' set-environment -t " + tmuxSession + " BROWSER " + browser.ClientPath
+		" ';' set-environment -t " + tmuxSession + " BROWSER " + open.ClientPath
 	join := "exec tmux new-session -t " + tmuxSession + " -c " + workspacePath +
 		" ';' select-window -t \":$(tmux display-message -p -t " + tmuxSession + " '#{window_id}')\"" +
 		" ';' set-option destroy-unattached on"

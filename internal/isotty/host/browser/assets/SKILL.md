@@ -1,57 +1,88 @@
 ---
-name: isotty-open
-description: Show a URL or a file of this workspace to the human on the host with the isotty-open command, and read the comments they leave on it. A URL opens in their browser; a file under /workspace opens there as the synced copy in a viewer where the human can comment on a line, a paragraph, a spot of an image or an area of a PDF's page, so a figure, a report, a paper or a notebook you wrote needs no server and leaves the machine for nowhere. `isotty-open reviews` lists their comments with file and line. It is the BROWSER of the agents' session, so gh, Python's webbrowser and your own "open in browser" use it without being told.
+name: isotty-browser
+description: Operate a web application the human is logged in to, with Playwright, in a Chrome window on their host, within the sites they named, and take screenshots and recordings of it. Use when a task needs a site that wants a login, such as showing or recording how an application is used as a signed-in user. Never log in to such a site from this VM, and do not ask the human for a password or a cookie.
 ---
 
-# isotty-open
+# isotty-browser
+
+The human named sites for this project. For those, you can drive a Chrome
+window on their host with Playwright. The window holds their login; this
+VM holds none.
 
 ```
-isotty-open <url>
-isotty-open <path>
-isotty-open reviews [--all] [<path>]
+isotty-browser status     # the origins, where to connect, whether the window is open
 ```
 
-A URL opens in the human's default browser on the host, in front of them,
-while the host is reachable. The agents' session has `BROWSER` set to this
-command, so tools that open a browser do so through it on their own. Only `http` and `https` URLs are opened.
+Connect with Playwright's `connectOverCDP`, and use the context and the
+page that are there:
 
-A path under `/workspace` opens in that browser too: the workspace is
-synced to the host, so the file is already on their machine. The host
-waits for the sync to carry it over and shows its copy in a viewer, a PNG
-as an image, a Markdown report as a page with the images it refers to by
-relative path, a PDF page by page, a video or a sound as a player, a Jupyter notebook as its
-cells with their outputs, figures and tables included, any other text line
-by line. Nothing is uploaded anywhere,
-and no server is needed. Only paths under `/workspace`, and only what the
-sync shares: secrets, keys and the like stay out of it on both sides. What
-you wrote is shown inert; a script in an HTML file does not run, and HTML
-is shown as text.
-
-## Comments from the human
-
-In the viewer the human can comment on a line or a range of a text, on a
-paragraph, heading or list item of a Markdown page, on a spot or an area
-of an image or of a PDF's page, on a moment of a video or a sound, on a notebook's cell, a
-line of it or one of its outputs, or on the file as a whole. The comments reach this VM through
-the sync, as `/workspace/.isotty/reviews/<path>.jsonl`. After you showed
-a file, and before you report, read them:
-
-```
-isotty-open reviews              # every unresolved comment, by file
-isotty-open reviews docs/report.md
+```js
+const { chromium } = require('playwright-core');
+const browser = await chromium.connectOverCDP('ws://127.0.0.1:__ISOTTY_GATEWAY_PORT__/browser/devtools');
+const context = browser.contexts()[0];
+const page = context.pages()[0] ?? await context.newPage();
 ```
 
-Each comment names its place as the file was when it was written:
-`L12-14` with the text that was there, `(31%, 62%)` on an image,
-`page 3 area (40%, 20%) 30%x5%` on a PDF with the text in the area, which
-finds the place in the source you made the PDF from,
-`cell 3 (id 1a2b) L2` or `cell 3 (id 1a2b) output 1` in a notebook, its
-lines counted in the cell. When the
-file has changed since, the listing says so, and where the quoted text
-and the cell are now; take that as the place. Act on the comments, say in your report what
-you did about each, and leave marking them resolved to the human. Do not
-edit the files under `.isotty/reviews/`.
+`playwright-core` is enough: no browser is installed here, since the
+browser is the host's. Install it with `isotty-runtime npm add
+playwright-core` if it is missing. `browser.close()` at the end of a
+script closes your connection, not the window; the next script finds the
+window as it was, login included.
 
-When it refuses, or the host is not reachable, put the URL or the path in
-your report for the human to open. Every open is recorded in the audit log
-the human reads.
+## The window and the login
+
+The window opens on the host when you first connect, at the first origin.
+You cannot log in: the login usually passes through another site, and
+outside the origins the window is the human's alone. Tell the human that
+a Chrome window opened on their host and waits for their login, through a
+notification if they are not at this session, and wait for the page you
+need, for instance with `page.waitForURL` and a long timeout.
+
+The window closes when the human closes it, when they change the origins,
+and when this VM stops. A new one starts without a login.
+
+## What is held back
+
+- A move out of the origins that follows what you did fails: a `goto`
+  there says so, and after a link or a script that leads out, the tab
+  shows Chrome's error page. Go back with a `goto` within the origins. A
+  `goto` sent while the error page still loads is interrupted; send it
+  again.
+- While the tab is outside the origins, your clicks, keys and `goto`s to
+  anywhere but the origins are refused. That is the human's part.
+- `context.cookies()` and `context.storageState()` are refused: the
+  cookies are the login, and it stays on the host. Do not look for
+  another way to save or copy a login.
+
+If the human's session expires, the application sends the tab to its
+login, which is a move out of the origins after your act, and fails. Tell
+the human to log in again in the window.
+
+## What you do there
+
+Within the origins you act as the human: what they can press, you can.
+A button that posts, approves, deletes or sends does so in their name.
+Do what the task asks and nothing else, and ask before anything that
+cannot be undone.
+
+Screenshots (`page.screenshot`) come to this VM as they are, with
+whatever the page shows. For a recording, Playwright's own video is not
+available over this connection; take Chrome's frames through a CDP
+session and make the video here:
+
+```js
+const cdp = await context.newCDPSession(page);
+cdp.on('Page.screencastFrame', async ({ data, metadata, sessionId }) => {
+  // data is a base64 JPEG; metadata.timestamp is when it was drawn
+  await cdp.send('Page.screencastFrameAck', { sessionId });
+});
+await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 80 });
+// ... operate the page ...
+await cdp.send('Page.stopScreencast');
+```
+
+Every move, click, key, text you type, capture and refusal is recorded in
+the audit log on the host's behalf.
+
+If a site you need is not among the origins, ask the human to run
+`isotty host browser add <origin>` on the host, and `isotty up`.
