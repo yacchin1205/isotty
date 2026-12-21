@@ -37,8 +37,8 @@ jobs:
 
       # Ubuntu keeps Chrome's sandbox from its user namespaces; the test
       # starts Chrome without it, on pages of its own.
-      - name: Run the viewer's tests in a browser
-        run: go test -tags browser -count=1 ./internal/isotty/host/open/
+      - name: Run the viewer's and the browser relay's tests in a browser
+        run: go test -tags browser -count=1 ./internal/isotty/host/open/ ./internal/isotty/host/browser/
         env:
           ISOTTY_TEST_CHROME: /usr/bin/google-chrome
 

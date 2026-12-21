@@ -13,6 +13,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/appstore"
 	"github.com/yazawa/isotty/internal/isotty/host/aws"
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
+	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/child"
 	"github.com/yazawa/isotty/internal/isotty/host/dir"
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
@@ -72,6 +73,9 @@ type Config struct {
 	Xcode *xcode.ProjectConfig
 	// SSH is nil when the project names no machine to log in to.
 	SSH *sshhost.ProjectConfig
+	// Browser is nil when the project names no origin for the agent to
+	// operate in a browser of the host.
+	Browser *browser.ProjectConfig
 	// Extcommand is nil when the host registered no command for the project.
 	Extcommand *extcommand.Config
 	Opeco      opeco.Settings
@@ -165,6 +169,10 @@ func LoadConfig(projectPath string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	browserConfig, err := browser.LoadPinned(projectPath, projectHash, homeDir)
+	if err != nil {
+		return Config{}, err
+	}
 	extcommandConfig, err := extcommand.Load(homeDir, projectHash)
 	if err != nil {
 		return Config{}, err
@@ -199,6 +207,7 @@ func LoadConfig(projectPath string) (Config, error) {
 		Children:     childConfig,
 		Xcode:        xcodeConfig,
 		SSH:          sshConfig,
+		Browser:      browserConfig,
 		Extcommand:   extcommandConfig,
 		Opeco:        opecoSettings,
 	}, nil

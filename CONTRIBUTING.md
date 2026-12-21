@@ -21,10 +21,10 @@ go build -o ./bin/isotty ./cmd/isotty
 go test ./...
 ```
 
-The viewer's tests in a real browser need Chrome or its headless shell, and a Japanese font on the machine (on Ubuntu, `fonts-ipafont-mincho`):
+The viewer's and the browser relay's tests in a real browser need Chrome or its headless shell, and the viewer's a Japanese font on the machine (on Ubuntu, `fonts-ipafont-mincho`):
 
 ```bash
-ISOTTY_TEST_CHROME=/path/to/chrome go test -tags browser ./internal/isotty/host/open/
+ISOTTY_TEST_CHROME=/path/to/chrome go test -tags browser ./internal/isotty/host/open/ ./internal/isotty/host/browser/
 ```
 
 ## Dependency Check

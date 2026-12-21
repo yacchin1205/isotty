@@ -9,6 +9,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/appstore"
 	"github.com/yazawa/isotty/internal/isotty/host/aws"
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
+	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/child"
 	"github.com/yazawa/isotty/internal/isotty/host/dir"
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
@@ -47,6 +48,7 @@ type hostConfig struct {
 	child      *child.ProjectConfig
 	xcode      *xcode.ProjectConfig
 	ssh        *sshhost.ProjectConfig
+	browser    *browser.ProjectConfig
 	extcommand *extcommand.Config
 	// refused names what is not served, and why: a pin the synced file no
 	// longer matches, or a file that cannot be read.
@@ -149,6 +151,15 @@ func loadHostConfig(projectPath string, state State, homeDir string) hostConfig 
 	})
 	load("SSH hosts", func() (err error) {
 		cfg.ssh, err = host.LoadSSHProjectConfig(projectPath, state.ProjectHash, homeDir)
+		return err
+	})
+	load("browser", func() (err error) {
+		cfg.browser, err = browser.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		if err == nil && cfg.browser != nil {
+			if _, err = browser.FindChrome(); err != nil {
+				cfg.browser = nil
+			}
+		}
 		return err
 	})
 	load("external commands", func() (err error) {

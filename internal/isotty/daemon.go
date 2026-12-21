@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host"
+	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/docker"
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 	"github.com/yazawa/isotty/internal/isotty/host/open"
@@ -131,6 +132,9 @@ type hold struct {
 	read *hostConfig
 	// stale says a reading was asked for while the VM was not connected.
 	stale atomic.Bool
+	// driven is the browser relay of the connection. It outlives a
+	// reload, since its window holds the human's login.
+	driven *browser.Relay
 }
 
 func (a *App) serveDaemon(homeDir string) error {
@@ -369,6 +373,12 @@ func (h *hold) connect(ctx context.Context, state State) error {
 		h.read = &read
 	}
 	cfg := *h.read
+	defer func() {
+		if h.driven != nil {
+			h.driven.Close("the connection to the VM ended")
+			h.driven = nil
+		}
+	}()
 	relay, err := h.serve(cfg, state, conn, files, gw, record, fail)
 	if err != nil {
 		return err
@@ -525,7 +535,38 @@ func (h *hold) serve(cfg hostConfig, state State, conn vmcfg.GCPConnection, file
 	if cfg.ssh != nil {
 		relay.relay = sshhost.NewRelay(*cfg.ssh)
 	}
-	handler, services, err := h.d.a.gatewayHandler(conn, state.ProjectHash, files, cfg.epweave, cfg.github, cfg.gitlab, cfg.bitbucket, cfg.redmine, cfg.gmail, cfg.dir, cfg.appstore, cfg.docker, cfg.google, cfg.aws, cfg.gas, cfg.dns, cfg.child, cfg.xcode, relay.relay, cfg.extcommand, h.requestReload, record, fail)
+	switch {
+	case cfg.browser == nil && h.driven != nil:
+		h.driven.Close("the origins were removed")
+		h.driven = nil
+	case cfg.browser != nil && h.driven != nil:
+		h.driven.Update(*cfg.browser)
+	case cfg.browser != nil:
+		chrome, err := browser.FindChrome()
+		if err != nil {
+			relay.Close()
+			return nil, err
+		}
+		h.driven = browser.NewRelay(*cfg.browser, chrome, nil, func(event browser.Event) {
+			by := ""
+			if event.ByAgent {
+				by = "agent"
+			}
+			what := event.What
+			if event.Problem != "" {
+				what += "; its profile, with the login, could not be removed from the host"
+				fail(errors.New(event.Problem))
+			}
+			vmEvent, err := runtimecfg.NewBrowserVMEvent(state.ProjectHash, event.Kind, event.Where, what, by, event.Size, event.Digest)
+			if err == nil {
+				err = record(vmEvent)
+			}
+			if err != nil {
+				fail(fmt.Errorf("record browser-%s event: %w", event.Kind, err))
+			}
+		})
+	}
+	handler, services, err := h.d.a.gatewayHandler(conn, state.ProjectHash, files, cfg.epweave, cfg.github, cfg.gitlab, cfg.bitbucket, cfg.redmine, cfg.gmail, cfg.dir, cfg.appstore, cfg.docker, cfg.google, cfg.aws, cfg.gas, cfg.dns, cfg.child, cfg.xcode, relay.relay, h.driven, cfg.extcommand, h.requestReload, record, fail)
 	if err != nil {
 		relay.Close()
 		return nil, err

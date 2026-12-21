@@ -596,6 +596,33 @@ rsync -a dist/ pi:app/
 `isotty host ssh remove pi` takes the key out of the machine again; `--force` forgets a machine that is gone.
 See [SSH host design](docs/SSH.md).
 
+Browser:
+
+The agent in the VM can operate a web application you are logged in to, with Playwright, in a Chrome window on your host: to record how it is used by someone signed in, say.
+You name the sites. When the agent connects, a Chrome window with a profile of its own opens at the first of them, and you log in there. The login stays in that window, which has none of your everyday browser's tabs or logins, and goes with it: when you close it, when you change the sites, and when the VM stops.
+
+```bash
+isotty host browser add https://review.example.dev
+isotty up
+```
+
+The project setting is stored in:
+
+```text
+./.isotty/browser.yaml
+```
+
+Inside the VM:
+
+```js
+const browser = await chromium.connectOverCDP('ws://127.0.0.1:61001/browser/devtools');
+const page = browser.contexts()[0].pages()[0];
+```
+
+Within the sites the agent acts as you, and what the window shows goes to the VM as the agent takes it, without the filter and without your review: name a site with that in mind.
+isotty holds back a move out of the sites that follows what the agent did, and reading the browser's cookies, which would take your login into the VM. Outside the sites, as on the way through a login, the window is yours alone to operate. The audit log records every move, click, key and capture. The host needs Google Chrome.
+See [Browser design](docs/BROWSER.md).
+
 External commands:
 
 The agent in the VM can run a command you keep on your host without seeing it: a tool of your own, or one that holds your credentials.
@@ -615,7 +642,7 @@ isotty-extcommand-mytool report --since 2026-12-01
 The registration stays on your host and is not synced. The audit log records every run with its arguments and exit code.
 See [External command design](docs/EXTCOMMAND.md).
 
-Browser:
+Open:
 
 The agent can open a URL in your browser: `isotty-open <url>` in the VM shows it on the host while the VM runs, and the shell `isotty attach` opens has `BROWSER` set to it, so a click in Codex or `gh` does the same. `http` and `https` only; every open is in the audit log. `isotty-open <path>` with a file under `/workspace` shows your synced copy of it in the browser, a Markdown report as a page with its figures, so what the agent wrote reaches you without a server and without leaving your machine. Click a line, a paragraph or a spot of an image there, or drag over an area of a PDF's page, to leave a comment: it lands in `.isotty/reviews/` and the sync carries it to the agent, which reads it with `isotty-open reviews`.
 
@@ -750,6 +777,7 @@ IsoTTY stores local state under:
 * [Xcode design](docs/XCODE.md)
 * [App Store Connect design](docs/APPSTORE.md)
 * [SSH host design](docs/SSH.md)
+* [Browser design](docs/BROWSER.md)
 * [External command design](docs/EXTCOMMAND.md)
 * [Open design](docs/OPEN.md)
 * [Docker design](docs/DOCKER.md)

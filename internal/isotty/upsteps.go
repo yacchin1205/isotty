@@ -13,6 +13,7 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/appstore"
 	"github.com/yazawa/isotty/internal/isotty/host/aws"
 	"github.com/yazawa/isotty/internal/isotty/host/bitbucket"
+	"github.com/yazawa/isotty/internal/isotty/host/browser"
 	"github.com/yazawa/isotty/internal/isotty/host/child"
 	"github.com/yazawa/isotty/internal/isotty/host/dir"
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
@@ -420,6 +421,8 @@ func upSteps() []upStep {
 		hostClientStep("xcode", "Installing Xcode client", func(c Config) bool { return c.Xcode != nil }, nil,
 			[]string{".skill a .xcode"}, func(c Config) string { return xcode.SetupCommand(c.Runtime.Agents) }),
 		sshHostStep(),
+		hostClientStep("browser", "Installing browser client", func(c Config) bool { return c.Browser != nil }, nil,
+			[]string{".skill a .browser"}, func(c Config) string { return browser.SetupCommand(c.Runtime.Agents) }),
 		extcommandStep(),
 		{label: "Making the agents ring the terminal bell", tag: "notify", kind: kindStep, base: mergeScriptRes,
 			each: []string{".notifySetting a"}, cond: agentsCond(), rerun: true,
