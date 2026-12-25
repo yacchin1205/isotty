@@ -32,6 +32,9 @@ func displayThread(t threadView) string {
 		if len(m.Cc) > 0 {
 			fmt.Fprintf(&b, "cc: %s\n", strings.Join(m.Cc, ", "))
 		}
+		if len(m.Labels) > 0 {
+			fmt.Fprintf(&b, "labels: %s\n", strings.Join(m.Labels, ", "))
+		}
 		for _, a := range m.Attachments {
 			fmt.Fprintf(&b, "attachment: part %s  %s  %d bytes  %s\n", a.Part, a.MimeType, a.Size, a.Filename)
 		}
