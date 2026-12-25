@@ -342,6 +342,8 @@ isotty review    # in the project; a pager: a approves, r withholds, :word hides
 
 What the filter replaced is shown in reverse video. A word you hide with `:` is hidden in every answer of the project from then on, kept on the host only, in `~/.isotty/projects/<hash>.hidden-words`.
 
+A line you approved once is not put before you again. An answer made of such lines alone, a thread read again unchanged, reaches the agent without waiting. In an answer that holds more, they are folded, and so are the lines it repeats further down, as a reply that quotes the mail it answers does; `o` shows them.
+
 A model you run on the host can take the first look, as a reviewer. Install and start [local-jev](https://github.com/amithgc/local-jev) with the model that suits your machine (`local-jev models` lists them, its README says what each needs), and name it to isotty:
 
 ```bash

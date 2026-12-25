@@ -90,7 +90,7 @@ func reviewAllWith(client reviewer, p *pager, pending []review.Summary, free fun
 			if rendered.Note != "" {
 				title += " (" + rendered.Note + ")"
 			}
-			action, word, at, err := p.show(title, rendered.Display, top)
+			action, word, at, err := p.show(title, rendered.Display, rendered.Known, top)
 			if err != nil {
 				return summary(), err
 			}

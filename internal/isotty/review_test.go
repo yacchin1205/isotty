@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -92,6 +93,46 @@ func TestLayoutWrapsWideCharactersAndKeepsMarks(t *testing.T) {
 	}
 	if marked != "[name]" {
 		t.Fatalf("marked = %q", marked)
+	}
+}
+
+// A run of known lines is one dim row until the human opens it; a known
+// line alone is shown, dim.
+func TestKnownLinesAreFolded(t *testing.T) {
+	text := "new\n> old 1\n> old 2\n\nnew 2\nold 3\nnew 3\n"
+	known := []bool{false, true, true, true, false, true, false, true}
+	shown := func(open bool) (texts []string, dim []bool) {
+		for _, r := range fold(text, known, open, 80) {
+			texts = append(texts, r.String())
+			dim = append(dim, r.dim)
+		}
+		return texts, dim
+	}
+	texts, dim := shown(false)
+	if want := []string{"new", "--- 3 lines approved before or shown above; o shows them ---", "new 2", "old 3", "new 3"}; !slices.Equal(texts, want) {
+		t.Fatalf("folded = %q", texts)
+	}
+	if want := []bool{false, true, false, true, false}; !slices.Equal(dim, want) {
+		t.Fatalf("dim = %v", dim)
+	}
+	texts, dim = shown(true)
+	if want := []string{"new", "> old 1", "> old 2", "", "new 2", "old 3", "new 3"}; !slices.Equal(texts, want) {
+		t.Fatalf("open = %q", texts)
+	}
+	if want := []bool{false, true, true, true, false, true, false}; !slices.Equal(dim, want) {
+		t.Fatalf("dim = %v", dim)
+	}
+}
+
+// A search finds a word in the folded lines too, and opens them.
+func TestSearchReachesFoldedLines(t *testing.T) {
+	p := &pager{keys: bufio.NewReader(strings.NewReader("/kimura\rq")), out: io.Discard, size: func() (int, int) { return 40, 3 }}
+	_, _, top, err := p.show("", "a\nsigned Kimura\nregards\nb\n", []bool{false, true, true, false}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if top != 1 || !p.open {
+		t.Fatalf("top = %d, open = %v", top, p.open)
 	}
 }
 

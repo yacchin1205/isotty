@@ -27,10 +27,48 @@ const (
 // what is not, what was not.
 var markPattern = regexp.MustCompile(`\[(?:name|email|phone|secret|hidden)\]|Person-[0-9a-f]{6}|\bMe\b`)
 
-// row is one screen line: its runes and which of them are marks.
+// row is one screen line: its runes and which of them are marks. A dim
+// row is one the human need not read.
 type row struct {
 	runes []rune
 	mark  []bool
+	dim   bool
+}
+
+// fold lays the text out as layout does, with the known lines dim. A run
+// of them that holds more than one line that says something is a single
+// row telling how many they are, unless open.
+func fold(text string, known []bool, open bool, columns int) []row {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	var rows []row
+	dim := func(text string) {
+		for _, r := range layout(text, columns) {
+			r.dim = true
+			rows = append(rows, r)
+		}
+	}
+	for i := 0; i < len(lines); {
+		if i >= len(known) || !known[i] {
+			rows = append(rows, layout(lines[i], columns)...)
+			i++
+			continue
+		}
+		end, said := i, 0
+		for ; end < len(lines) && end < len(known) && known[end]; end++ {
+			if strings.TrimSpace(lines[end]) != "" {
+				said++
+			}
+		}
+		if said > 1 && !open {
+			dim(fmt.Sprintf("--- %d lines approved before or shown above; o shows them ---", end-i))
+		} else {
+			for _, line := range lines[i:end] {
+				dim(line)
+			}
+		}
+		i = end
+	}
+	return rows
 }
 
 // layout wraps the text to the screen width, counting East Asian wide
@@ -108,21 +146,23 @@ func (r row) String() string {
 
 // pager shows one answer for review and reads the human's keys, less-like:
 // j k Space b g G and the arrows to move, /word to search, :word to hide a
-// word, a to approve, r to withhold, q to leave it waiting.
+// word, o to show the known lines or fold them again, a to approve, r to
+// withhold, q to leave it waiting.
 type pager struct {
 	keys *bufio.Reader
 	out  io.Writer
 	size func() (columns, lines int)
+	open bool
 }
 
 // show runs until the human chooses; top is the first row shown, kept
 // across a hide so the human stays where they were.
-func (p *pager) show(title, text string, top int) (pagerAction, string, int, error) {
+func (p *pager) show(title, text string, known []bool, top int) (pagerAction, string, int, error) {
 	message := ""
 	search := ""
 	for {
 		columns, lines := p.size()
-		rows := layout(text, columns)
+		rows := fold(text, known, p.open, columns)
 		body := lines - 1
 		if body < 1 {
 			body = 1
@@ -157,6 +197,8 @@ func (p *pager) show(title, text string, top int) (pagerAction, string, int, err
 			top = 0
 		case "G":
 			top = maxTop
+		case "o":
+			p.open = !p.open
 		case ":":
 			word, ok, err := p.prompt(":", columns, lines)
 			if err != nil {
@@ -172,6 +214,11 @@ func (p *pager) show(title, text string, top int) (pagerAction, string, int, err
 			}
 			if ok && word != "" {
 				search = word
+				// A search is for the whole answer, the folded lines too.
+				if !p.open {
+					p.open = true
+					rows, top = fold(text, known, true, columns), -1
+				}
 			}
 			fallthrough
 		case "n":
@@ -199,6 +246,9 @@ func (p *pager) draw(rows []row, top, body, columns int, title, message string) 
 	b.WriteString("\x1b[H\x1b[2J")
 	for i := top; i < top+body; i++ {
 		if i < len(rows) {
+			if rows[i].dim {
+				b.WriteString("\x1b[2m")
+			}
 			inMark := false
 			for j, r := range rows[i].runes {
 				if rows[i].mark[j] != inMark {
@@ -214,13 +264,16 @@ func (p *pager) draw(rows []row, top, body, columns int, title, message string) 
 			if inMark {
 				b.WriteString("\x1b[27m")
 			}
+			if rows[i].dim {
+				b.WriteString("\x1b[22m")
+			}
 		} else {
 			b.WriteString("~")
 		}
 		b.WriteString("\r\n")
 	}
 	end := min(top+body, len(rows))
-	status := fmt.Sprintf("%s  %d-%d/%d  a:approve r:withhold :hide /search q:later", title, top+1, end, len(rows))
+	status := fmt.Sprintf("%s  %d-%d/%d  a:approve r:withhold :hide o:known /search q:later", title, top+1, end, len(rows))
 	if message != "" {
 		status = message + "  " + status
 	}

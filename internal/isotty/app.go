@@ -1183,6 +1183,11 @@ func (a *App) bitbucketHandler(cfg bitbucket.ProjectConfig, projectHash string, 
 // host key, every answer filtered with the project's salt and recorded in
 // the VM event log before the VM gets it. The record carries the answer,
 // which can outgrow a command-line argument, so it goes over stdin.
+func recordPassed(event *runtimecfg.VMEventRecord, how review.Passed) {
+	event.Reviewed, event.ApprovedBefore = how.Reviewed, how.ApprovedBefore
+	event.Reviewer, event.ReviewerScore = how.Reviewer, how.Score
+}
+
 func (a *App) redmineHandler(cfg redmine.ProjectConfig, conn vmcfg.GCPConnection, projectHash string) (http.Handler, error) {
 	homeDir, err := isottyHome()
 	if err != nil {
@@ -1209,8 +1214,7 @@ func (a *App) redmineHandler(cfg redmine.ProjectConfig, conn vmcfg.GCPConnection
 		if err != nil {
 			return err
 		}
-		event.Reviewed = delivery.Reviewed
-		event.Reviewer, event.ReviewerScore = delivery.Reviewer, delivery.Score
+		recordPassed(&event, delivery.Passed)
 		data, err := json.Marshal(event)
 		if err != nil {
 			return err
@@ -1250,8 +1254,7 @@ func (a *App) appstoreHandler(cfg appstore.ProjectConfig, conn vmcfg.GCPConnecti
 		if err != nil {
 			return err
 		}
-		event.Reviewed = delivery.Reviewed
-		event.Reviewer, event.ReviewerScore = delivery.Reviewer, delivery.Score
+		recordPassed(&event, delivery.Passed)
 		data, err := json.Marshal(event)
 		if err != nil {
 			return err
@@ -1286,8 +1289,7 @@ func (a *App) dirHandler(cfg dir.ProjectConfig, conn vmcfg.GCPConnection, projec
 		if err != nil {
 			return err
 		}
-		event.Reviewed = delivery.Reviewed
-		event.Reviewer, event.ReviewerScore = delivery.Reviewer, delivery.Score
+		recordPassed(&event, delivery.Passed)
 		data, err := json.Marshal(event)
 		if err != nil {
 			return err
@@ -1330,8 +1332,7 @@ func (a *App) gmailHandler(cfg gmail.ProjectConfig, conn vmcfg.GCPConnection, pr
 		if err != nil {
 			return err
 		}
-		event.Reviewed = delivery.Reviewed
-		event.Reviewer, event.ReviewerScore = delivery.Reviewer, delivery.Score
+		recordPassed(&event, delivery.Passed)
 		data, err := json.Marshal(event)
 		if err != nil {
 			return err

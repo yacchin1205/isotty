@@ -40,7 +40,7 @@ then on, in this answer and every later one.
   held. The same read again joins the item and is held for up to 10
   minutes, so the human's decision reaches it in one step; after that it
   is told to ask again. A decision reaches one read; reading the same
-  after that asks anew, as the thread may have changed.
+  after that is judged anew, as the thread may have changed.
 * An answer stays before the human for 10 minutes after a read last
   asked for it, as long as a read waits, and is dropped then: one no
   read waits for is not the human's to review, and a later read would
@@ -62,6 +62,26 @@ then on, in this answer and every later one.
   whole. A Redmine answer is shown as YAML of the whole JSON: the VM's
   command prints some of its fields and the VM gets them all, and a
   layout that picks fields would miss the ones a Redmine adds.
+* A line the human approved once is not theirs to read again: the agent
+  has it already, and they found no name in it to hide. The lines of each
+  answer they approve are kept, as hashes, on the host only, beside the
+  words to hide. An answer made of such lines alone passes without the
+  human, as a thread read again unchanged does. In an answer that holds
+  more, the pager folds them, and with them the lines the answer repeats
+  further down, as a reply that quotes the mail it answers does; `o`
+  shows them, and so does a search, which is for the whole answer. So
+  the human reads all of what the VM receives that they have not read.
+* An answer that is before the human already stays theirs to decide,
+  also once its lines were approved in another: what `isotty review`
+  lists is not handed over behind it, and neither is what they withheld.
+  An answer that says nothing waits as well: no one approved it.
+* Lines are compared without the quote marks and the indentation before
+  them. A quote a mail client wrapped anew is other lines, and is read
+  again.
+* Only the human's approval makes a line known. What a reviewer let pass
+  they never read. What they withheld they may let pass another time,
+  with a word hidden. A word hidden since changes the lines that held it,
+  which are read again.
 * A word added with `:` is hidden at once: the answer is rendered again
   from what the relay fetched, and shown again. The approved answer is
   rendered once more as it is delivered, so the VM gets exactly what the
@@ -71,9 +91,10 @@ then on, in this answer and every later one.
   word matches wherever it appears, Latin letters in any case, and is
   replaced by `[hidden]`, before the rest of the filter runs.
 * An approved answer is recorded as the relay's other reads are, marked
-  as reviewed. A withheld one is recorded with its target only, without
-  its content, and the VM is told the human withheld it and not to read
-  it another way.
+  as reviewed, and one that passed on lines approved before as that. A
+  withheld one is recorded with its target only, without its content,
+  and the VM is told the human withheld it and not to read it another
+  way.
 * The pager shows the control characters and the overrides of the
   text's direction as visible characters, and drops what the terminal
   sends of itself instead of reading it as keys: mail is written by
@@ -130,6 +151,11 @@ Decisions:
   and not cut out, since the text around a cut joins into words that
   were never there. Ids are left as they are: taking them out changed no
   score in what was measured.
+* The reviewer is shown what the human has yet to read, with `...` in
+  place of each run of lines they approved before or the answer repeats:
+  a name the human let pass once is not to hold the answer again, and a
+  long thread with a short reply is not to be longer than the model
+  reads. A threshold chosen on whole answers may need choosing again.
 * What the reviewer cannot judge waits for the human: when it does not
   answer, answers with another model, or cuts short a text longer than
   the model reads, or takes longer than the reviewer's timeout, 30

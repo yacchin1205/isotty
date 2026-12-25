@@ -110,6 +110,9 @@ type VMEventRecord struct {
 	// Reviewed is set on a relay read the human approved before the VM
 	// received it.
 	Reviewed bool `json:"reviewed,omitempty"`
+	// ApprovedBefore is set on a relay read that passed as the human had
+	// approved every line of it in earlier reads.
+	ApprovedBefore bool `json:"approved_before,omitempty"`
 	// Reviewer is set on a relay read a reviewer on the host scored, with
 	// the score. Without Reviewed, the score let the read pass in the
 	// human's place.
