@@ -22,6 +22,7 @@ const (
 	IdleConfigPath  = "/etc/isotty/idle-stop.json"
 	idleLastWork    = "/var/lib/isotty/idle-last-work.json"
 	idleNotice      = "/var/lib/isotty/idle-notice.json"
+	idleUnread      = "/var/lib/isotty/idle-opeco-unread.json"
 	idleServicePath = "/etc/systemd/system/isotty-idle.service"
 	idleTimerPath   = "/etc/systemd/system/isotty-idle.timer"
 )
@@ -133,6 +134,7 @@ func renderIdleClient(template, opecoSession, opecoDir, wakeClient string) strin
 		"__ISOTTY_IDLE_CONFIG__", IdleConfigPath,
 		"__ISOTTY_IDLE_LAST_WORK__", idleLastWork,
 		"__ISOTTY_IDLE_NOTICE__", idleNotice,
+		"__ISOTTY_IDLE_UNREAD__", idleUnread,
 		"__ISOTTY_WAKE__", wakeClient,
 		"__ISOTTY_EVENTS__", vmEventLogPath,
 		"__ISOTTY_KERNEL_STAT__", "/proc/stat",

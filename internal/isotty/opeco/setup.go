@@ -20,11 +20,11 @@ import (
 
 // minimumVersion is the oldest opeco-link release whose CLI offers what
 // the setup relies on: `--qr-port`, `BROWSER`, hook tools that take the
-// words for an agent without a session, `session_dir` and `title_prefix`.
-// An older opeco refuses a config that has `title_prefix`, a key it does
-// not know. The VM gets the latest release, which is the one opeco keeps
-// compatible with its service.
-const minimumVersion = "2026.12.2"
+// words for an agent without a session, `session_dir`, `title_prefix` and
+// `opeco pending`. An older opeco refuses a config that has `title_prefix`,
+// a key it does not know. The VM gets the latest release, which is the one
+// opeco keeps compatible with its service.
+const minimumVersion = "2026.12.3"
 
 // SessionDir keeps the VM's one opeco session when the host asks for it
 // (persist in ~/.isotty/opeco.yaml): on the VM's disk, outside the synced
