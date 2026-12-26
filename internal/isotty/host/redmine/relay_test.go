@@ -609,6 +609,12 @@ func TestReviewerPassesWhatItFindsNothingIn(t *testing.T) {
 	if len(tr.reviews.Pending()) != 0 {
 		t.Fatal("a passed read waits")
 	}
+	// What the reviewer passed the human did not approve: the same read
+	// is the reviewer's to judge again.
+	shown = ""
+	if status, _, _ := get(t, tr.server.URL+"/redmine/projects/infra/wiki"); status != 200 || shown == "" || tr.last().ApprovedBefore {
+		t.Fatalf("the same read again = %d, the reviewer was shown %q, record = %+v", status, shown, tr.last())
+	}
 
 	done := make(chan int)
 	asks(t, tr.server.URL+"/redmine/issues/101")

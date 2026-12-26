@@ -3,26 +3,31 @@ package review
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 )
 
 // Passed is how an answer came to be handed to the VM: approved by the
-// human in their review, let pass by a reviewer's score, or, with neither,
-// approved in advance for the project.
+// human in their review, made of lines they approved in earlier ones, let
+// pass by a reviewer's score, or, with none of these, approved in advance
+// for the project.
 type Passed struct {
-	Reviewed bool
-	Reviewer string
-	Score    float64
+	Reviewed       bool
+	ApprovedBefore bool
+	Reviewer       string
+	Score          float64
 }
 
 // Answer hands the VM the answer to its read: at once when the project
-// approved its reads in advance or a reviewer on the host lets it pass,
-// and otherwise once the human approved it in `isotty review`. The answer
-// is rendered once first, so that one that cannot be made fails now and
-// not before the human. record writes the audit record of an answer
-// before the VM gets it, and withheld that of one the human kept back.
+// approved its reads in advance, when the human approved every line of it
+// in earlier answers or when a reviewer on the host lets it pass, and
+// otherwise once the human approved it in `isotty review`, which shows
+// them the lines they have yet to read. The answer is rendered once first,
+// so that one that cannot be made fails now and not before the human.
+// record writes the audit record of an answer before the VM gets it, and
+// withheld that of one the human kept back.
 func (q *Queue) Answer(w http.ResponseWriter, req *http.Request, approve bool, wait time.Duration, render Render,
 	record func(Rendered, Passed) error, withheld func() error) {
 	deliver := func(rendered Rendered, how Passed) {
@@ -48,10 +53,25 @@ func (q *Queue) Answer(w http.ResponseWriter, req *http.Request, approve bool, w
 		return
 	}
 	target := req.URL.RequestURI()
-	verdict, render := q.Screen(req.Context(), target, rendered, render)
-	if verdict.Pass {
-		deliver(rendered, Passed{Reviewer: verdict.Reviewer, Score: verdict.Score})
-		return
+	render = q.marking(render)
+	// A read before the human already stays theirs, as their decision on
+	// it does.
+	if !q.waits(target) {
+		known, said, err := q.known(rendered.Display)
+		if err != nil {
+			gateway.WriteError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if said && !slices.Contains(known, false) {
+			deliver(rendered, Passed{ApprovedBefore: true})
+			return
+		}
+		verdict, noted := q.screen(req.Context(), unread(rendered.Display, known), render)
+		if verdict.Pass {
+			deliver(rendered, Passed{Reviewer: verdict.Reviewer, Score: verdict.Score})
+			return
+		}
+		render = noted
 	}
 	// The first read learns at once that the human is asked, so that the
 	// agent can tell them; the same read again waits for the decision.
@@ -66,6 +86,10 @@ func (q *Queue) Answer(w http.ResponseWriter, req *http.Request, approve bool, w
 	}
 	switch outcome {
 	case Approved:
+		if err := q.approve(final.Display); err != nil {
+			gateway.WriteError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
 		deliver(final, Passed{Reviewed: true, Reviewer: final.Reviewer, Score: final.Score})
 	case Withheld:
 		if err := withheld(); err != nil {

@@ -41,14 +41,11 @@ type relay struct {
 // VM asked for it, the filtered content and where the filter replaced
 // something in it.
 type Delivery struct {
-	// Reviewed: the human approved the answer in their review. Withheld:
-	// they kept it from the VM, and the record carries no content.
-	Reviewed bool
+	// Passed is how a read's answer came to be handed to the VM.
+	// Withheld: the human kept it from the VM, and the record carries no
+	// content.
+	review.Passed
 	Withheld bool
-	// Reviewer gave the answer Score; when the human did not review
-	// it, that let it pass in their place.
-	Reviewer string
-	Score    float64
 	Target   string
 	Content  string
 	Marks    []Mark
@@ -177,7 +174,7 @@ func (r *relay) answer(w http.ResponseWriter, req *http.Request, render review.R
 	target := req.URL.RequestURI()
 	r.reviews.Answer(w, req, r.approve, reviewWait, render,
 		func(rendered review.Rendered, how review.Passed) error {
-			return r.record(Delivery{Reviewed: how.Reviewed, Reviewer: how.Reviewer, Score: how.Score, Target: target, Content: rendered.Content, Marks: rendered.Marks})
+			return r.record(Delivery{Passed: how, Target: target, Content: rendered.Content, Marks: rendered.Marks})
 		},
 		func() error { return r.record(Delivery{Withheld: true, Target: target}) })
 }

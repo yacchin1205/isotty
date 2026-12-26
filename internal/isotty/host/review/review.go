@@ -30,6 +30,9 @@ type Rendered struct {
 	Marks       []redact.Mark `json:"marks,omitempty"`
 	// Display is the answer laid out for the human to read.
 	Display string `json:"display"`
+	// Known tells of each line of Display whether the human need not read
+	// it, in an answer whose lines they approve.
+	Known []bool `json:"known,omitempty"`
 	// Note is what a reviewer on the host made of the answer, with the
 	// Reviewer and the Score it gave.
 	Note     string  `json:"note,omitempty"`
@@ -101,6 +104,9 @@ type Summary struct {
 type Queue struct {
 	homeDir    string
 	hiddenPath string
+	// knownPath holds the lines of the answers the human approved, each
+	// as a hash, on the host only as the words to hide are.
+	knownPath string
 
 	mu    sync.Mutex
 	seq   int
@@ -119,27 +125,27 @@ func For(homeDir, projectHash string) *Queue {
 	path := HiddenPath(homeDir, projectHash)
 	q, ok := registry[path]
 	if !ok {
-		q = &Queue{homeDir: homeDir, hiddenPath: path}
+		q = &Queue{homeDir: homeDir, hiddenPath: path, knownPath: filepath.Join(homeDir, "projects", projectHash+".approved-lines")}
 		registry[path] = q
 	}
 	return q
 }
 
-// Screen has the host's reviewers look at the answer before it waits for
-// the human. A verdict that passes sends it to the VM at once; any other,
-// and a reviewer that could not judge, leave it to the human, and render
-// then carries why. A read that waits for the human already is not asked
-// about again.
-func (q *Queue) Screen(ctx context.Context, target string, rendered Rendered, render Render) (reviewer.Verdict, Render) {
+// waits tells whether the read at target is before the human, decided or
+// not.
+func (q *Queue) waits(target string) bool {
 	q.mu.Lock()
+	defer q.mu.Unlock()
 	q.prune()
-	waiting := slices.ContainsFunc(q.items, func(it *item) bool { return it.target == target })
-	q.mu.Unlock()
-	if waiting {
-		// The read is before the human already, and stays theirs.
-		return reviewer.Verdict{}, render
-	}
-	verdict, err := reviewer.Screen(ctx, q.homeDir, rendered.Display)
+	return slices.ContainsFunc(q.items, func(it *item) bool { return it.target == target })
+}
+
+// screen has the host's reviewers look at what the human would read of an
+// answer before it waits for them. A verdict that passes sends it to the
+// VM at once; any other, and a reviewer that could not judge, leave it to
+// the human, and render then carries why.
+func (q *Queue) screen(ctx context.Context, unread string, render Render) (reviewer.Verdict, Render) {
+	verdict, err := reviewer.Screen(ctx, q.homeDir, unread)
 	if err == nil && verdict.Pass {
 		return verdict, render
 	}
