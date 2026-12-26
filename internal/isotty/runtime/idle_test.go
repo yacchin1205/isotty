@@ -35,6 +35,7 @@ func newIdleVM(t *testing.T, seconds int) *idleVM {
 		"__ISOTTY_IDLE_CONFIG__", vm.config,
 		"__ISOTTY_IDLE_LAST_WORK__", vm.lastWork,
 		"__ISOTTY_IDLE_NOTICE__", filepath.Join(dir, "idle-notice.json"),
+		"__ISOTTY_IDLE_UNREAD__", filepath.Join(dir, "idle-opeco-unread.json"),
 		"__ISOTTY_WAKE__", filepath.Join(dir, "bin", "isotty-wake"),
 		"__ISOTTY_EVENTS__", vm.events,
 		// Booted long ago: a runner may have booted minutes before the test.
@@ -431,5 +432,81 @@ func TestIdleStopWithoutNotice(t *testing.T) {
 	vm.check()
 	if vm.saidTo() != "" || vm.poweredOff() {
 		t.Fatalf("said %q, powered off %v", vm.saidTo(), vm.poweredOff())
+	}
+}
+
+// What the human sends through opeco while no agent has work is told to
+// the session that last had some, once, and that turn is work: the VM
+// stays. A VM that never powers off tells its sessions too.
+func TestASessionWithoutWorkIsToldOfOpecoResponses(t *testing.T) {
+	vm := newIdleVM(t, 1800)
+	dir := filepath.Dir(vm.script)
+	pending := filepath.Join(dir, "pending")
+	if err := os.WriteFile(filepath.Join(dir, "opeco-session"), []byte("#!/bin/sh\n[ \"$1\" = pending ] && cat "+pending+"\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	unread := func(count, through int) {
+		t.Helper()
+		if err := os.WriteFile(pending, []byte(fmt.Sprintf("%d unread response(s) through %d in session abc\n", count, through)), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, session := range []string{"s1", "s2"} {
+		vm.hook("claude", event("UserPromptSubmit", session, nil))
+		vm.hook("claude", event("Stop", session, nil))
+		vm.age(time.Minute)
+	}
+	unread(0, 0)
+	vm.check()
+	if said := vm.saidTo(); said != "" {
+		t.Fatalf("told of nothing: %q", said)
+	}
+
+	unread(2, 7)
+	vm.age(time.Hour)
+	vm.check()
+	if vm.poweredOff() {
+		t.Fatal("powered off as it told a session of the human's word")
+	}
+	vm.hook("claude", event("UserPromptSubmit", "s2", nil))
+	if got := vm.state("claude", "s2"); got["state"] != "working" {
+		t.Fatalf("the turn that reads the word: %v", got)
+	}
+	// A turn that left the word unread is not told of it again.
+	vm.hook("claude", event("Stop", "s2", nil))
+	vm.check()
+	said := vm.saidTo()
+	if strings.Count(said, "\n") != 1 || !strings.HasPrefix(said, "s2 isotty: the human sent word through opeco while no agent had work (2 unread).") {
+		t.Fatalf("said %q", said)
+	}
+
+	vm.setSeconds(0)
+	unread(1, 8)
+	vm.check()
+	if said := vm.saidTo(); strings.Count(said, "\n") != 2 || !strings.Contains(said, "(1 unread)") {
+		t.Fatalf("said %q", said)
+	}
+	log, err := os.ReadFile(vm.events)
+	if err != nil || strings.Count(string(log), `"type":"opeco-unread"`) != 2 {
+		t.Fatalf("event log: %s %v", log, err)
+	}
+}
+
+// Words of opeco's that the check does not know tell no session, and do
+// not hold the power-off up.
+func TestIdleStopGoesOnWhenOpecoSaysWhatIsNotKnown(t *testing.T) {
+	vm := newIdleVM(t, 1800)
+	if err := os.WriteFile(filepath.Join(filepath.Dir(vm.script), "opeco-session"), []byte("#!/bin/sh\necho '2 unread response(s) through 8'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	vm.hook("claude", event("UserPromptSubmit", "s1", nil))
+	vm.hook("claude", event("Stop", "s1", nil))
+	vm.age(time.Hour)
+	vm.check()
+	if said := vm.saidTo(); said != "" {
+		t.Fatalf("said %q", said)
+	}
+	if !vm.poweredOff() {
+		t.Fatal("words not known held the power-off up")
 	}
 }

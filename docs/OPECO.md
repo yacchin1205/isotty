@@ -133,6 +133,27 @@ stop.
 The agents share the session and one cursor of responses, so a response
 goes to the first agent that reads it.
 
+## Word for an agent without work
+
+An agent learns of a response as it sends something or as a prompt
+arrives. One that ended its turn does neither, so what the human writes
+from their phone then would wait until they came back to the session. The
+[idle check](VM.md#idle-stop), which runs every minute and knows which
+sessions have no work, asks opeco how many responses wait unread, and when
+no session has work it types a prompt into the one that last had some: to
+read them and act on them.
+
+* The prompt names no response. `opeco pending` counts without reading, so
+  the agent reads the response itself and it is handed over once, to the
+  one that acts on it; and what a person wrote is not typed into a pane.
+* A session is told once of the same responses: an agent that left them
+  unread is not asked again until another arrives.
+* Any response counts, a dismissed notification too. Being told of
+  something that needed no act costs a turn; not being told is what this
+  is for.
+* The turn is work, so the VM stays up for it. Once the VM has powered
+  off nothing watches: its card says so, and the human starts it.
+
 ## The QR port
 
 opeco learns its QR port when the agent starts, and the host must use the same

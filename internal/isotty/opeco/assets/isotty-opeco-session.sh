@@ -1,12 +1,13 @@
 #!/bin/sh
-# isotty-opeco-session status TEXT | notify TEXT | close
+# isotty-opeco-session status TEXT | notify TEXT | pending | close
 #
 # Acts on the opeco session the VM keeps in __SESSION_DIR__, when there is
 # one; with none, nobody paired, and there is nothing to tell. Run as the
 # VM user who owns the directory. A status that cannot be sent, the session
 # having expired among the reasons, is recorded in the VM event log and
 # does not fail the caller: it runs as the VM starts or stops, which a lost
-# status must not hold up.
+# status must not hold up. pending prints how many responses of the human's
+# wait unread, as opeco says it, and nothing when it cannot tell.
 set -u
 dir="__SESSION_DIR__"
 command="${1:-}"
@@ -18,7 +19,8 @@ case "$command" in
   status) output="$(opeco status "$*" 2>&1)" ;;
   notify) output="$(opeco notify "$*" 2>&1)" ;;
   close) output="$(opeco close 2>&1)" ;;
-  *) echo "usage: isotty-opeco-session status TEXT | notify TEXT | close" >&2; exit 2 ;;
+  pending) output="$(opeco pending 2>&1)" && printf '%s\n' "$output" ;;
+  *) echo "usage: isotty-opeco-session status TEXT | notify TEXT | pending | close" >&2; exit 2 ;;
 esac
 status=$?
 if [ "$status" -ne 0 ]; then

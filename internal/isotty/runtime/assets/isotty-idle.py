@@ -19,6 +19,7 @@ import base64
 import json
 import os
 import pwd
+import re
 import subprocess
 import sys
 import time
@@ -31,6 +32,7 @@ OPECO_SESSION = '__ISOTTY_OPECO_SESSION__'
 OPECO_DIR = '__ISOTTY_OPECO_DIR__'
 KERNEL_STAT = '__ISOTTY_KERNEL_STAT__'
 NOTICE = '__ISOTTY_IDLE_NOTICE__'
+UNREAD = '__ISOTTY_IDLE_UNREAD__'
 WAKE = '__ISOTTY_WAKE__'
 
 WORKING, WAITING, IDLE = 'working', 'waiting', 'idle'
@@ -144,8 +146,6 @@ def cmd_check(_args):
     with open(CONFIG, encoding='utf-8') as f:
         config = json.load(f)
     seconds, notice = config['seconds'], config['notice_seconds']
-    if seconds == 0:
-        return
     now = time.time()
     # The last up counts as work: it writes the configuration.
     last = max(boot_time(), os.stat(CONFIG).st_mtime)
@@ -167,6 +167,8 @@ def cmd_check(_args):
         last = max(last, state['at'])
     if working:
         write_state(LAST_WORK, {'at': now})
+        return
+    if tell_unread(idle) or seconds == 0:
         return
     if os.path.exists(LAST_WORK):
         last = max(last, read_state(LAST_WORK)['at'])
@@ -205,6 +207,45 @@ def give_notice(paths, last, minutes):
             continue
         told += 1
     record({'type': 'idle-notice', 'result': f'told {told} sessions of the power-off in about {minutes} minutes'})
+
+
+def tell_unread(paths):
+    """Tells the session that last had work that the human sent word through
+    opeco, once for each word: an agent without work reads no response, and
+    nothing else tells it of one. The agent reads it itself, so the word is
+    handed over once, to the one that acts on it. True when a session was
+    told."""
+    if not paths or not os.path.exists(OPECO_SESSION) or not os.path.isdir(OPECO_DIR):
+        return False
+    owner = pwd.getpwuid(os.stat(OPECO_DIR).st_uid).pw_name
+    try:
+        pending = subprocess.run(['sudo', '-u', owner, '-H', OPECO_SESSION, 'pending'], capture_output=True, text=True, check=True, timeout=60)
+    except (subprocess.SubprocessError, OSError) as e:
+        # The power-off must not wait for opeco; what failed is in the journal.
+        print(f'isotty-idle: the opeco session was not asked for unread responses: {e}', file=sys.stderr)
+        return False
+    if not pending.stdout:
+        # No session is kept, or opeco could not tell, which the client recorded.
+        return False
+    said = re.fullmatch(r'(\d+) unread response\(s\) through (\d+) in session (\S+)\n', pending.stdout)
+    if said is None:
+        print(f'isotty-idle: opeco told of unread responses in words not known here: {pending.stdout!r}', file=sys.stderr)
+        return False
+    count, unread = said[1], {'session': said[3], 'through': int(said[2])}
+    if count == '0' or os.path.exists(UNREAD) and read_state(UNREAD) == unread:
+        return False
+    path = max(paths, key=lambda path: read_state(path)['at'])
+    state = read_state(path)
+    prompt = (f'isotty: the human sent word through opeco while no agent had work ({count} unread). '
+              'Read it with responses_wait of opeco and act on it, telling them through opeco what you do.')
+    told = subprocess.run(['sudo', '-u', pwd.getpwuid(os.stat(path).st_uid).pw_name, '-H', WAKE, 'say', state['session'],
+                           base64.b64encode(prompt.encode()).decode()], capture_output=True, text=True)
+    if told.returncode != 0:
+        print(f"isotty-idle: {state['session']} was not told of the opeco responses: {told.stderr.strip()}", file=sys.stderr)
+        return False
+    write_state(UNREAD, unread)
+    record({'type': 'opeco-unread', 'result': f"told {state['session']} of {count} unread responses"})
+    return True
 
 
 def tell_opeco(text):
