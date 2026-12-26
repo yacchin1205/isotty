@@ -528,6 +528,11 @@ func (w *window) watching(m message) {
 			if t.frame == "" {
 				t.frame, t.url = r.FrameTree.Frame.ID, r.FrameTree.Frame.URL
 			}
+			// Chrome may answer only once the window is at its first
+			// page, and then tells of no move there.
+			if r.FrameTree.Frame.URL == w.opening {
+				w.opening = ""
+			}
 			w.mu.Unlock()
 		}
 	}
