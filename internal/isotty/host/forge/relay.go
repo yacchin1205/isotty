@@ -49,6 +49,11 @@ type Route struct {
 	Access    Access
 	Operation string
 	Fields    []string
+	// Call makes the upstream call where the forge offers the operation
+	// by another road than the REST call the route names. upstream is the
+	// pinned repository's API, and the answer is handed on as a REST
+	// call's is.
+	Call func(ctx context.Context, client *http.Client, upstream, target string, body []byte) (*http.Response, error)
 }
 
 func Read(method, path string) Route {
@@ -374,27 +379,34 @@ func (r *relay) api(w http.ResponseWriter, req *http.Request) {
 		}
 	}
 
-	targetURL := upstreamPrefix + escapedRest
-	if req.URL.RawQuery != "" {
-		targetURL += "?" + req.URL.RawQuery
+	ctx := context.WithValue(req.Context(), repositoryKey{}, upstreamPrefix)
+	var resp *http.Response
+	if route.Call != nil {
+		resp, err = route.Call(ctx, r.apiClient, upstreamPrefix, target, body)
+	} else {
+		targetURL := upstreamPrefix + escapedRest
+		if req.URL.RawQuery != "" {
+			targetURL += "?" + req.URL.RawQuery
+		}
+		var reqBody io.Reader
+		if body != nil {
+			reqBody = bytes.NewReader(body)
+		}
+		var upstream *http.Request
+		upstream, err = http.NewRequestWithContext(ctx, req.Method, targetURL, reqBody)
+		if err != nil {
+			gateway.WriteError(w, http.StatusBadGateway, "upstream URL: "+err.Error())
+			return
+		}
+		if accept := req.Header.Get("Accept"); accept != "" {
+			upstream.Header.Set("Accept", accept)
+		}
+		if body != nil {
+			upstream.Header.Set("Content-Type", "application/json")
+		}
+		r.forge.Prepare(upstream, repo, false)
+		resp, err = r.apiClient.Do(upstream)
 	}
-	var reqBody io.Reader
-	if body != nil {
-		reqBody = bytes.NewReader(body)
-	}
-	upstream, err := http.NewRequestWithContext(context.WithValue(req.Context(), repositoryKey{}, upstreamPrefix), req.Method, targetURL, reqBody)
-	if err != nil {
-		gateway.WriteError(w, http.StatusBadGateway, "upstream URL: "+err.Error())
-		return
-	}
-	if accept := req.Header.Get("Accept"); accept != "" {
-		upstream.Header.Set("Accept", accept)
-	}
-	if body != nil {
-		upstream.Header.Set("Content-Type", "application/json")
-	}
-	r.forge.Prepare(upstream, repo, false)
-	resp, err := r.apiClient.Do(upstream)
 	if err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, "upstream request failed: "+err.Error())
 		return

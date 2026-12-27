@@ -72,6 +72,7 @@ on a public one:
 | pr create | comment | `POST /repos/{o}/{r}/pulls` |
 | pr comment | comment | `POST /repos/{o}/{r}/issues/{n}/comments` |
 | pr edit | comment | `PATCH /repos/{o}/{r}/pulls/{n}` (title, body) |
+| pr ready, pr draft | comment | GraphQL `markPullRequestReadyForReview`, `convertPullRequestToDraft` on the pull request of `GET /repos/{o}/{r}/pulls/{n}` |
 | pr merge | write | `PUT /repos/{o}/{r}/pulls/{n}/merge` (merge_method, sha) |
 | issue list | read | `GET /repos/{o}/{r}/issues` |
 | issue view | read | `GET /repos/{o}/{r}/issues/{n}` and its comments |
@@ -107,7 +108,10 @@ of a write may carry only the fields named for it, so `pr edit` cannot close
 a pull request by sending `state`, although the same endpoint would accept
 it, and `repo edit` cannot rename, archive or change the visibility of the
 repository, although `PATCH /repos/{o}/{r}` takes `name`, `archived`,
-`private` and `visibility`. Logs and
+`private` and `visibility`. `pr ready` and `pr draft` are the one pair
+GitHub's REST API does not offer, only its GraphQL API: the relay sends
+the mutation itself, for the pull request it reads from the pinned
+repository, so the VM sends no GraphQL of its own. Logs and
 artifacts are answered by GitHub with a redirect to a signed URL on another
 host; the relay follows it and streams the body, so the VM never talks to
 anything but the relay.
@@ -248,6 +252,8 @@ the host.
   isotty-github pr create --title <title> --base <branch> [--head <branch>] [--draft] < body.md
   isotty-github pr comment <number> < comment.md
   isotty-github pr edit <number> [--title <title>] [--body-file <file>]
+  isotty-github pr ready <number>
+  isotty-github pr draft <number>
   isotty-github issue list [--state open|closed|all] [--label <label>]
   isotty-github issue view <number> [--comments]
   isotty-github issue create --title <title> [--label <label>] < body.md

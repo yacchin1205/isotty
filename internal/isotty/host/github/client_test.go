@@ -87,6 +87,14 @@ func TestClient(t *testing.T) {
 	if c := api.last(); !strings.Contains(c.Body, `"head": "feat"`) || !strings.Contains(c.Body, `"body": "why\n"`) {
 		t.Fatalf("pr create upstream body = %s", c.Body)
 	}
+	api.answers["GET /repos/me/project/pulls/2"] = jsonAnswer(`{"number":2,"node_id":"PR_2"}`)
+	api.answers["POST /graphql"] = jsonAnswer(`{"data":{}}`)
+	if out, code := run("", "pr", "ready", "2"); code != 0 || !strings.Contains(out, "#2 is ready for review") || !strings.Contains(api.last().Body, "markPullRequestReadyForReview") {
+		t.Fatalf("pr ready: %d\n%s\nupstream call = %+v", code, out, api.last())
+	}
+	if out, code := run("", "pr", "draft", "2"); code != 0 || !strings.Contains(out, "#2 is a draft") || !strings.Contains(api.last().Body, "convertPullRequestToDraft") {
+		t.Fatalf("pr draft: %d\n%s\nupstream call = %+v", code, out, api.last())
+	}
 	// A merge carries the head the client read, so that GitHub refuses one
 	// a later push moved.
 	api.answers["GET /repos/me/project/pulls/2"] = jsonAnswer(`{"number":2,"head":{"sha":"1111111111111111111111111111111111111111"},"base":{"ref":"main"}}`)
@@ -132,6 +140,8 @@ func TestClient(t *testing.T) {
 	}
 	want := []WriteEvent{
 		{Operation: "pr-create", Repo: "me/project", Target: "2"},
+		{Operation: "pr-draft", Repo: "me/project", Target: "2"},
+		{Operation: "pr-draft", Repo: "me/project", Target: "2"},
 		{Operation: "pr-merge", Repo: "me/project", Target: "2"},
 		{Operation: "repo-edit", Repo: "me/project"},
 		{Operation: "protection-set", Repo: "me/project", Target: "release/v1"},

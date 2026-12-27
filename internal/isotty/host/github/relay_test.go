@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -492,5 +493,67 @@ func TestRelayCommentLevel(t *testing.T) {
 	}
 	if len(events) != 1 || events[0].Operation != "pr-create" || events[0].Target != "5" {
 		t.Fatalf("events = %+v", events)
+	}
+}
+
+// A pull request is made ready, or a draft again, through GitHub's GraphQL
+// API, which names it by the node id of the pinned repository's pull
+// request; what GraphQL refuses with a 200 is told as a refusal and not
+// recorded.
+func TestRelayMakesAPullRequestReadyOrADraft(t *testing.T) {
+	var events []WriteEvent
+	relay, _, api := newTestRelay(t, testPins, func(e WriteEvent) error { events = append(events, e); return nil })
+	api.answers["GET /repos/me/project/pulls/42"] = func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"number":42,"node_id":"PR_node42","draft":true}`))
+	}
+	graphql := `{"data":{"markPullRequestReadyForReview":{"pullRequest":{"isDraft":false}}}}`
+	api.answers["POST /graphql"] = func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(graphql)) }
+
+	status, body := do(t, "PUT", relay.URL+"/github/api/repos/me/project/pulls/42/draft", `{"draft":false}`)
+	if status != 200 || body != `{"draft":false}` {
+		t.Fatalf("ready = %d %s", status, body)
+	}
+	if c := api.last(); c.Path != "/graphql" || c.Auth != "Bearer tok" || !strings.Contains(c.Body, "markPullRequestReadyForReview") || !strings.Contains(c.Body, `"id":"PR_node42"`) {
+		t.Fatalf("upstream call = %+v", c)
+	}
+	graphql = `{"data":{"convertPullRequestToDraft":{"pullRequest":{"isDraft":true}}}}`
+	status, body = do(t, "PUT", relay.URL+"/github/api/repos/me/project/pulls/42/draft", `{"draft":true}`)
+	if status != 200 || body != `{"draft":true}` || !strings.Contains(api.last().Body, "convertPullRequestToDraft") {
+		t.Fatalf("draft = %d %s, upstream call = %+v", status, body, api.last())
+	}
+	want := []WriteEvent{{Operation: "pr-draft", Repo: "me/project", Target: "42"}, {Operation: "pr-draft", Repo: "me/project", Target: "42"}}
+	if !slices.Equal(events, want) {
+		t.Fatalf("events = %+v", events)
+	}
+
+	graphql = `{"data":null,"errors":[{"message":"Resource not accessible by personal access token"}]}`
+	status, body = do(t, "PUT", relay.URL+"/github/api/repos/me/project/pulls/42/draft", `{"draft":false}`)
+	if status != 422 || !strings.Contains(body, "Resource not accessible by personal access token") || len(events) != 2 {
+		t.Fatalf("a refusal of GraphQL's = %d %s, events = %+v", status, body, events)
+	}
+
+	// A pull request that is not there is GitHub's own answer, and no
+	// mutation is asked for.
+	api.answers["GET /repos/me/project/pulls/7"] = func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+		w.Write([]byte(`{"message":"Not Found"}`))
+	}
+	calls := len(api.calls)
+	status, body = do(t, "PUT", relay.URL+"/github/api/repos/me/project/pulls/7/draft", `{"draft":false}`)
+	if status != 404 || !strings.Contains(body, "Not Found") || len(api.calls) != calls+1 {
+		t.Fatalf("a pull request that is not there = %d %s, %d upstream calls", status, body, len(api.calls)-calls)
+	}
+	calls = len(api.calls)
+	for _, refused := range []struct{ path, body string }{
+		{"/api/repos/me/project/pulls/42/draft", `{}`},
+		{"/api/repos/me/project/pulls/42/draft", `{"draft":false,"state":"closed"}`},
+		{"/api/repos/org/lib/pulls/3/draft", `{"draft":false}`},
+	} {
+		if status, body := do(t, "PUT", relay.URL+"/github"+refused.path, refused.body); status != 400 && status != 403 {
+			t.Fatalf("%s %s = %d %s", refused.path, refused.body, status, body)
+		}
+	}
+	if len(api.calls) != calls {
+		t.Fatal("a refused call reached the upstream")
 	}
 }
