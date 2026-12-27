@@ -196,6 +196,16 @@ Every page has its place at its size when the PDF opens, so that a
 comment's mark has where to go, and a page is drawn when it comes near
 the screen, so that a long PDF opens at once.
 
+The pages are fitted to the window at first, and take a scale as an
+image does, with the same button, steps and field: small print, a dense
+table, a figure in a paper. A scale is in percent of a page's own size,
+its points at 72 to the inch, so each page of a PDF of mixed sizes keeps
+its proportion to the others. A page is drawn anew at each scale, with a
+dot for each dot of the screen: stretching the drawing it had would blur
+the very detail the human scaled it for. The scales end at 400 percent:
+at twice that, the drawing of an A4 page on a dense screen is longer
+than a browser lets a canvas be.
+
 A toolbar in the header moves to the first, the previous, the next, the
 last or a typed page, and says which page is shown, the one that takes
 the most of the screen. It searches the text of every page as well,

@@ -321,3 +321,88 @@ func (w lockedWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	return w.buf.Write(p)
 }
+
+// A PDF's pages are shown fitted or at a scale of their own size, at
+// which they are drawn anew, sharp; the page shown is followed as the
+// scaled pages scroll, and what was in the middle stays there.
+func TestViewerShowsAPDFAtAScale(t *testing.T) {
+	project := t.TempDir()
+	writePDF(t, filepath.Join(project, "report.pdf"), 5, "Hello PDF", "日本語の報告")
+	files := newFiles(t, project, func() error { return nil })
+	ctx, said, stop := startBrowser(t)
+	defer stop()
+	text := func(js string) string {
+		t.Helper()
+		got, err := chromedp.Run(ctx, chromedp.Evaluate[string](js))
+		if err != nil {
+			t.Fatalf("%v; the browser said %q", err, said())
+		}
+		return got
+	}
+	do := func(actions ...chromedp.Action[chromedp.Void]) {
+		t.Helper()
+		if err := chromedp.Do(ctx, actions...); err != nil {
+			t.Fatalf("%v; the browser said %q", err, said())
+		}
+	}
+	// The first two pages' widths, the button's name, the number shown,
+	// and whether the content scrolls sideways while the page itself does
+	// not.
+	const shown = `(() => {
+		const width = (n) => Math.round(document.querySelector('.canvas.page[data-page="' + n + '"] canvas').getBoundingClientRect().width);
+		const content = document.getElementById('content');
+		return [width(1), width(2), document.getElementById('zoom-fit').textContent, document.getElementById('zoom').value,
+			content.scrollWidth > content.clientWidth, document.documentElement.scrollWidth > window.innerWidth].join();
+	})()`
+	// A page is drawn with a dot of the drawing for each dot of the screen.
+	const sharp = `(() => {
+		const c = document.querySelector('.canvas.page.drawn[data-page="1"] canvas');
+		return String(Math.abs(c.width - c.getBoundingClientRect().width * devicePixelRatio) <= 1);
+	})()`
+	drawn := chromedp.WaitVisible(chromedp.CSS(`.canvas.page.drawn[data-page="1"] canvas`))
+
+	do(chromedp.Navigate(files.url("report.pdf")), drawn, chromedp.WaitVisible(chromedp.CSS("#zoom-fit")))
+	fitted := text(`String(Math.round(document.querySelector('.canvas.page canvas').getBoundingClientRect().width))`)
+	// A page of 612 points is 816 pixels wide at its own size.
+	percent := text(`String(Math.round(` + fitted + ` / 816 * 100))`)
+	if got, want := text(shown), fitted+","+fitted+",Actual size,"+percent+",false,false"; got != want || fitted == "816" {
+		t.Fatalf("fitted: %s, want %s", got, want)
+	}
+	do(chromedp.Click(chromedp.CSS("#zoom-fit")), drawn)
+	if got := text(shown); got != "816,816,Fit,100,true,false" || text(sharp) != "true" {
+		t.Fatalf("at its own size: %s, sharp %s", got, text(sharp))
+	}
+	do(chromedp.Click(chromedp.CSS("#zoom-in")), drawn)
+	if got := text(shown); got != "1020,1020,Fit,125,true,false" {
+		t.Fatalf("a step larger: %s", got)
+	}
+	text(`(() => { const field = document.getElementById('zoom'); field.value = '300'; field.dispatchEvent(new Event('change')); return ''; })()`)
+	do(drawn)
+	if got := text(shown); got != "2448,2448,Fit,300,true,false" || text(sharp) != "true" {
+		t.Fatalf("at 300 percent: %s, sharp %s", got, text(sharp))
+	}
+
+	// The scaled pages scroll within the content, and the toolbar follows.
+	do(chromedp.Click(chromedp.CSS(`#pdf-bar [data-go="next"]`)), chromedp.Click(chromedp.CSS(`#pdf-bar [data-go="next"]`)))
+	text(`(document.getElementById('content').scrollBy(700, 900), '')`)
+	do(chromedp.Sleep(200 * time.Millisecond))
+	if got := text(`document.getElementById('page-no').value`); got != "3" {
+		t.Fatalf("after two pages on, the toolbar shows page %s", got)
+	}
+	// What was in the middle of the view stays there when the scale changes.
+	const middle = `(() => {
+		const page = document.querySelector('.canvas.page[data-page="3"]').getBoundingClientRect(), content = document.getElementById('content').getBoundingClientRect();
+		const top = Math.max(content.top, document.querySelector('header').getBoundingClientRect().bottom);
+		const x = (content.left + Math.min(content.right, innerWidth)) / 2, y = (top + Math.min(content.bottom, innerHeight)) / 2;
+		return [Math.round((x - page.left) / page.width * 100), Math.round((y - page.top) / page.height * 100)].join();
+	})()`
+	before := text(middle)
+	do(chromedp.Click(chromedp.CSS("#zoom-out")))
+	if got := text(middle); got != before || text(`document.getElementById('zoom').value`) != "200" {
+		t.Fatalf("the middle moved from %s to %s at %s", before, got, text(shown))
+	}
+	do(chromedp.Click(chromedp.CSS("#zoom-fit")), chromedp.Click(chromedp.CSS(`#pdf-bar [data-go="first"]`)), drawn)
+	if got, want := text(shown), fitted+","+fitted+",Actual size,"+percent+",false,false"; got != want || text(sharp) != "true" {
+		t.Fatalf("fitted again: %s, want %s, sharp %s", got, want, text(sharp))
+	}
+}

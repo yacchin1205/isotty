@@ -323,32 +323,40 @@
   if (kind === 'image') {
     const image = document.getElementById('image');
     pointable(content.querySelector('.canvas'), image, (anchor) => anchor);
-    if (image.complete) scalable(image);
-    else image.addEventListener('load', () => scalable(image), { once: true });
+    // An image's own size is its pixels, of which a large one keeps the
+    // detail that fitting loses.
+    const scaled = () => scalable({
+      what: 'image',
+      steps: [10, 25, 50, 75, 100, 150, 200, 300, 400, 800, 1600],
+      shown: () => image.getBoundingClientRect().width / image.naturalWidth * 100,
+      part: () => image,
+      size: (scale) => { image.style.width = scale === null ? '' : image.naturalWidth * scale / 100 + 'px'; },
+    });
+    if (image.complete) scaled();
+    else image.addEventListener('load', scaled, { once: true });
   }
 
-  // An image is shown fitted to the width of the window, or at a scale of
-  // its own pixels, in which a large one keeps the detail that fitting
-  // loses. A scaled image scrolls within the content, so the comments
-  // stay beside it. A spot is a fraction of the image, the same at any
-  // scale.
-  function scalable(image) {
-    const steps = [10, 25, 50, 75, 100, 150, 200, 300, 400, 800, 1600];
+  // A picture, an image or a PDF's pages, is shown fitted to the width of
+  // the window or at a scale of its own size: shown() is the scale it is
+  // at, part() the element of it in view, and size() puts it at a scale,
+  // or fits it at null. A scaled picture scrolls within the content, so the
+  // comments stay beside it. A spot is a fraction of the picture, the same
+  // at any scale.
+  function scalable({ what, steps, shown, part, size }) {
     const header = document.querySelector('header');
     const bar = document.createElement('span');
     bar.id = 'zoom-bar';
     bar.innerHTML = '<button id="zoom-fit"></button><button id="zoom-out" title="Smaller">−</button>' +
-      '<input id="zoom" inputmode="numeric" title="Scale, in percent of the image\'s own size"><span>%</span>' +
+      '<input id="zoom" inputmode="numeric" title="Scale, in percent of the ' + what + '\'s own size"><span>%</span>' +
       '<button id="zoom-in" title="Larger">+</button>';
     header.appendChild(bar);
     const fit = bar.querySelector('#zoom-fit');
     const field = bar.querySelector('#zoom');
-    let scale = null; // percent of the image's own size, or null when fitted
-    const shown = () => Math.round(image.getBoundingClientRect().width / image.naturalWidth * 100);
+    let scale = null; // percent of the picture's own size, or null when fitted
     const name = () => {
       fit.textContent = scale === null ? 'Actual size' : 'Fit';
-      fit.title = scale === null ? 'Show the image at its own size' : 'Fit the image to the width of the window';
-      field.value = scale === null ? shown() : scale;
+      fit.title = scale === null ? 'Show the ' + what + ' at its own size' : 'Fit the ' + what + ' to the width of the window';
+      field.value = scale === null ? Math.round(shown()) : scale;
     };
     // The part of the window the image is seen in.
     const view = () => {
@@ -359,13 +367,14 @@
     const set = (next) => {
       // What was in the middle stays there.
       const [x, y] = view();
-      const before = image.getBoundingClientRect();
+      const picture = part();
+      const before = picture.getBoundingClientRect();
       const at = [clamp((x - before.left) / before.width), clamp((y - before.top) / before.height)];
       scale = next;
       content.classList.toggle('zoomed', scale !== null);
-      image.style.width = scale === null ? '' : image.naturalWidth * scale / 100 + 'px';
+      size(scale);
       name();
-      const after = image.getBoundingClientRect();
+      const after = picture.getBoundingClientRect();
       const [nx, ny] = view();
       const dx = after.left + at[0] * after.width - nx;
       const dy = after.top + at[1] * after.height - ny;
@@ -374,11 +383,11 @@
     };
     fit.addEventListener('click', () => set(scale === null ? 100 : null));
     bar.querySelector('#zoom-in').addEventListener('click', () => {
-      const from = scale === null ? shown() : scale;
+      const from = scale === null ? Math.round(shown()) : scale;
       set(steps.find((s) => s > from) || steps[steps.length - 1]);
     });
     bar.querySelector('#zoom-out').addEventListener('click', () => {
-      const from = scale === null ? shown() : scale;
+      const from = scale === null ? Math.round(shown()) : scale;
       set(steps.slice().reverse().find((s) => s < from) || steps[0]);
     });
     field.addEventListener('change', () => {
@@ -418,18 +427,34 @@
       // Every page has its place at its size from the start, so that a
       // comment's mark has where to go and the scroll does not jump; a
       // page is drawn when it comes near the screen, so that a long PDF
-      // opens at once.
-      const drawn = new Set();
+      // opens at once. It is drawn anew at each scale, at the size it has
+      // then: a drawing under way is given up, and one that began at
+      // another scale leaves the page to the later.
+      const turns = new Map();
+      const tasks = new Map();
       const draw = async (n, canvas) => {
-        if (drawn.has(n)) return;
-        drawn.add(n);
+        const turn = (turns.get(n) || 0) + 1;
+        turns.set(n, turn);
+        const before = tasks.get(n);
+        if (before) {
+          before.cancel();
+          await before.promise.catch(() => {});
+        }
         const page = await doc.getPage(n);
+        if (turns.get(n) !== turn) return;
         const unscaled = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: width / unscaled.width * (window.devicePixelRatio || 1) });
         const drawing = canvas.querySelector('canvas');
+        const viewport = page.getViewport({ scale: parseFloat(drawing.style.width) / unscaled.width * (window.devicePixelRatio || 1) });
         drawing.width = viewport.width;
         drawing.height = viewport.height;
-        await page.render({ canvas: drawing, viewport }).promise;
+        const task = page.render({ canvas: drawing, viewport });
+        tasks.set(n, task);
+        try {
+          await task.promise;
+        } catch (err) {
+          if (turns.get(n) !== turn) return;
+          throw err;
+        }
         canvas.classList.add('drawn');
       };
       const near = new IntersectionObserver((entries) => {
@@ -469,19 +494,33 @@
       };
 
       const pages = [];
+      // A page's own size: a point of the PDF is 1/72 inch, and a CSS
+      // pixel 1/96.
+      const own = [];
+      // Fitted, every page is as wide as the window lets it be; at a
+      // scale, each is that part of its own size.
+      const size = (scale) => {
+        pages.forEach((canvas, i) => {
+          const drawing = canvas.querySelector('canvas');
+          const w = scale === null ? width : own[i].width * scale / 100;
+          drawing.style.width = w + 'px';
+          drawing.style.height = w * own[i].height / own[i].width + 'px';
+          canvas.classList.remove('drawn');
+          near.unobserve(canvas);
+          near.observe(canvas);
+        });
+      };
       for (let n = 1; n <= doc.numPages; n++) {
         const page = await doc.getPage(n);
-        const unscaled = page.getViewport({ scale: 1 });
+        const unscaled = page.getViewport({ scale: 96 / 72 });
+        own.push({ width: unscaled.width, height: unscaled.height });
         const canvas = document.createElement('div');
         canvas.className = 'canvas page';
         canvas.dataset.page = n;
         const drawing = document.createElement('canvas');
-        drawing.style.width = width + 'px';
-        drawing.style.height = width * unscaled.height / unscaled.width + 'px';
         canvas.append(drawing);
         holder.append(canvas);
         pages.push(canvas);
-        near.observe(canvas);
         pointable(canvas, drawing, async (anchor) => {
           anchor = Object.assign({ page: n }, anchor);
           if (anchor.rect) {
@@ -491,7 +530,15 @@
           return anchor;
         });
       }
-      toolbar(doc.numPages, pages, textOf);
+      size(null);
+      const showing = toolbar(doc.numPages, pages, textOf);
+      scalable({
+        what: 'page',
+        steps: [25, 50, 75, 100, 125, 150, 200, 300, 400],
+        shown: () => pages[showing() - 1].getBoundingClientRect().width / own[showing() - 1].width * 100,
+        part: () => pages[showing() - 1],
+        size,
+      });
       render();
     })().catch((err) => {
       say('the PDF could not be drawn: ' + err.message);
@@ -557,6 +604,8 @@
       if (document.activeElement !== pageNo) pageNo.value = current;
     };
     window.addEventListener('scroll', update, { passive: true });
+    // A scaled PDF scrolls within the content.
+    content.addEventListener('scroll', update, { passive: true });
     update();
     const go = (n) => {
       n = Math.min(count, Math.max(1, n));
@@ -655,6 +704,7 @@
         find.select();
       }
     });
+    return showing;
   }
 
   // A comment on a video or a sound is at the moment where it is paused.
