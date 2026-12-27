@@ -143,7 +143,15 @@ func Handler(pins ProjectConfig, api *API, gitleaksConfig string, reviews *revie
 }
 
 func (r *relay) status(w http.ResponseWriter, _ *http.Request) {
-	gateway.WriteJSON(w, http.StatusOK, map[string]any{"apps": r.pins.Apps, "review": !r.pins.Approve})
+	type named struct {
+		Bundle string `json:"bundle"`
+		Review bool   `json:"review"`
+	}
+	apps := make([]named, len(r.pins.Apps))
+	for i, bundle := range r.pins.Apps {
+		apps[i] = named{Bundle: bundle, Review: !r.pins.Approves(bundle)}
+	}
+	gateway.WriteJSON(w, http.StatusOK, map[string]any{"apps": apps})
 }
 
 // pinned tells whether the app is named for the VM, and answers when not.
@@ -726,7 +734,7 @@ type Attachment struct {
 
 // reviewNotes answers what was told App Review for the version: the notes
 // and the names of the attachments through the filter, and the answer
-// through the human's review unless the project approved it in advance.
+// through the human's review unless they approved the app in advance.
 // The demo account's password is not asked of App Store Connect at all.
 func (r *relay) reviewNotes(w http.ResponseWriter, req *http.Request) {
 	bundle := req.PathValue("app")
@@ -740,7 +748,7 @@ func (r *relay) reviewNotes(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	target := req.URL.RequestURI()
-	r.reviews.Answer(w, req, r.pins.Approve, reviewWait, func(hidden []string) (review.Rendered, error) {
+	r.reviews.Answer(w, req, r.pins.Approves(bundle), reviewWait, func(hidden []string) (review.Rendered, error) {
 		filtered := notes
 		var marks []redact.Mark
 		text, found := r.filter.TextHiding(notes.Notes, hidden)

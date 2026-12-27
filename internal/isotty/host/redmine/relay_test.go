@@ -58,6 +58,8 @@ func newFakeRedmine(t *testing.T) *fakeRedmine {
 			answer(`{"user":{"id":1,"login":"someone","firstname":"Some","lastname":"One"}}`)
 		case "/projects/infra.json":
 			answer(`{"project":{"id":7,"identifier":"infra","name":"Infrastructure","description":"山田さんが運用している","default_assignee":{"id":15,"name":"Hanako Mori"},"trackers":[{"id":1,"name":"Bug"}]}}`)
+		case "/projects/other.json":
+			answer(`{"project":{"id":9,"identifier":"other","name":"Other"}}`)
 		case "/projects/secret.json":
 			w.WriteHeader(http.StatusForbidden)
 		case "/issues.json":
@@ -151,7 +153,7 @@ type testRelay struct {
 // newTestRelay serves the pins with their reads approved in advance, as
 // most tests are about the filter; newReviewedRelay has them wait.
 func newTestRelay(t *testing.T, pins ProjectConfig) *testRelay {
-	pins.Approve = true
+	pins.Approved = pins.Projects
 	return newReviewedRelay(t, pins)
 }
 
@@ -350,7 +352,7 @@ func TestMarksPointAtTheReplacements(t *testing.T) {
 
 func TestRelayWithholdsWhatItCannotRecord(t *testing.T) {
 	redmine := newFakeRedmine(t)
-	handler, err := Handler(HostConfig{URL: redmine.server.URL, APIKey: "key"}, ProjectConfig{Projects: infraPins.Projects, Approve: true}, testSalt, "", review.For(t.TempDir(), "p"), func(Delivery) error { return errors.New("the VM did not answer") })
+	handler, err := Handler(HostConfig{URL: redmine.server.URL, APIKey: "key"}, ProjectConfig{Projects: infraPins.Projects, Approved: infraPins.Projects}, testSalt, "", review.For(t.TempDir(), "p"), func(Delivery) error { return errors.New("the VM did not answer") })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -686,5 +688,26 @@ func asks(t *testing.T, url string) {
 	t.Helper()
 	if status, body, _ := get(t, url); status != http.StatusConflict || !strings.Contains(body, "ask the human now") {
 		t.Fatalf("first read = %d %s", status, body)
+	}
+}
+
+// An approval is of the project it was given for: the reads of another
+// pinned beside it wait for the human, an issue of it among them, which
+// is asked for by its number alone.
+func TestAnApprovalIsOfItsProjectAlone(t *testing.T) {
+	tr := newReviewedRelay(t, ProjectConfig{Projects: []string{"infra", "other"}, Approved: []string{"infra"}})
+	status, body, _ := get(t, tr.server.URL+"/redmine/status")
+	if status != 200 || !strings.Contains(body, `"identifier":"infra","name":"Infrastructure","review":false`) || !strings.Contains(body, `"identifier":"other","name":"Other","review":true`) {
+		t.Fatalf("status = %d %s", status, body)
+	}
+	for _, path := range []string{"/projects/infra", "/issues/101", "/issues/101/attachments/5/download"} {
+		if status, body, _ := get(t, tr.server.URL+"/redmine"+path); status != 200 {
+			t.Errorf("%s of the approved project = %d %s", path, status, body)
+		}
+	}
+	for _, path := range []string{"/projects/other", "/issues/202"} {
+		if status, body, _ := get(t, tr.server.URL+"/redmine"+path); status != http.StatusConflict || !strings.Contains(body, "ask the human now") {
+			t.Errorf("%s of the other project = %d %s", path, status, body)
+		}
 	}
 }

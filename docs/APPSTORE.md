@@ -91,8 +91,8 @@ request of its own, and says how many there are.
   only as given or not, whatever the filter would make of them, and the
   demo account's password is not asked of App Store Connect at all. The
   notes and the attachments' names go through the filter, and the answer
-  waits for the human's review unless the project was named with
-  `--approve`. An attachment's content is not read.
+  waits for the human's review unless the app was named with
+  `--approve`, which is of that app alone. An attachment's content is not read.
 * What App Review wrote is not read: App Store Connect's API has neither
   the reason of a rejection nor the messages, which the human reads on
   its App Review page. A submission has one date, when it was made, and

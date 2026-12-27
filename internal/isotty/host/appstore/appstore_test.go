@@ -231,7 +231,9 @@ func newTestRelayApproving(t *testing.T, approve bool) *testRelay {
 			"demoAccountName":"reviewer","demoAccountRequired":true,"notes":"Sign in with the demo account. Questions to taro@example.com."},
 		"relationships":{"appStoreReviewAttachments":{"data":[{"type":"appStoreReviewAttachments","id":"F1"}]}}},
 		"included":[{"type":"appStoreReviewAttachments","id":"F1","attributes":{"fileName":"how-to-pair.mov","fileSize":1048576}}]}`
-	handler, err := Handler(ProjectConfig{Apps: []string{"com.example.app"}, Approve: approve}, tr.store.api(), "", tr.reviews, func(d Delivery) error {
+	pins := ProjectConfig{Apps: []string{"com.example.app"}}
+	pins.SetApproved("com.example.app", approve)
+	handler, err := Handler(pins, tr.store.api(), "", tr.reviews, func(d Delivery) error {
 		tr.mu.Lock()
 		defer tr.mu.Unlock()
 		tr.records = append(tr.records, d)
@@ -261,7 +263,7 @@ func (tr *testRelay) get(t *testing.T, path string) (int, string) {
 
 func TestRelayReads(t *testing.T) {
 	tr := newTestRelay(t)
-	if status, body := tr.get(t, "/status"); status != 200 || !strings.Contains(body, `"apps":["com.example.app"]`) || !strings.Contains(body, `"review":true`) {
+	if status, body := tr.get(t, "/status"); status != 200 || strings.TrimSpace(body) != `{"apps":[{"bundle":"com.example.app","review":true}]}` {
 		t.Fatalf("status = %d %s", status, body)
 	}
 
@@ -462,7 +464,7 @@ func TestReviewNotesWaitForTheHumansReview(t *testing.T) {
 // the demo account is not asked of App Store Connect either way.
 func TestReviewNotesApprovedInAdvance(t *testing.T) {
 	tr := newTestRelayApproving(t, true)
-	if status, body := tr.get(t, "/status"); status != 200 || !strings.Contains(body, `"review":false`) {
+	if status, body := tr.get(t, "/status"); status != 200 || strings.TrimSpace(body) != `{"apps":[{"bundle":"com.example.app","review":false}]}` {
 		t.Fatalf("status = %d %s", status, body)
 	}
 	status, body := tr.get(t, "/com.example.app/review-notes?platform=ios&version=2026.12.15")
@@ -523,7 +525,7 @@ func TestClient(t *testing.T) {
 		}
 		return string(out), code
 	}
-	if out, code := run("status"); code != 0 || !strings.Contains(out, "  com.example.app\n") {
+	if out, code := run("status"); code != 0 || !strings.Contains(out, "  com.example.app  review: none\n") {
 		t.Fatalf("status: %d\n%s", code, out)
 	}
 	if out, code := run("versions"); code != 0 || !strings.HasPrefix(out, "ios\t2026.12.15\tWAITING_FOR_REVIEW\t") {
@@ -701,6 +703,7 @@ func TestPinnedConfig(t *testing.T) {
 	for _, edited := range []string{
 		"profile: default\napps:\n- com.example.a\n- com.other.app\n",
 		"profile: client-a\napps:\n- com.example.a\n- com.example.b\n",
+		"profile: default\napps:\n- com.example.a\n- com.example.b\napproved:\n- com.example.a\n",
 	} {
 		if err := os.WriteFile(ProjectConfigPath(project), []byte(edited), 0o644); err != nil {
 			t.Fatal(err)
@@ -711,6 +714,27 @@ func TestPinnedConfig(t *testing.T) {
 	}
 	if err := Save(project, "hash", home, ProjectConfig{Apps: []string{"com.example.a"}}); err == nil {
 		t.Fatal("a config that names no profile was saved")
+	}
+	// An approval is of one app, and goes with it when it is removed. What
+	// an earlier isotty wrote for every app at once is read and not heeded.
+	cfg.SetApproved("com.example.a", true)
+	if err := Save(project, "hash", home, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if pinned, err := LoadPinned(project, "hash", home); err != nil || !pinned.Approves("com.example.a") || pinned.Approves("com.example.b") {
+		t.Fatalf("pinned: %+v %v", pinned, err)
+	}
+	if gone := (ProjectConfig{Apps: slices.Clone(cfg.Apps), Approved: slices.Clone(cfg.Approved)}); !gone.Delete("com.example.a") || gone.Approves("com.example.a") {
+		t.Fatalf("after the removal: %+v", gone)
+	}
+	old := "profile: default\napprove: true\napps:\n- com.example.a\n- com.example.b\n"
+	for _, path := range []string{ProjectConfigPath(project), PinPath(home, "hash")} {
+		if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if pinned, err := LoadPinned(project, "hash", home); err != nil || len(pinned.Approved) != 0 {
+		t.Fatalf("a file that approves every app: %+v %v", pinned, err)
 	}
 	// Removing the last app leaves no config.
 	cfg.Delete("com.example.a")

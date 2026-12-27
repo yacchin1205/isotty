@@ -31,9 +31,14 @@ const DefaultProfile = "default"
 type ProjectConfig struct {
 	Profile string   `json:"profile"`
 	Apps    []string `json:"apps,omitempty"`
-	// Approve hands the VM what was told App Review without the human's
-	// review. The other reads hold no one's words and wait for none.
-	Approve bool `json:"approve,omitempty"`
+	// Approved are the apps of which the VM is handed what was told App
+	// Review without the human's review. The other reads hold no one's
+	// words and wait for none.
+	Approved []string `json:"approved,omitempty"`
+	// An earlier isotty approved every app at once, named or yet to be:
+	// what it wrote is not heeded, so each waits for the human until they
+	// approve it.
+	ApprovedAll pin.Forgotten `json:"approve,omitzero"`
 }
 
 var profilePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
@@ -75,6 +80,11 @@ func (c ProjectConfig) validate() error {
 		}
 		seen[bundle] = true
 	}
+	for _, bundle := range c.Approved {
+		if !seen[bundle] {
+			return fmt.Errorf("%s is approved and not among the apps", bundle)
+		}
+	}
 	return nil
 }
 
@@ -91,19 +101,39 @@ func (c *ProjectConfig) Put(bundle string) {
 	}
 }
 
-// Delete reports whether the bundle id was named.
+// Delete reports whether the bundle id was named; its approval goes with
+// it.
 func (c *ProjectConfig) Delete(bundle string) bool {
 	before := len(c.Apps)
 	c.Apps = slices.DeleteFunc(c.Apps, func(b string) bool { return b == bundle })
+	c.SetApproved(bundle, false)
 	return len(c.Apps) != before
 }
 
-func (c ProjectConfig) summary() string {
-	summary := "profile " + c.Profile + ": " + strings.Join(c.Apps, ", ")
-	if c.Approve {
-		summary += ", review notes approved without review"
+// Approves reports whether the app's review notes go to the VM without
+// the human's review.
+func (c ProjectConfig) Approves(bundle string) bool {
+	return slices.Contains(c.Approved, bundle)
+}
+
+// SetApproved approves a named app, or takes its approval off.
+func (c *ProjectConfig) SetApproved(bundle string, approved bool) {
+	c.Approved = slices.DeleteFunc(c.Approved, func(b string) bool { return b == bundle })
+	if approved {
+		c.Approved = append(c.Approved, bundle)
+		slices.Sort(c.Approved)
 	}
-	return summary
+}
+
+func (c ProjectConfig) summary() string {
+	apps := make([]string, len(c.Apps))
+	for i, bundle := range c.Apps {
+		apps[i] = bundle
+		if c.Approves(bundle) {
+			apps[i] += " (review notes read without review)"
+		}
+	}
+	return "profile " + c.Profile + ": " + strings.Join(apps, ", ")
 }
 
 func ProjectConfigPath(projectPath string) string {

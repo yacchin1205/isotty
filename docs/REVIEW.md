@@ -1,8 +1,8 @@
 # Review Design
 
 What a filtering relay would hand the VM waits for the human to read it
-on the host, with `isotty review`, unless the project approved its reads
-in advance. While reading, the human can name words to hide, which the
+on the host, with `isotty review`, unless the human approved in advance
+what it is read from. While reading, the human can name words to hide, which the
 filter missed. The Gmail and Redmine relays use it. A forward the
 agent asks for waits there too, and the human gives the port on the host
 as they approve it (see [Forward design](FORWARD.md#requests-from-the-agent)):
@@ -20,10 +20,23 @@ then on, in this answer and every later one.
 
 ## Decisions
 
-* Reviewing is the default, and `isotty host gmail add --approve` turns it
-  off for an account, `isotty host redmine add --approve` for a project:
-  labels or Redmine projects that hold only what the human is at ease with
-  need not wait for them.
+* Reviewing is the default, and `--approve` on a relay's `add` turns it
+  off for what that `add` names: a Gmail label, a Redmine project, a
+  directory, an app. What holds only what the human is at ease with need
+  not wait for them.
+* An approval is of what was named with it, and of nothing named before
+  or after: one that reached further than the command that gave it would
+  approve what the human had not thought of, the directory they name the
+  week after among them.
+* What an `add` says is all that holds of what it names. Named again
+  without `--approve`, a thing that was approved is not: a setting that
+  stayed from an earlier command would have the human remember what they
+  typed then, and the one they forgot is the one that lets reads
+  through. So an approval is taken off by naming the thing again, and
+  `remove` removes, with no flag that would have it do another thing.
+* A setting of an earlier isotty, whose approval was of all at once, is
+  read and not heeded: everything waits for the human until they approve
+  it by name.
 * The reads wait: in Gmail `list`, `view` and `attachment get`, in
   Redmine every read but `status`, the lists too, since a subject or a
   title can hold a name. `status` holds only what the human pinned, and
@@ -131,7 +144,7 @@ Decisions:
   score and how long it took beside each answer, and the record of an
   answer the human approved carries the score too.
 * It is for the host, every project: it stands in for the human, who is
-  the same for all of them. A project pinned with `--approve` is not
+  the same for all of them. What the human approved in advance is not
   asked about.
 * local-jev ([amithgc/local-jev](https://github.com/amithgc/local-jev)),
   asked where it listens by default, `http://127.0.0.1:8765`, or at

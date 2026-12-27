@@ -51,3 +51,10 @@ func Remove(homeDir, projectHash, kind string) error {
 	}
 	return nil
 }
+
+// Forgotten is a setting a file written by an earlier isotty may still
+// hold, which is read and not kept: the file is not refused for it, and
+// the next save leaves it out.
+type Forgotten struct{}
+
+func (*Forgotten) UnmarshalJSON([]byte) error { return nil }

@@ -90,7 +90,9 @@ func redmineProjectFlags(name, approveUsage string, args []string, stderr io.Wri
 	var approve bool
 	fs, ok, err := redmineFlags(name, args, stderr, func(fs *flag.FlagSet) {
 		fs.Var(&projects, "project", "identifier of a project to "+name+" (repeatable)")
-		fs.BoolVar(&approve, "approve", false, approveUsage)
+		if approveUsage != "" {
+			fs.BoolVar(&approve, "approve", false, approveUsage)
+		}
 	})
 	if err != nil || !ok {
 		return nil, false, ok, err
@@ -98,8 +100,8 @@ func redmineProjectFlags(name, approveUsage string, args []string, stderr io.Wri
 	if fs.NArg() != 0 {
 		return nil, false, false, fmt.Errorf("host redmine %s does not accept arguments", name)
 	}
-	if len(projects) == 0 && !approve {
-		return nil, false, false, errors.New("name at least one project with --project <identifier>, or --approve")
+	if len(projects) == 0 {
+		return nil, false, false, errors.New("name at least one project with --project <identifier>")
 	}
 	for _, identifier := range projects {
 		if err := redmine.ValidateIdentifier(identifier); err != nil {
@@ -109,9 +111,11 @@ func redmineProjectFlags(name, approveUsage string, args []string, stderr io.Wri
 	return projects, approve, true, nil
 }
 
-// runRedmineAdd pins the named projects, each read with the host key first.
+// runRedmineAdd pins the named projects, each read with the host key
+// first. What the command says is all that holds of them from then on:
+// pinned again without --approve, a project that was approved is not.
 func runRedmineAdd(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	projects, approve, ok, err := redmineProjectFlags("add", "hand the VM what it reads without your review in `isotty review`", args, stderr)
+	projects, approve, ok, err := redmineProjectFlags("add", "hand the VM what it reads of these projects without your review in `isotty review`", args, stderr)
 	if err != nil || !ok {
 		return err
 	}
@@ -123,20 +127,21 @@ func runRedmineAdd(projectPath, projectHash, homeDir string, args []string, stdo
 	if err != nil {
 		return err
 	}
-	if len(projects) == 0 && len(cfg.Projects) == 0 {
-		return errors.New("--approve applies to pinned projects; name at least one with --project <identifier>")
-	}
 	for _, identifier := range projects {
 		project, err := redmine.Verify(hostCfg, identifier)
 		if err != nil {
 			return err
 		}
+		before := cfg.Approves(project.Identifier)
 		cfg.Put(project.Identifier)
+		cfg.SetApproved(project.Identifier, approve)
 		fmt.Fprintf(stdout, "Pinned %s (%s)\n", project.Identifier, project.Name)
-	}
-	if approve && !cfg.Approve {
-		cfg.Approve = true
-		fmt.Fprintln(stdout, "The VM reads without your review from now on")
+		switch {
+		case approve:
+			fmt.Fprintf(stdout, "The VM reads %s without your review\n", project.Identifier)
+		case before:
+			fmt.Fprintf(stdout, "%s was read without your review, and is pinned without --approve now: its reads wait for your review\n", project.Identifier)
+		}
 	}
 	if err := redmine.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
@@ -148,7 +153,7 @@ func runRedmineAdd(projectPath, projectHash, homeDir string, args []string, stdo
 }
 
 func runRedmineRemove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	projects, approve, ok, err := redmineProjectFlags("remove", "have every read wait for your review again", args, stderr)
+	projects, _, ok, err := redmineProjectFlags("remove", "", args, stderr)
 	if err != nil || !ok {
 		return err
 	}
@@ -156,25 +161,21 @@ func runRedmineRemove(projectPath, projectHash, homeDir string, args []string, s
 	if err != nil {
 		return err
 	}
+	// Every project is checked before any is removed: nothing is said
+	// done that a later one's refusal leaves undone.
 	for _, identifier := range projects {
-		if !cfg.Delete(identifier) {
+		if !cfg.Pinned(identifier) {
 			return fmt.Errorf("project %s is not pinned for this project", identifier)
 		}
+	}
+	for _, identifier := range projects {
+		cfg.Delete(identifier)
 		fmt.Fprintf(stdout, "Removed %s\n", identifier)
-	}
-	if approve {
-		if !cfg.Approve {
-			return errors.New("reads already wait for your review in this project")
-		}
-		cfg.Approve = false
-		fmt.Fprintln(stdout, "Every read waits for your review from now on")
-	}
-	if len(cfg.Projects) == 0 {
-		cfg.Approve = false
 	}
 	if err := redmine.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
+	fmt.Fprintln(stdout, "Run `isotty up` for the change to take effect.")
 	if len(cfg.Projects) == 0 {
 		fmt.Fprintln(stdout, "No Redmine project is pinned for this project any more.")
 	}
@@ -218,11 +219,6 @@ func runRedmineShow(projectPath, projectHash, homeDir string, args []string, std
 	}
 	fmt.Fprintln(stdout, "projects:")
 	printProjects(stdout, *cfg)
-	if cfg.Approve {
-		fmt.Fprintln(stdout, "review: none; the VM reads without your review")
-	} else {
-		fmt.Fprintln(stdout, "review: every read but the status waits for `isotty review`")
-	}
 	fmt.Fprintf(stdout, "redmine: %s\n", hostCfg.URL)
 	fmt.Fprintf(stdout, "pinned: %s\n", redmine.PinPath(homeDir, projectHash))
 	fmt.Fprintf(stdout, "credential: %s\n", redmine.HostConfigPath(homeDir))
@@ -232,6 +228,10 @@ func runRedmineShow(projectPath, projectHash, homeDir string, args []string, std
 
 func printProjects(w io.Writer, cfg redmine.ProjectConfig) {
 	for _, identifier := range cfg.Projects {
-		fmt.Fprintf(w, "  %s\n", identifier)
+		review := "every read waits for `isotty review`"
+		if cfg.Approves(identifier) {
+			review = "read without your review"
+		}
+		fmt.Fprintf(w, "  %s  (%s)\n", identifier, review)
 	}
 }

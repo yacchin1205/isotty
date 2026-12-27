@@ -31,10 +31,6 @@ type draftAnswer struct {
 // give back in place of the pseudonyms. Nothing is sent: the human reads
 // the draft in Gmail and sends it.
 func (r *relay) createDraft(w http.ResponseWriter, req *http.Request) {
-	if !r.draft {
-		gateway.WriteError(w, http.StatusForbidden, fmt.Sprintf("drafts in %s are not allowed for this VM; ask the human to run `isotty host gmail add --account %s --draft` on the host", r.account, r.account))
-		return
-	}
 	labels, ok := r.resolved(w)
 	if !ok {
 		return
@@ -57,6 +53,10 @@ func (r *relay) createDraft(w http.ResponseWriter, req *http.Request) {
 	}
 	t, ok := r.pinnedThread(w, req.PathValue("id"), "metadata", labels)
 	if !ok {
+		return
+	}
+	if !under(labels, t, r.drafts) {
+		gateway.WriteError(w, http.StatusForbidden, fmt.Sprintf("drafts are not allowed in this thread: a label it is under in %s does not take them; ask the human to pin that label again with `isotty host gmail add --account %s --label <label> --draft` on the host, and with --approve too if its threads are to go on reaching you without their review: what they write then is all that holds of the label", r.account, r.account))
 		return
 	}
 	hidden, err := r.reviews.Hidden()

@@ -9,9 +9,9 @@ this VM. What comes back is filtered on the host: names, e-mail addresses,
 phone numbers, secrets, IP addresses and domain names in the text are
 [name], [email], [phone], [secret], [ip] and [domain], and the words the
 human hid are [hidden]. The filter misses some. A PDF or an image comes as
-the text read from it. Unless the project approved its reads in advance,
-the human reviews every answer but the status on the host before it comes
-back.
+the text read from it. Unless the human approved the directory in
+advance, they review every answer but the status on the host before it
+comes back.
 """
 import argparse
 import json
@@ -60,12 +60,9 @@ def describe_http_error(e):
 def cmd_status(_args):
     status = api('/status')
     print('directories:')
-    for name in status['dirs']:
-        print(f'  {name}')
-    if status['review']:
-        print('review: every read waits until the human approves it in `isotty review` on the host')
-    else:
-        print('review: none')
+    for d in status['dirs']:
+        review = 'every read waits until the human approves it in `isotty review` on the host' if d['review'] else 'none'
+        print(f"  {d['name']}  review: {review}")
 
 
 def cmd_ls(args):

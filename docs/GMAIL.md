@@ -28,8 +28,13 @@ secrets are hidden, and every answer is recorded.
   reply drafts. `gmail.compose` can also send at Google, but the relay
   offers only the draft, and the token never leaves the host, so the
   human is the one who sends.
-* Drafts are allowed per account with `add --draft`: a project may only
-  need to read.
+* Drafts are allowed per label with `add --draft`: a project may only
+  need to read, and a label that takes drafts says nothing of another
+  pinned beside it. A thread takes a draft when every pinned label its
+  messages carry does, as a thread waits for no review when each is
+  approved. `--draft` is of the labels the `add` names, and pinning a
+  label again without it takes it off, as with `--approve` (see
+  [REVIEW.md](REVIEW.md)).
 * A draft replies to the latest message in the thread from someone other
   than the human, to its Reply-To or else its From, in the same thread
   with In-Reply-To and References. The VM gives the body only, so it
@@ -48,8 +53,8 @@ secrets are hidden, and every answer is recorded.
   failure names the page that enables it.
 * A project pins one account or several, since one piece of work may reach
   the human at a personal and a Workspace address. Each has its own
-  labels, and its own say on drafts and on review: what the human is at
-  ease with in one mailbox says nothing of another.
+  labels, and each label its own say on drafts and on review: what the
+  human is at ease with in one says nothing of another.
 * With several accounts a read names the one it is of, and reaches that one
   alone. A thread's id is its mailbox's own, so it says nothing without the
   account, and a list merged over mailboxes would have what was approved in
@@ -62,9 +67,13 @@ secrets are hidden, and every answer is recorded.
   accounts and the rest of the gateway, sync included, stay up. Logging out
   is an ordinary step, and must not take the project's other services with
   it.
-* Every read waits for the human's review unless the account is pinned
-  with `--approve` (see [REVIEW.md](REVIEW.md)): mail comes from people
-  outside, and the filter misses names the human can tell at a glance.
+* Every read waits for the human's review unless a label is pinned with
+  `--approve`, which is of that label alone (see [REVIEW.md](REVIEW.md)):
+  mail comes from people outside, and the filter misses names the human
+  can tell at a glance. A thread waits for no review when every pinned
+  label its messages carry is approved, and a list when none of its
+  threads waits: a thread under an approved label and another waits, as
+  the human said of the other, and so does a list that holds it.
 * A count is the one read that does not wait: it tells of the threads a
   list would show their ids, the date of each one's latest message and
   its number of messages, and nothing a mail says. An agent that looks

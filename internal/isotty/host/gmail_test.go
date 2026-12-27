@@ -12,8 +12,8 @@ import (
 func TestGmailRemoveOfSeveralAccounts(t *testing.T) {
 	project, home := t.TempDir(), t.TempDir()
 	if err := gmail.Save(project, "hash", home, gmail.ProjectConfig{Accounts: []gmail.AccountConfig{
-		{Account: "me@example.com", Labels: []string{"a", "b"}, Approve: true},
-		{Account: "work@example.com", Labels: []string{"a"}, Draft: true},
+		{Account: "me@example.com", Labels: []string{"a", "b"}, Approved: []string{"a", "b"}},
+		{Account: "work@example.com", Labels: []string{"a"}, Drafts: []string{"a"}},
 	}}); err != nil {
 		t.Fatal(err)
 	}
@@ -37,10 +37,20 @@ func TestGmailRemoveOfSeveralAccounts(t *testing.T) {
 	if err := remove("--account me@example.com --label a"); err != nil {
 		t.Fatal(err)
 	}
-	if me, _ := pinned().Find("me@example.com"); !slices.Equal(me.Labels, []string{"b"}) || !me.Approve {
+	// A label's approval goes with it, and a remove takes no flag that
+	// would have it do another thing.
+	if me, _ := pinned().Find("me@example.com"); !slices.Equal(me.Labels, []string{"b"}) || !slices.Equal(me.Approved, []string{"b"}) {
 		t.Fatalf("me = %+v", me)
 	}
-	if work, _ := pinned().Find("work@example.com"); !slices.Equal(work.Labels, []string{"a"}) || !work.Draft {
+	for _, flag := range []string{"--approve", "--draft"} {
+		if err := remove("--account me@example.com --label b " + flag); err == nil {
+			t.Fatalf("a remove with %s", flag)
+		}
+	}
+	if me, _ := pinned().Find("me@example.com"); !slices.Equal(me.Labels, []string{"b"}) || !slices.Equal(me.Approved, []string{"b"}) {
+		t.Fatalf("me = %+v", me)
+	}
+	if work, _ := pinned().Find("work@example.com"); !slices.Equal(work.Labels, []string{"a"}) || !slices.Equal(work.Drafts, []string{"a"}) {
 		t.Fatalf("work = %+v", work)
 	}
 	if err := remove("--account work@example.com"); err != nil {

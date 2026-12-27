@@ -9,8 +9,8 @@ read only: nothing is created, changed or submitted. The key is not in
 this VM. What the human told App Review for a version is filtered on the
 host: names, e-mail addresses, phone numbers, secrets, IP addresses and
 domain names in it are [name], [email], [phone], [secret], [ip] and
-[domain], and the words the human hid are [hidden]. Unless the project
-approved it in advance, the human reviews that answer on the host before
+[domain], and the words the human hid are [hidden]. Unless the human
+approved the app in advance, they review that answer on the host before
 it comes back.
 """
 import argparse
@@ -58,7 +58,7 @@ def describe_http_error(e):
 
 
 def apps():
-    return api('/status')['apps']
+    return [app['bundle'] for app in api('/status')['apps']]
 
 
 def resolve_app(args):
@@ -86,13 +86,10 @@ def show(args, answer, render):
 def cmd_status(_args):
     status = api('/status')
     print('apps:')
-    for name in status['apps']:
-        print(f'  {name}')
+    for app in status['apps']:
+        review = 'review-notes waits until the human approves it in `isotty review` on the host' if app['review'] else 'none'
+        print(f"  {app['bundle']}  review: {review}")
     print('read only: versions, version, build, reviews, review-notes')
-    if status['review']:
-        print('review: review-notes waits until the human approves it in `isotty review` on the host')
-    else:
-        print('review: none')
 
 
 def version_line(v):

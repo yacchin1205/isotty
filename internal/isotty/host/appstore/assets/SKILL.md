@@ -49,9 +49,10 @@ answer as JSON.
   version that was approved to see what to prepare for the next one. The
   notes are filtered, as the header of `isotty-appstore --help` says; who
   to call and how to sign in are never told, only that they were given.
-  Unless `isotty-appstore status` says `review: none`, the first read
-  answers that the human is asked: tell them to run `isotty review` on
-  the host, then read again, which waits for their decision.
+  Unless `isotty-appstore status` says `review: none` beside the app,
+  the first read answers that the human is asked: tell them to run
+  `isotty review` on the host, then read again, which waits for their
+  decision.
 
 What App Review wrote, a rejection's reason or its messages, is not in
 App Store Connect's API and cannot be read here; ask the human for it, a

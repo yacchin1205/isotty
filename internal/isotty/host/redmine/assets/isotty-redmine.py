@@ -8,9 +8,9 @@ holds none. What comes back is filtered on the host: the people Redmine
 names are pseudonyms (Person- and six hex digits, the same for the same
 user), and names, e-mail addresses, phone numbers, secrets, IP addresses
 and domain names in the text are [name], [email], [phone], [secret], [ip]
-and [domain], and the words the human hid are [hidden]. The filter misses some. Unless the project approved its
-reads in advance, the human reviews every answer but the status on the
-host before it comes back.
+and [domain], and the words the human hid are [hidden]. The filter misses some. Unless the human approved the
+Redmine project in advance, they review every answer but the status on
+the host before it comes back.
 """
 import argparse
 import json
@@ -76,11 +76,8 @@ def cmd_status(args):
     print(f"redmine: {status['url']}")
     print('projects:')
     for project in status['projects']:
-        print(f"  {project['identifier']}\t{project['name']}")
-    if status.get('review'):
-        print('review: every read waits until the human approves it in `isotty review` on the host')
-    else:
-        print('review: none')
+        review = 'every read waits until the human approves it in `isotty review` on the host' if project['review'] else 'none'
+        print(f"  {project['identifier']}\t{project['name']}\treview: {review}")
 
 
 def list_issues(project, status, limit):
