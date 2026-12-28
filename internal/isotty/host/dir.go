@@ -54,41 +54,44 @@ func dirFlags(name, approveUsage string, args []string, stderr io.Writer) ([]str
 	return rest, *approve, true, nil
 }
 
-// runDirAdd names a directory of this host for the VM to read.
+// runDirAdd names a directory of this host for the VM to read. What the
+// command says is all that holds of the name from then on: named again
+// without --approve, a directory that was approved is not, since nothing
+// the human said before is taken to stand.
 func runDirAdd(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	rest, approve, ok, err := dirFlags("add", "hand the VM what it reads without your review in `isotty review`", args, stderr)
+	rest, approve, ok, err := dirFlags("add", "hand the VM what it reads of this directory without your review in `isotty review`", args, stderr)
 	if err != nil || !ok {
 		return err
+	}
+	if len(rest) != 2 {
+		return errors.New("usage: isotty host dir add <name> <path> [--approve]")
+	}
+	if err := dir.ValidateName(rest[0]); err != nil {
+		return err
+	}
+	path, err := filepath.Abs(rest[1])
+	if err != nil {
+		return err
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s is not a directory", path)
 	}
 	cfg, err := dir.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
+	before, _ := cfg.Find(rest[0])
+	cfg.Put(dir.Dir{Name: rest[0], Path: path, Approve: approve})
+	fmt.Fprintf(stdout, "Named %s as %s\n", path, rest[0])
 	switch {
-	case len(rest) == 2:
-		if err := dir.ValidateName(rest[0]); err != nil {
-			return err
-		}
-		path, err := filepath.Abs(rest[1])
-		if err != nil {
-			return err
-		}
-		info, err := os.Stat(path)
-		if err != nil {
-			return err
-		}
-		if !info.IsDir() {
-			return fmt.Errorf("%s is not a directory", path)
-		}
-		cfg.Put(dir.Dir{Name: rest[0], Path: path})
-		fmt.Fprintf(stdout, "Named %s as %s\n", path, rest[0])
-	case len(rest) == 0 && approve && len(cfg.Dirs) > 0:
-	default:
-		return errors.New("usage: isotty host dir add <name> <path> [--approve], or --approve alone for the directories named already")
-	}
-	if approve && !cfg.Approve {
-		cfg.Approve = true
-		fmt.Fprintln(stdout, "The VM reads without your review from now on")
+	case approve:
+		fmt.Fprintf(stdout, "The VM reads %s without your review\n", rest[0])
+	case before.Approve:
+		fmt.Fprintf(stdout, "%s was read without your review, and is named without --approve now: its reads wait for your review\n", rest[0])
 	}
 	if err := dir.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
@@ -100,36 +103,32 @@ func runDirAdd(projectPath, projectHash, homeDir string, args []string, stdout, 
 }
 
 func runDirRemove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	names, approve, ok, err := dirFlags("remove", "have every read wait for your review again", args, stderr)
+	names, _, ok, err := dirFlags("remove", "", args, stderr)
 	if err != nil || !ok {
 		return err
 	}
-	if len(names) == 0 && !approve {
-		return errors.New("usage: isotty host dir remove <name>... | --approve")
+	if len(names) == 0 {
+		return errors.New("usage: isotty host dir remove <name>...")
 	}
 	cfg, err := dir.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
+	// Every name is checked before any is removed: nothing is said done
+	// that a later name's refusal leaves undone.
 	for _, name := range names {
-		if !cfg.Delete(name) {
+		if _, ok := cfg.Find(name); !ok {
 			return fmt.Errorf("no directory is named %s for this project", name)
 		}
+	}
+	for _, name := range names {
+		cfg.Delete(name)
 		fmt.Fprintf(stdout, "Removed %s\n", name)
-	}
-	if approve {
-		if !cfg.Approve {
-			return errors.New("reads already wait for your review in this project")
-		}
-		cfg.Approve = false
-		fmt.Fprintln(stdout, "Every read waits for your review from now on")
-	}
-	if len(cfg.Dirs) == 0 {
-		cfg.Approve = false
 	}
 	if err := dir.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
+	fmt.Fprintln(stdout, "Run `isotty up` for the change to take effect.")
 	if len(cfg.Dirs) == 0 {
 		fmt.Fprintln(stdout, "No directory is named for this project any more.")
 	}
@@ -169,11 +168,6 @@ func runDirShow(projectPath, projectHash, homeDir string, args []string, stdout,
 	}
 	fmt.Fprintln(stdout, "directories:")
 	printDirs(stdout, *cfg)
-	if cfg.Approve {
-		fmt.Fprintln(stdout, "review: none; the VM reads without your review")
-	} else {
-		fmt.Fprintln(stdout, "review: every read but the status waits for `isotty review`")
-	}
 	fmt.Fprintf(stdout, "pinned: %s\n", dir.PinPath(homeDir, projectHash))
 	fmt.Fprintf(stdout, "gitleaks rules of your own: %s\n", redact.GitleaksConfigPath(homeDir))
 	fmt.Fprintf(stdout, "hidden words: %s\n", review.HiddenPath(homeDir, projectHash))
@@ -182,6 +176,10 @@ func runDirShow(projectPath, projectHash, homeDir string, args []string, stdout,
 
 func printDirs(w io.Writer, cfg dir.ProjectConfig) {
 	for _, d := range cfg.Dirs {
-		fmt.Fprintf(w, "  %s  %s\n", d.Name, d.Path)
+		review := "every read waits for `isotty review`"
+		if d.Approve {
+			review = "read without your review"
+		}
+		fmt.Fprintf(w, "  %s  %s  (%s)\n", d.Name, d.Path, review)
 	}
 }

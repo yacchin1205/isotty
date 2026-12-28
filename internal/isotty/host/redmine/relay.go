@@ -25,13 +25,14 @@ var issueListParams = map[string]bool{"status_id": true, "tracker_id": true, "so
 
 // relay serves the pinned projects, every answer filtered and recorded.
 type relay struct {
-	api     *api
-	cfg     HostConfig
-	pins    []string
-	approve bool
-	reviews *review.Queue
-	filter  *Filter
-	record  func(Delivery) error
+	api  *api
+	cfg  HostConfig
+	pins []string
+	// approved are the pinned projects whose answers wait for no review.
+	approved []string
+	reviews  *review.Queue
+	filter   *Filter
+	record   func(Delivery) error
 
 	mu       sync.Mutex
 	resolved []Project
@@ -54,14 +55,14 @@ type Delivery struct {
 // Handler serves reads of the pinned projects with the host key; the host
 // gateway mounts it under /redmine. Every answer is passed to record
 // before the VM gets it, and withheld when that fails. Reads but status
-// wait for the human in reviews unless the project approved them in
-// advance; the words the human listed there are hidden either way.
+// wait for the human in reviews unless their Redmine project was approved
+// in advance; the words the human listed there are hidden either way.
 func Handler(cfg HostConfig, pins ProjectConfig, salt []byte, gitleaksConfig string, reviews *review.Queue, record func(Delivery) error) (http.Handler, error) {
 	filter, err := NewFilter(salt, gitleaksConfig)
 	if err != nil {
 		return nil, err
 	}
-	r := &relay{api: newAPI(cfg), cfg: cfg, pins: pins.Projects, approve: pins.Approve, reviews: reviews, filter: filter, record: record}
+	r := &relay{api: newAPI(cfg), cfg: cfg, pins: pins.Projects, approved: pins.Approved, reviews: reviews, filter: filter, record: record}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /status", r.status)
 	mux.HandleFunc("GET /projects/{identifier}", r.project)
@@ -100,7 +101,15 @@ func (r *relay) status(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	body, err := json.Marshal(map[string]any{"url": r.cfg.URL, "projects": projects, "review": !r.approve})
+	type pinned struct {
+		Project
+		Review bool `json:"review"`
+	}
+	listed := make([]pinned, len(projects))
+	for i, project := range projects {
+		listed[i] = pinned{Project: project, Review: !slices.Contains(r.approved, project.Identifier)}
+	}
+	body, err := json.Marshal(map[string]any{"url": r.cfg.URL, "projects": listed})
 	if err != nil {
 		gateway.WriteError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -134,8 +143,10 @@ func (r *relay) identifiers() string {
 }
 
 // fetch reads a JSON path from the Redmine and answers the VM with it,
-// filtered. prepare sees the raw answer first and may refuse or trim it.
-func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, params url.Values, prepare func([]byte) ([]byte, error)) {
+// filtered. prepare sees the raw answer first: it may refuse or trim it,
+// and tells which pinned project it is of, whose approval the answer goes
+// by.
+func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, params url.Values, prepare func([]byte) ([]byte, string, error)) {
 	body, status, err := r.api.get(path, params)
 	if err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, "the Redmine could not be reached: "+err.Error())
@@ -145,13 +156,12 @@ func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, par
 		gateway.WriteError(w, status, fmt.Sprintf("the Redmine answered %d", status))
 		return
 	}
-	if prepare != nil {
-		if body, err = prepare(body); err != nil {
-			gateway.WriteError(w, http.StatusForbidden, err.Error())
-			return
-		}
+	body, project, err := prepare(body)
+	if err != nil {
+		gateway.WriteError(w, http.StatusForbidden, err.Error())
+		return
 	}
-	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
+	r.answer(w, req, project, func(hidden []string) (review.Rendered, error) {
 		filtered, marks, err := r.filter.JSON(body, hidden)
 		if err != nil {
 			return review.Rendered{}, err
@@ -168,11 +178,16 @@ func (r *relay) fetch(w http.ResponseWriter, req *http.Request, path string, par
 // is told to ask for it; the same read again finds the decision.
 var reviewWait = review.Life
 
-// answer hands the VM the answer to its read as review.Answer does,
-// recorded as a delivery of this relay.
-func (r *relay) answer(w http.ResponseWriter, req *http.Request, render review.Render) {
+// of is a prepare for an answer that is of the project as it is.
+func of(project string) func([]byte) ([]byte, string, error) {
+	return func(body []byte) ([]byte, string, error) { return body, project, nil }
+}
+
+// answer hands the VM the answer to its read of the project as
+// review.Answer does, recorded as a delivery of this relay.
+func (r *relay) answer(w http.ResponseWriter, req *http.Request, project string, render review.Render) {
 	target := req.URL.RequestURI()
-	r.reviews.Answer(w, req, r.approve, reviewWait, render,
+	r.reviews.Answer(w, req, slices.Contains(r.approved, project), reviewWait, render,
 		func(rendered review.Rendered, how review.Passed) error {
 			return r.record(Delivery{Passed: how, Target: target, Content: rendered.Content, Marks: rendered.Marks})
 		},
@@ -195,7 +210,7 @@ func (r *relay) project(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.fetch(w, req, "/projects/"+url.PathEscape(project)+".json", nil, nil)
+	r.fetch(w, req, "/projects/"+url.PathEscape(project)+".json", nil, of(project))
 }
 
 func (r *relay) issues(w http.ResponseWriter, req *http.Request) {
@@ -211,12 +226,12 @@ func (r *relay) issues(w http.ResponseWriter, req *http.Request) {
 		}
 		params[key] = values
 	}
-	r.fetch(w, req, "/issues.json", params, nil)
+	r.fetch(w, req, "/issues.json", params, of(project))
 }
 
-// issueProject reads which project an issue belongs to and refuses one
-// outside the pin; the issue is numbered across the whole Redmine.
-func (r *relay) issueProject(projects []Project, body []byte) error {
+// issueProject reads which pinned project an issue belongs to and refuses
+// one outside the pin; the issue is numbered across the whole Redmine.
+func (r *relay) issueProject(projects []Project, body []byte) (string, error) {
 	var answer struct {
 		Issue struct {
 			ID      int `json:"id"`
@@ -226,14 +241,14 @@ func (r *relay) issueProject(projects []Project, body []byte) error {
 		} `json:"issue"`
 	}
 	if err := json.Unmarshal(body, &answer); err != nil {
-		return fmt.Errorf("the Redmine answered something that is not an issue: %w", err)
+		return "", fmt.Errorf("the Redmine answered something that is not an issue: %w", err)
 	}
 	for _, project := range projects {
 		if project.ID == answer.Issue.Project.ID {
-			return nil
+			return project.Identifier, nil
 		}
 	}
-	return fmt.Errorf("issue #%d belongs to a project that is not pinned for this VM (%s)", answer.Issue.ID, r.identifiers())
+	return "", fmt.Errorf("issue #%d belongs to a project that is not pinned for this VM (%s)", answer.Issue.ID, r.identifiers())
 }
 
 func (r *relay) issue(w http.ResponseWriter, req *http.Request) {
@@ -246,7 +261,7 @@ func (r *relay) issue(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.fetch(w, req, "/issues/"+strconv.Itoa(id)+".json", url.Values{"include": {"children,relations,journals,attachments,watchers"}}, func(body []byte) ([]byte, error) {
+	r.fetch(w, req, "/issues/"+strconv.Itoa(id)+".json", url.Values{"include": {"children,relations,journals,attachments,watchers"}}, func(body []byte) ([]byte, string, error) {
 		return r.pinnedIssue(projects, body)
 	})
 }
@@ -254,20 +269,22 @@ func (r *relay) issue(w http.ResponseWriter, req *http.Request) {
 // pinnedIssue refuses an issue outside the pin and drops the subjects of
 // its children: a child may be in another project, a subproject included,
 // and is read on its own, where the pin is checked, by its number.
-func (r *relay) pinnedIssue(projects []Project, body []byte) ([]byte, error) {
-	if err := r.issueProject(projects, body); err != nil {
-		return nil, err
+func (r *relay) pinnedIssue(projects []Project, body []byte) ([]byte, string, error) {
+	project, err := r.issueProject(projects, body)
+	if err != nil {
+		return nil, "", err
 	}
 	var answer map[string]any
 	if err := json.Unmarshal(body, &answer); err != nil {
-		return nil, fmt.Errorf("the Redmine answered something that is not an issue: %w", err)
+		return nil, "", fmt.Errorf("the Redmine answered something that is not an issue: %w", err)
 	}
 	issue, ok := answer["issue"].(map[string]any)
 	if !ok {
-		return nil, errors.New("the Redmine answered something that is not an issue")
+		return nil, "", errors.New("the Redmine answered something that is not an issue")
 	}
 	dropChildSubjects(issue)
-	return json.Marshal(answer)
+	trimmed, err := json.Marshal(answer)
+	return trimmed, project, err
 }
 
 func dropChildSubjects(issue map[string]any) {
@@ -285,7 +302,7 @@ func (r *relay) wikiIndex(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/index.json", nil, nil)
+	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/index.json", nil, of(project))
 }
 
 func (r *relay) wikiPage(w http.ResponseWriter, req *http.Request) {
@@ -293,7 +310,7 @@ func (r *relay) wikiPage(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/"+url.PathEscape(req.PathValue("title"))+".json", url.Values{"include": {"attachments"}}, nil)
+	r.fetch(w, req, "/projects/"+url.PathEscape(project)+"/wiki/"+url.PathEscape(req.PathValue("title"))+".json", url.Values{"include": {"attachments"}}, of(project))
 }
 
 // attachment is what the relay needs of an attachment listed on an issue
@@ -319,7 +336,8 @@ func (r *relay) issueAttachment(w http.ResponseWriter, req *http.Request) {
 	if !r.fetched(w, status, err) {
 		return
 	}
-	if err := r.issueProject(projects, body); err != nil {
+	project, err := r.issueProject(projects, body)
+	if err != nil {
 		gateway.WriteError(w, http.StatusForbidden, err.Error())
 		return
 	}
@@ -332,7 +350,7 @@ func (r *relay) issueAttachment(w http.ResponseWriter, req *http.Request) {
 		gateway.WriteError(w, http.StatusBadGateway, "the Redmine answered something that is not an issue: "+err.Error())
 		return
 	}
-	r.serveAttachment(w, req, answer.Issue.Attachments)
+	r.serveAttachment(w, req, project, answer.Issue.Attachments)
 }
 
 func (r *relay) wikiAttachment(w http.ResponseWriter, req *http.Request) {
@@ -353,7 +371,7 @@ func (r *relay) wikiAttachment(w http.ResponseWriter, req *http.Request) {
 		gateway.WriteError(w, http.StatusBadGateway, "the Redmine answered something that is not a wiki page: "+err.Error())
 		return
 	}
-	r.serveAttachment(w, req, answer.WikiPage.Attachments)
+	r.serveAttachment(w, req, project, answer.WikiPage.Attachments)
 }
 
 func (r *relay) fetched(w http.ResponseWriter, status int, err error) bool {
@@ -373,7 +391,7 @@ func (r *relay) fetched(w http.ResponseWriter, status int, err error) bool {
 // image as the text extracted on the host. Nothing else passes, and the
 // file itself never does. Errors name the attachment by id, since its file
 // name has not been through the filter.
-func (r *relay) serveAttachment(w http.ResponseWriter, req *http.Request, listed []attachment) {
+func (r *relay) serveAttachment(w http.ResponseWriter, req *http.Request, project string, listed []attachment) {
 	aid := req.PathValue("aid")
 	var found *attachment
 	for i := range listed {
@@ -406,7 +424,7 @@ func (r *relay) serveAttachment(w http.ResponseWriter, req *http.Request, listed
 		gateway.WriteError(w, http.StatusBadGateway, fmt.Sprintf("read the text of attachment %s: %s", aid, err))
 		return
 	}
-	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
+	r.answer(w, req, project, func(hidden []string) (review.Rendered, error) {
 		filtered, marks := r.filter.TextHiding(text, hidden)
 		return review.Rendered{ContentType: "text/plain; charset=utf-8", Content: filtered, Marks: marks, Display: filtered}, nil
 	})

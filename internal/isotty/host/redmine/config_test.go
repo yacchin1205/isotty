@@ -61,11 +61,33 @@ func TestPinnedProjects(t *testing.T) {
 		t.Fatalf("edited file error = %v", err)
 	}
 	// The VM cannot let itself read without review either.
-	if err := os.WriteFile(ProjectConfigPath(project), []byte("projects:\n  - infra\n  - helpdesk\napprove: true\n"), 0o644); err != nil {
+	if err := os.WriteFile(ProjectConfigPath(project), []byte("projects:\n  - infra\n  - helpdesk\napproved:\n  - infra\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadPinned(project, "hash", home); err == nil || !strings.Contains(err.Error(), "differs from the projects pinned") {
-		t.Fatalf("approve set in the VM: %v", err)
+		t.Fatalf("approved set in the VM: %v", err)
+	}
+	// An approval is of one project, and goes with it when it is removed.
+	cfg.SetApproved("infra", true)
+	if err := Save(project, "hash", home, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if loaded, err := LoadPinned(project, "hash", home); err != nil || !loaded.Approves("infra") || loaded.Approves("helpdesk") {
+		t.Fatalf("LoadPinned = %+v, %v", loaded, err)
+	}
+	if cfg.Delete("infra"); cfg.Approves("infra") {
+		t.Fatal("a removed project is still approved")
+	}
+	cfg.Put("infra")
+	// What an earlier isotty wrote for every project at once is read and
+	// not heeded.
+	for _, path := range []string{ProjectConfigPath(project), PinPath(home, "hash")} {
+		if err := os.WriteFile(path, []byte("projects:\n  - infra\n  - helpdesk\napprove: true\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if loaded, err := LoadPinned(project, "hash", home); err != nil || len(loaded.Approved) != 0 {
+		t.Fatalf("a file that approves every project: %+v, %v", loaded, err)
 	}
 	if !cfg.Delete("helpdesk") || cfg.Delete("helpdesk") {
 		t.Fatal("Delete")

@@ -77,12 +77,8 @@ def cmd_status(args):
             continue
         print('  labels:')
         for label in account['labels']:
-            print(f"    {label}")
-        print(f"  drafts: {'allowed' if account['draft'] else 'not allowed'}")
-        if account['review']:
-            print('  review: every read waits until the human approves it in `isotty review` on the host')
-        else:
-            print('  review: none')
+            review = 'every read waits until the human approves it in `isotty review` on the host' if label['review'] else 'none'
+            print(f"    {label['name']}  review: {review}  drafts: {'allowed' if label['draft'] else 'not allowed'}")
 
 
 def read_thread(args):

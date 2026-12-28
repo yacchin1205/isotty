@@ -44,9 +44,11 @@ got through.
 * No language model judges whether a word is a name: given context, it
   called most words that are not names names as well, and the human
   judged it of no use for telling them apart.
-* Every read but the status waits for the human's review unless the
-  project is pinned with `--approve` (see [REVIEW.md](REVIEW.md)): the
-  filter misses names the human can tell at a glance.
+* Every read but the status waits for the human's review unless its
+  Redmine project is pinned with `--approve`, which is of that project
+  alone (see [REVIEW.md](REVIEW.md)): the filter misses names the human
+  can tell at a glance. An issue is read by its number, and goes by the
+  project it is in.
 * What the answer does not show to be personal passes as it is, the
   values of a user-type custom field (user ids) among them: the filter
   cannot know it.

@@ -158,11 +158,11 @@ into the VM.
 // reads them. Each app is looked up with that key first, so that an app
 // the key does not see is refused here and not at the VM's first read.
 func runAppStoreAdd(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	const usage = "usage: isotty host appstore add <bundle-id>... [--profile <name>] [--approve], or --approve alone for the apps named already"
+	const usage = "usage: isotty host appstore add <bundle-id>... [--profile <name>] [--approve]"
 	fs := flag.NewFlagSet("host appstore add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	named := fs.String("profile", "", "the profile whose key reads the apps; \"default\" when the project names none yet")
-	approve := fs.Bool("approve", false, "hand the VM what was told App Review without your review in `isotty review`")
+	approve := fs.Bool("approve", false, "hand the VM what was told App Review for these apps without your review in `isotty review`")
 	bundles, ok, err := appstoreFlags(fs, args)
 	if err != nil || !ok {
 		return err
@@ -176,7 +176,7 @@ func runAppStoreAdd(projectPath, projectHash, homeDir string, args []string, std
 	if err != nil {
 		return err
 	}
-	if len(bundles) == 0 && !(*approve && len(cfg.Apps) > 0) {
+	if len(bundles) == 0 {
 		return errors.New(usage)
 	}
 	switch {
@@ -198,12 +198,16 @@ func runAppStoreAdd(projectPath, projectHash, homeDir string, args []string, std
 		if _, err := appstore.FindApp(ctx, api, bundle); err != nil {
 			return fmt.Errorf("%s: %w", bundle, err)
 		}
+		before := cfg.Approves(bundle)
 		cfg.Put(bundle)
+		cfg.SetApproved(bundle, *approve)
 		fmt.Fprintf(stdout, "Named %s\n", bundle)
-	}
-	if *approve && !cfg.Approve {
-		cfg.Approve = true
-		fmt.Fprintln(stdout, "The VM reads what was told App Review without your review from now on")
+		switch {
+		case *approve:
+			fmt.Fprintf(stdout, "The VM reads what was told App Review for %s without your review\n", bundle)
+		case before:
+			fmt.Fprintf(stdout, "What was told App Review for %s was read without your review, and it is named without --approve now: it waits for your review\n", bundle)
+		}
 	}
 	if err := appstore.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
@@ -217,37 +221,32 @@ func runAppStoreAdd(projectPath, projectHash, homeDir string, args []string, std
 func runAppStoreRemove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("host appstore remove", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	approve := fs.Bool("approve", false, "have what was told App Review wait for your review again")
 	bundles, ok, err := appstoreFlags(fs, args)
 	if err != nil || !ok {
 		return err
 	}
-	if len(bundles) == 0 && !*approve {
-		return errors.New("usage: isotty host appstore remove <bundle-id>... | --approve")
+	if len(bundles) == 0 {
+		return errors.New("usage: isotty host appstore remove <bundle-id>...")
 	}
 	cfg, err := appstore.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
+	// Every app is checked before any is removed: nothing is said done
+	// that a later one's refusal leaves undone.
 	for _, bundle := range bundles {
-		if !cfg.Delete(bundle) {
+		if !cfg.Has(bundle) {
 			return fmt.Errorf("%s is not named for this project", bundle)
 		}
+	}
+	for _, bundle := range bundles {
+		cfg.Delete(bundle)
 		fmt.Fprintf(stdout, "Removed %s\n", bundle)
-	}
-	if *approve {
-		if !cfg.Approve {
-			return errors.New("what was told App Review already waits for your review in this project")
-		}
-		cfg.Approve = false
-		fmt.Fprintln(stdout, "What was told App Review waits for your review from now on")
-	}
-	if len(cfg.Apps) == 0 {
-		cfg.Approve = false
 	}
 	if err := appstore.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
+	fmt.Fprintln(stdout, "Run `isotty up` for the change to take effect.")
 	if len(cfg.Apps) == 0 {
 		fmt.Fprintln(stdout, "No app is named for this project any more.")
 	}
@@ -277,11 +276,7 @@ func runAppStoreShow(projectPath, projectHash, homeDir string, args []string, st
 		}
 		fmt.Fprintln(stdout, "apps:")
 		printApps(stdout, *cfg)
-		if cfg.Approve {
-			fmt.Fprintln(stdout, "review: none; the VM reads what was told App Review without your review")
-		} else {
-			fmt.Fprintln(stdout, "review: what was told App Review waits for `isotty review`; the other reads wait for none")
-		}
+		fmt.Fprintln(stdout, "review: of what was told App Review; the other reads wait for none")
 		fmt.Fprintf(stdout, "pinned: %s\n", appstore.PinPath(homeDir, projectHash))
 		return nil
 	}
@@ -307,6 +302,10 @@ func runAppStoreShow(projectPath, projectHash, homeDir string, args []string, st
 
 func printApps(w io.Writer, cfg appstore.ProjectConfig) {
 	for _, bundle := range cfg.Apps {
-		fmt.Fprintf(w, "  %s\n", bundle)
+		review := "what was told App Review waits for `isotty review`"
+		if cfg.Approves(bundle) {
+			review = "what was told App Review is read without your review"
+		}
+		fmt.Fprintf(w, "  %s  (%s)\n", bundle, review)
 	}
 }

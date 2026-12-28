@@ -11,8 +11,8 @@ import (
 
 // Passed is how an answer came to be handed to the VM: approved by the
 // human in their review, made of lines they approved in earlier ones, let
-// pass by a reviewer's score, or, with none of these, approved in advance
-// for the project.
+// pass by a reviewer's score, or, with none of these, read from what the
+// human approved in advance.
 type Passed struct {
 	Reviewed       bool
 	ApprovedBefore bool
@@ -20,9 +20,9 @@ type Passed struct {
 	Score          float64
 }
 
-// Answer hands the VM the answer to its read: at once when the project
-// approved its reads in advance, when the human approved every line of it
-// in earlier answers or when a reviewer on the host lets it pass, and
+// Answer hands the VM the answer to its read: at once when the human
+// approved in advance what it is read from, when they approved every line
+// of it in earlier answers or when a reviewer on the host lets it pass, and
 // otherwise once the human approved it in `isotty review`, which shows
 // them the lines they have yet to read. The answer is rendered once first,
 // so that one that cannot be made fails now and not before the human.

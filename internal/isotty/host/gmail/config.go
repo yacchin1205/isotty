@@ -35,10 +35,34 @@ type ProjectConfig struct {
 type AccountConfig struct {
 	Account string   `json:"account"`
 	Labels  []string `json:"labels"`
-	// Draft lets the VM write reply drafts in the pinned threads.
-	Draft bool `json:"draft,omitempty"`
-	// Approve hands the VM what it reads without the human's review.
-	Approve bool `json:"approve,omitempty"`
+	// Approved are the labels whose threads the VM is handed without the
+	// human's review, and Drafts those in whose threads it may write reply
+	// drafts.
+	Approved LabelSet `json:"approved,omitempty"`
+	Drafts   LabelSet `json:"drafts,omitempty"`
+	// An earlier isotty approved every label of the account at once, and
+	// allowed drafts under them all, pinned or yet to be: what it wrote is
+	// not heeded, so each label has neither until the human names it with
+	// one.
+	ApprovedAll pin.Forgotten `json:"approve,omitzero"`
+	DraftsAll   pin.Forgotten `json:"draft,omitzero"`
+}
+
+// LabelSet are the pinned labels of an account that the human gave
+// something by name.
+type LabelSet []string
+
+func (s LabelSet) Has(label string) bool {
+	return slices.Contains(s, label)
+}
+
+// Set puts the label in the set, or takes it out.
+func (s *LabelSet) Set(label string, in bool) {
+	*s = slices.DeleteFunc(*s, func(l string) bool { return l == label })
+	if in {
+		*s = append(*s, label)
+		sort.Strings(*s)
+	}
 }
 
 // UnmarshalJSON also reads the config of when a project had one account,
@@ -55,8 +79,8 @@ func (c *ProjectConfig) UnmarshalJSON(data []byte) error {
 	}
 	if file.Accounts == nil {
 		file.Accounts = []AccountConfig{file.AccountConfig}
-	} else if file.Account != "" || file.Labels != nil || file.Draft || file.Approve {
-		return errors.New("account, labels, draft and approve belong to an entry of accounts")
+	} else if file.Account != "" || file.Labels != nil || file.Drafts != nil || file.Approved != nil {
+		return errors.New("account, labels, drafts and approved belong to an entry of accounts")
 	}
 	c.Accounts = file.Accounts
 	return nil
@@ -146,6 +170,11 @@ func (c AccountConfig) validate() error {
 		}
 		seen[label] = true
 	}
+	for _, label := range slices.Concat(c.Approved, c.Drafts) {
+		if !seen[label] {
+			return fmt.Errorf("label %s of %s is approved or takes drafts, and is not among its labels", label, c.Account)
+		}
+	}
 	return nil
 }
 
@@ -185,8 +214,11 @@ func (c *AccountConfig) Put(label string) {
 	}
 }
 
-// Delete reports whether the label was listed.
+// Delete reports whether the label was listed; what the human gave it
+// goes with it.
 func (c *AccountConfig) Delete(label string) bool {
+	c.Approved.Set(label, false)
+	c.Drafts.Set(label, false)
 	i := slices.Index(c.Labels, label)
 	if i < 0 {
 		return false
@@ -198,22 +230,25 @@ func (c *AccountConfig) Delete(label string) bool {
 func (c ProjectConfig) summary() string {
 	var parts []string
 	for _, account := range c.Accounts {
-		part := account.Account + ": " + strings.Join(account.Labels, ", ")
-		if account.Draft {
-			part += ", with drafts"
+		labels := slices.Clone(account.Labels)
+		for i, label := range labels {
+			if account.Approved.Has(label) {
+				labels[i] += " (read without review)"
+			}
+			if account.Drafts.Has(label) {
+				labels[i] += " (with drafts)"
+			}
 		}
-		if account.Approve {
-			part += ", approved without review"
-		}
-		parts = append(parts, part)
+		parts = append(parts, account.Account+": "+strings.Join(labels, ", "))
 	}
 	return strings.Join(parts, "; ")
 }
 
 func (c ProjectConfig) same(other ProjectConfig) bool {
 	equal := func(a, b AccountConfig) bool {
-		return a.Account == b.Account && a.Draft == b.Draft && a.Approve == b.Approve &&
-			slices.Equal(slices.Sorted(slices.Values(a.Labels)), slices.Sorted(slices.Values(b.Labels)))
+		sorted := func(labels []string) []string { return slices.Sorted(slices.Values(labels)) }
+		return a.Account == b.Account && slices.Equal(sorted(a.Labels), sorted(b.Labels)) &&
+			slices.Equal(sorted(a.Approved), sorted(b.Approved)) && slices.Equal(sorted(a.Drafts), sorted(b.Drafts))
 	}
 	byAddress := func(accounts []AccountConfig) []AccountConfig {
 		return slices.SortedFunc(slices.Values(accounts), func(a, b AccountConfig) int { return strings.Compare(a.Account, b.Account) })

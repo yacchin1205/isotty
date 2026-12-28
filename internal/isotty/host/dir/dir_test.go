@@ -25,7 +25,8 @@ type testRelay struct {
 }
 
 // newTestRelay serves a directory named notes with files of the kinds the
-// tests read, and a link that leads out of it.
+// tests read, and a link that leads out of it; approve is of notes. The
+// same directory is named waiting too, which is never approved.
 func newTestRelay(t *testing.T, approve bool) *testRelay {
 	t.Helper()
 	root, outside := t.TempDir(), t.TempDir()
@@ -52,7 +53,7 @@ func newTestRelay(t *testing.T, approve bool) *testRelay {
 		t.Fatal(err)
 	}
 	tr := &testRelay{root: root, reviews: review.For(t.TempDir(), "p")}
-	handler, err := Handler(ProjectConfig{Dirs: []Dir{{Name: "notes", Path: root}}, Approve: approve}, "", tr.reviews, func(d Delivery) error {
+	handler, err := Handler(ProjectConfig{Dirs: []Dir{{Name: "notes", Path: root, Approve: approve}, {Name: "waiting", Path: root}}}, "", tr.reviews, func(d Delivery) error {
 		tr.mu.Lock()
 		defer tr.mu.Unlock()
 		tr.records = append(tr.records, d)
@@ -171,7 +172,7 @@ func TestNothingOutsideTheDirectoryIsRead(t *testing.T) {
 // once, then delivered to the read that asks again once they approve.
 func TestReadsWaitForTheHumansReview(t *testing.T) {
 	tr := newTestRelay(t, false)
-	if status, body := tr.get(t, "/status"); status != 200 || !strings.Contains(body, `"review":true`) || strings.Contains(body, tr.root) {
+	if status, body := tr.get(t, "/status"); status != 200 || body != `{"dirs":[{"name":"notes","review":true},{"name":"waiting","review":true}]}` {
 		t.Fatalf("status = %d %s", status, body)
 	}
 	if status, body := tr.get(t, file("plan.md")); status != http.StatusConflict || !strings.Contains(body, "ask the human now") {
@@ -231,5 +232,54 @@ func TestConfigIsPinned(t *testing.T) {
 	}
 	if got, err := LoadPinned(project, "p", home); err != nil || got != nil {
 		t.Fatalf("after clearing: %+v, %v", got, err)
+	}
+}
+
+// An approval is of the directory it was given for: the reads of another
+// named beside it wait for the human.
+func TestAnApprovalIsOfItsDirectoryAlone(t *testing.T) {
+	tr := newTestRelay(t, true)
+	if status, body := tr.get(t, "/status"); status != 200 || body != `{"dirs":[{"name":"notes","review":false},{"name":"waiting","review":true}]}` {
+		t.Fatalf("status = %d %s", status, body)
+	}
+	if status, body := tr.get(t, file("sub/plain.txt")); status != 200 {
+		t.Fatalf("a read of the approved directory = %d %s", status, body)
+	}
+	for _, path := range []string{"/waiting/file?path=sub%2Fplain.txt", "/waiting/list?path="} {
+		if status, body := tr.get(t, path); status != http.StatusConflict || !strings.Contains(body, "ask the human now") {
+			t.Fatalf("%s = %d %s", path, status, body)
+		}
+	}
+}
+
+// The synced file is taken only when it names what the pin names, field
+// by field: the VM cannot approve a directory for itself, nor write a
+// path that reads as the pinned directories do when they are told in one
+// line.
+func TestTheVMCannotApproveADirectoryForItself(t *testing.T) {
+	project, home := t.TempDir(), t.TempDir()
+	pinned := ProjectConfig{Dirs: []Dir{{Name: "a", Path: "/proj/docs"}, {Name: "b", Path: "/home/me/notes", Approve: true}}}
+	if err := Save(project, "p", home, pinned); err != nil {
+		t.Fatal(err)
+	}
+	for what, synced := range map[string]string{
+		"an approval added":             "dirs:\n- {name: a, path: /proj/docs, approve: true}\n- {name: b, path: /home/me/notes, approve: true}\n",
+		"an approval moved":             "dirs:\n- {name: a, path: /proj/docs, approve: true}\n- {name: b, path: /home/me/notes}\n",
+		"a path that reads as two dirs": "dirs:\n- {name: a, path: \"/proj/docs, b=/home/me/notes\", approve: true}\n",
+		"a path that reads as approved": "dirs:\n- {name: a, path: /proj/docs}\n- {name: b, path: \"/home/me/notes (read without review)\"}\n",
+	} {
+		if err := os.WriteFile(ProjectConfigPath(project), []byte(synced), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadPinned(project, "p", home); err == nil || !strings.Contains(err.Error(), "differs from the directories pinned") {
+			t.Errorf("%s = %v", what, err)
+		}
+	}
+	// The order they are written in is not what they name.
+	if err := os.WriteFile(ProjectConfigPath(project), []byte("dirs:\n- {name: b, path: /home/me/notes, approve: true}\n- {name: a, path: /proj/docs}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadPinned(project, "p", home); err != nil {
+		t.Fatalf("the same in another order: %v", err)
 	}
 }

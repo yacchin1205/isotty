@@ -55,12 +55,14 @@ type relay struct {
 	account string
 	own     []string
 	pins    []string
-	draft   bool
-	approve bool
-	reviews *review.Queue
-	filter  *redact.Filter
-	salt    []byte
-	record  func(Delivery) error
+	// approved are the pinned labels whose threads wait for no review,
+	// and drafts those in whose threads the VM may write a reply draft.
+	approved []string
+	drafts   []string
+	reviews  *review.Queue
+	filter   *redact.Filter
+	salt     []byte
+	record   func(Delivery) error
 
 	mu     sync.Mutex
 	labels []Label
@@ -78,7 +80,7 @@ type mailbox struct {
 // accounts' consents, which load gives; the host gateway mounts it under
 // /gmail. Every answer is passed to record before the VM gets it, and
 // withheld when that fails. Reads wait for the human in reviews unless the
-// account was approved in advance; the words the human listed there are
+// label was approved in advance; the words the human listed there are
 // hidden either way.
 //
 // A read names its account in the query parameter account, which may be
@@ -95,7 +97,7 @@ func Handler(load func(address string) (googleuser.Account, error), cfg ProjectC
 			mailboxes = append(mailboxes, mailbox{address: pinned.Account, unserved: err})
 			continue
 		}
-		mailboxes = append(mailboxes, mailbox{address: pinned.Account, relay: &relay{api: newAPI(account), account: pinned.Account, own: cfg.Addresses(), pins: pinned.Labels, draft: pinned.Draft, approve: pinned.Approve, reviews: reviews, filter: filter, salt: salt, record: record}})
+		mailboxes = append(mailboxes, mailbox{address: pinned.Account, relay: &relay{api: newAPI(account), account: pinned.Account, own: cfg.Addresses(), pins: pinned.Labels, approved: pinned.Approved, drafts: pinned.Drafts, reviews: reviews, filter: filter, salt: salt, record: record}})
 	}
 	of := func(serve func(*relay, http.ResponseWriter, *http.Request)) http.HandlerFunc {
 		return func(w http.ResponseWriter, req *http.Request) {
@@ -174,11 +176,17 @@ func (r *relay) newView(labels []Label, hidden []string) *view {
 // accountStatus is what the VM may do in an account, or why the host does
 // not serve it.
 type accountStatus struct {
-	Account string   `json:"account"`
-	Labels  []string `json:"labels,omitempty"`
-	Draft   bool     `json:"draft"`
-	Review  bool     `json:"review"`
-	Error   string   `json:"error,omitempty"`
+	Account string        `json:"account"`
+	Labels  []labelStatus `json:"labels,omitempty"`
+	Error   string        `json:"error,omitempty"`
+}
+
+// labelStatus is a pinned label, whether the reads of its threads wait
+// for the human, and whether the VM may write reply drafts in them.
+type labelStatus struct {
+	Name   string `json:"name"`
+	Review bool   `json:"review"`
+	Draft  bool   `json:"draft"`
 }
 
 // status tells what the human pinned, the accounts' addresses included,
@@ -195,7 +203,11 @@ func status(mailboxes []mailbox, record func(Delivery) error, w http.ResponseWri
 			accounts = append(accounts, accountStatus{Account: m.address, Error: err.Error()})
 			continue
 		}
-		accounts = append(accounts, accountStatus{Account: m.address, Labels: m.relay.pins, Draft: m.relay.draft, Review: !m.relay.approve})
+		labels := make([]labelStatus, len(m.relay.pins))
+		for i, name := range m.relay.pins {
+			labels[i] = labelStatus{Name: name, Review: !slices.Contains(m.relay.approved, name), Draft: slices.Contains(m.relay.drafts, name)}
+		}
+		accounts = append(accounts, accountStatus{Account: m.address, Labels: labels})
 	}
 	unreviewed(record, w, req, map[string]any{"accounts": accounts})
 }
@@ -232,7 +244,9 @@ func (r *relay) threads(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	labels, fetched, limit, next := f.labels, f.threads, f.limit, f.next
-	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
+	// A list waits for no review when none of its threads does.
+	approved := !slices.ContainsFunc(fetched, func(t thread) bool { return !under(labels, t, r.approved) })
+	r.answer(w, req, approved, func(hidden []string) (review.Rendered, error) {
 		// Each summary keeps its own marks, numbered once the list is sorted.
 		type listed struct {
 			summary threadSummary
@@ -423,7 +437,7 @@ func (r *relay) thread(w http.ResponseWriter, req *http.Request) {
 	if !ok {
 		return
 	}
-	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
+	r.answer(w, req, under(labels, t, r.approved), func(hidden []string) (review.Rendered, error) {
 		v := r.newView(labels, hidden)
 		out := threadView{ID: t.ID}
 		for i, m := range t.Messages {
@@ -496,7 +510,7 @@ func (r *relay) attachment(w http.ResponseWriter, req *http.Request) {
 		gateway.WriteError(w, http.StatusBadGateway, fmt.Sprintf("read the text of part %s: %s", partID, err))
 		return
 	}
-	r.answer(w, req, func(hidden []string) (review.Rendered, error) {
+	r.answer(w, req, under(labels, t, r.approved), func(hidden []string) (review.Rendered, error) {
 		filtered, marks := r.filter.TextHiding(text, hidden)
 		return review.Rendered{ContentType: "text/plain; charset=utf-8", Content: filtered, Marks: marks, Display: filtered}, nil
 	})
@@ -514,11 +528,32 @@ func renderJSON(value any, marks []Mark, display string) (review.Rendered, error
 // is told to ask for it; the same read again finds the decision.
 var reviewWait = review.Life
 
+// under reports whether every pinned label the thread's messages carry is
+// among those given, the labels the human approved or those that take
+// drafts. A thread under one of them and another is not: what the human
+// said of the other holds.
+func under(labels []Label, t thread, given []string) bool {
+	carried := false
+	for _, m := range t.Messages {
+		for _, label := range labels {
+			if !slices.Contains(m.LabelIDs, label.ID) {
+				continue
+			}
+			if !slices.Contains(given, label.Name) {
+				return false
+			}
+			carried = true
+		}
+	}
+	return carried
+}
+
 // answer hands the VM the answer to its read as review.Answer does,
-// recorded as a delivery of this relay.
-func (r *relay) answer(w http.ResponseWriter, req *http.Request, render review.Render) {
+// recorded as a delivery of this relay; approved tells of one that waits
+// for no review.
+func (r *relay) answer(w http.ResponseWriter, req *http.Request, approved bool, render review.Render) {
 	target := req.URL.RequestURI()
-	r.reviews.Answer(w, req, r.approve, reviewWait, render,
+	r.reviews.Answer(w, req, approved, reviewWait, render,
 		func(rendered review.Rendered, how review.Passed) error {
 			return r.record(Delivery{Passed: how, Target: target, Content: rendered.Content, Marks: rendered.Marks})
 		},

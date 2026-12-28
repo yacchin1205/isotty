@@ -50,8 +50,8 @@ the host's behalf in the VM event log.
 
 ## Waiting for the human's review
 
-Unless the project approved its reads in advance (`isotty-redmine
-status` says `review: none`), an answer may have to be read by the human
+Unless the human approved the Redmine project in advance (`isotty-redmine
+status` says `review: none` beside it), an answer may have to be read by the human
 on the host before it reaches you. Every command but `status` then fails
 at once, saying the answer waits for the human's review. A command that
 reads several times, such as `issue related`, a long `issue list`, or

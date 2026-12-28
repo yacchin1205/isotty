@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gmail"
@@ -50,8 +51,8 @@ func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout
 	fs, ok, err := gmailFlags("add", args, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&address, "account", "", "the address `isotty host google-user login` printed")
 		fs.Var(&labels, "label", "a label whose threads the VM may read, as Gmail shows it (repeatable)")
-		fs.BoolVar(&draft, "draft", false, "let the VM write reply drafts in those threads; it never sends")
-		fs.BoolVar(&approve, "approve", false, "hand the VM what it reads without your review in `isotty review`")
+		fs.BoolVar(&draft, "draft", false, "let the VM write reply drafts in the threads under these labels; it never sends")
+		fs.BoolVar(&approve, "approve", false, "hand the VM the threads under these labels without your review in `isotty review`")
 	})
 	if err != nil || !ok {
 		return err
@@ -71,10 +72,10 @@ func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout
 	if err != nil {
 		return err
 	}
-	entry, pinned := cfg.Find(address)
-	if len(labels) == 0 && (!pinned || !draft && !approve) {
-		return errors.New("name at least one label with --label <label>, or --draft or --approve once labels of the account are pinned")
+	if len(labels) == 0 {
+		return errors.New("name at least one label with --label <label>; --draft and --approve are of the labels named")
 	}
+	entry, _ := cfg.Find(address)
 	account, err := googleuser.LoadAccount(homeDir, address)
 	if err != nil {
 		return err
@@ -92,17 +93,26 @@ func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout
 		return err
 	}
 	entry.Account = address
+	// What the command says is all that holds of the labels it names: one
+	// pinned again without a flag it had before has it no longer.
 	for _, label := range labels {
+		approved, drafts := entry.Approved.Has(label), entry.Drafts.Has(label)
 		entry.Put(label)
+		entry.Approved.Set(label, approve)
+		entry.Drafts.Set(label, draft)
 		fmt.Fprintf(stdout, "Pinned %s of %s\n", label, address)
-	}
-	if draft && !entry.Draft {
-		entry.Draft = true
-		fmt.Fprintf(stdout, "Allowed reply drafts in %s\n", address)
-	}
-	if approve && !entry.Approve {
-		entry.Approve = true
-		fmt.Fprintf(stdout, "The VM reads %s without your review from now on\n", address)
+		switch {
+		case approve:
+			fmt.Fprintf(stdout, "The VM reads %s of %s without your review\n", label, address)
+		case approved:
+			fmt.Fprintf(stdout, "%s of %s was read without your review, and is pinned without --approve now: its reads wait for your review\n", label, address)
+		}
+		switch {
+		case draft:
+			fmt.Fprintf(stdout, "The VM may write reply drafts in the threads under %s of %s\n", label, address)
+		case drafts:
+			fmt.Fprintf(stdout, "%s of %s took reply drafts, and is pinned without --draft now: it takes none\n", label, address)
+		}
 	}
 	cfg.Put(entry)
 	if err := gmail.Save(projectPath, projectHash, homeDir, cfg); err != nil {
@@ -116,19 +126,16 @@ func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout
 func runGmailRemove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	var labels specs
 	var address string
-	var draft, approve bool
 	fs, ok, err := gmailFlags("remove", args, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&address, "account", "", "the account to remove from, needed when several are pinned; alone, the account itself is removed")
 		fs.Var(&labels, "label", "a pinned label to remove (repeatable)")
-		fs.BoolVar(&draft, "draft", false, "stop letting the VM write drafts")
-		fs.BoolVar(&approve, "approve", false, "have every read wait for your review again")
 	})
 	if err != nil || !ok {
 		return err
 	}
-	whole := address != "" && len(labels) == 0 && !draft && !approve
-	if fs.NArg() != 0 || len(labels) == 0 && !draft && !approve && !whole {
-		return errors.New("name at least one label with --label <label>, or --draft or --approve, or an account alone with --account <address>")
+	whole := address != "" && len(labels) == 0
+	if fs.NArg() != 0 || len(labels) == 0 && !whole {
+		return errors.New("name at least one label with --label <label>, or an account alone with --account <address>")
 	}
 	cfg, err := gmail.LoadPin(homeDir, projectHash)
 	if err != nil {
@@ -147,25 +154,16 @@ func runGmailRemove(projectPath, projectHash, homeDir string, args []string, std
 	if !pinned {
 		return fmt.Errorf("the account %s is not pinned for this project", address)
 	}
+	// Every label is checked before any is removed: nothing is said done
+	// that a later one's refusal leaves undone.
 	for _, label := range labels {
-		if !entry.Delete(label) {
+		if !slices.Contains(entry.Labels, label) {
 			return fmt.Errorf("label %s of %s is not pinned for this project", label, address)
 		}
+	}
+	for _, label := range labels {
+		entry.Delete(label)
 		fmt.Fprintf(stdout, "Removed %s of %s\n", label, address)
-	}
-	if draft {
-		if !entry.Draft {
-			return fmt.Errorf("drafts in %s are not allowed for this project", address)
-		}
-		entry.Draft = false
-		fmt.Fprintf(stdout, "Stopped reply drafts in %s\n", address)
-	}
-	if approve {
-		if !entry.Approve {
-			return fmt.Errorf("reads of %s already wait for your review in this project", address)
-		}
-		entry.Approve = false
-		fmt.Fprintf(stdout, "Every read of %s waits for your review from now on\n", address)
 	}
 	if whole {
 		entry.Labels = nil
@@ -175,6 +173,7 @@ func runGmailRemove(projectPath, projectHash, homeDir string, args []string, std
 	if err := gmail.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
+	fmt.Fprintln(stdout, "Run `isotty up` for the change to take effect.")
 	if len(cfg.Accounts) == 0 {
 		fmt.Fprintln(stdout, "No label is pinned any more; the VM reads no Gmail.")
 		return nil
@@ -229,13 +228,14 @@ func printGmail(w io.Writer, cfg gmail.ProjectConfig) {
 		fmt.Fprintf(w, "account: %s\n", account.Account)
 		fmt.Fprintln(w, "  labels:")
 		for _, label := range account.Labels {
-			fmt.Fprintf(w, "    %s\n", label)
-		}
-		fmt.Fprintf(w, "  drafts: %t\n", account.Draft)
-		if account.Approve {
-			fmt.Fprintln(w, "  review: none; the VM reads without it")
-		} else {
-			fmt.Fprintln(w, "  review: every read waits for `isotty review`")
+			review, drafts := "every read waits for `isotty review`", "no drafts"
+			if account.Approved.Has(label) {
+				review = "read without your review"
+			}
+			if account.Drafts.Has(label) {
+				drafts = "reply drafts allowed"
+			}
+			fmt.Fprintf(w, "    %s  (%s; %s)\n", label, review, drafts)
 		}
 	}
 }

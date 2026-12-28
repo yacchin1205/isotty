@@ -60,7 +60,8 @@ func Handler(pins ProjectConfig, gitleaksConfig string, reviews *review.Queue, r
 
 // answer hands the VM the answer to its read as review.Answer does,
 // recorded as a delivery of this relay; approved tells of an answer that
-// waits for no review whatever the project says.
+// waits for no review: one of a directory the human approved, or the
+// status.
 func (r *relay) answer(w http.ResponseWriter, req *http.Request, approved bool, render review.Render) {
 	target := req.URL.RequestURI()
 	r.reviews.Answer(w, req, approved, reviewWait, render,
@@ -71,14 +72,19 @@ func (r *relay) answer(w http.ResponseWriter, req *http.Request, approved bool, 
 }
 
 // status names the directories, not where they are on the host, and
-// whether reads wait for the human: it holds nothing of their contents.
+// whether the reads of each wait for the human: it holds nothing of their
+// contents.
 func (r *relay) status(w http.ResponseWriter, req *http.Request) {
-	names := make([]string, len(r.pins.Dirs))
+	type named struct {
+		Name   string `json:"name"`
+		Review bool   `json:"review"`
+	}
+	dirs := make([]named, len(r.pins.Dirs))
 	for i, d := range r.pins.Dirs {
-		names[i] = d.Name
+		dirs[i] = named{Name: d.Name, Review: !d.Approve}
 	}
 	r.answer(w, req, true, func([]string) (review.Rendered, error) {
-		body, err := json.Marshal(map[string]any{"dirs": names, "review": !r.pins.Approve})
+		body, err := json.Marshal(map[string]any{"dirs": dirs})
 		if err != nil {
 			return review.Rendered{}, err
 		}
@@ -86,20 +92,21 @@ func (r *relay) status(w http.ResponseWriter, req *http.Request) {
 	})
 }
 
-// resolve returns the place on the host of the path the VM asks for in the
-// named directory, which must lie in it once every link is followed: a
-// link that leads out of the directory is not followed for the VM.
-func (r *relay) resolve(w http.ResponseWriter, req *http.Request) (string, string, bool) {
+// resolve returns the named directory and the place on the host of the
+// path the VM asks for in it, which must lie in it once every link is
+// followed: a link that leads out of the directory is not followed for the
+// VM.
+func (r *relay) resolve(w http.ResponseWriter, req *http.Request) (Dir, string, string, bool) {
 	name := req.PathValue("name")
 	d, ok := r.pins.Find(name)
 	if !ok {
 		gateway.WriteError(w, http.StatusForbidden, fmt.Sprintf("%s is not among the directories named for this VM; ask the human to run `isotty host dir add %s <path>` on the host if it should be", name, name))
-		return "", "", false
+		return Dir{}, "", "", false
 	}
 	root, err := filepath.EvalSymlinks(d.Path)
 	if err != nil {
 		gateway.WriteError(w, http.StatusBadGateway, fmt.Sprintf("the directory %s is not there on the host: %s", name, pathError(err)))
-		return "", "", false
+		return Dir{}, "", "", false
 	}
 	// Cleaned as a path from the root, so that .. cannot climb out of it.
 	rel := strings.TrimPrefix(filepath.Clean("/"+req.URL.Query().Get("path")), "/")
@@ -110,13 +117,13 @@ func (r *relay) resolve(w http.ResponseWriter, req *http.Request) (string, strin
 			status = http.StatusNotFound
 		}
 		gateway.WriteError(w, status, fmt.Sprintf("%s in %s: %s", shown(rel), name, pathError(err)))
-		return "", "", false
+		return Dir{}, "", "", false
 	}
 	if place != root && !strings.HasPrefix(place, root+string(filepath.Separator)) {
 		gateway.WriteError(w, http.StatusForbidden, fmt.Sprintf("%s in %s leads out of the directory, by a link; only what lies in it is read", shown(rel), name))
-		return "", "", false
+		return Dir{}, "", "", false
 	}
-	return place, rel, true
+	return d, place, rel, true
 }
 
 func shown(rel string) string {
@@ -146,7 +153,7 @@ type entry struct {
 // filter hides, so each goes through it; one it changed cannot be read by
 // the name the VM gets.
 func (r *relay) list(w http.ResponseWriter, req *http.Request) {
-	place, rel, ok := r.resolve(w, req)
+	d, place, rel, ok := r.resolve(w, req)
 	if !ok {
 		return
 	}
@@ -170,7 +177,7 @@ func (r *relay) list(w http.ResponseWriter, req *http.Request) {
 			entries[i].Type = "dir"
 		}
 	}
-	r.answer(w, req, r.pins.Approve, func(hidden []string) (review.Rendered, error) {
+	r.answer(w, req, d.Approve, func(hidden []string) (review.Rendered, error) {
 		filtered := make([]entry, len(entries))
 		var marks []redact.Mark
 		var display strings.Builder
@@ -195,7 +202,7 @@ func (r *relay) list(w http.ResponseWriter, req *http.Request) {
 // or an image as the text read from it on the host, so that the file
 // itself never reaches the VM. What a file is, is told from its content.
 func (r *relay) file(w http.ResponseWriter, req *http.Request) {
-	place, rel, ok := r.resolve(w, req)
+	d, place, rel, ok := r.resolve(w, req)
 	if !ok {
 		return
 	}
@@ -227,7 +234,7 @@ func (r *relay) file(w http.ResponseWriter, req *http.Request) {
 		gateway.WriteError(w, http.StatusUnsupportedMediaType, fmt.Sprintf("%s in %s: %s; only text, PDF and image files pass the filter", shown(rel), name, err))
 		return
 	}
-	r.answer(w, req, r.pins.Approve, func(hidden []string) (review.Rendered, error) {
+	r.answer(w, req, d.Approve, func(hidden []string) (review.Rendered, error) {
 		filtered, marks := r.filter.TextHiding(text, hidden)
 		return review.Rendered{ContentType: "text/plain; charset=utf-8", Content: filtered, Marks: marks, Display: filtered}, nil
 	})

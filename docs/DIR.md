@@ -14,8 +14,8 @@ agent in VM --isotty-dir ls|read <name> <path>--> 127.0.0.1:61001/dir ==ssh -R==
 ```
 
 ```bash
-isotty host dir add notes ~/Documents/notes
-isotty host dir add notes ~/Documents/notes --approve    # without your review
+isotty host dir add notes ~/Documents/notes              # every read waits for your review
+isotty host dir add notes ~/Documents/notes --approve    # notes, and no other, without your review
 isotty host dir show | remove notes | clear
 isotty up
 ```
@@ -25,11 +25,14 @@ isotty up
 * It is a relay as Redmine's and Gmail's are, with their purpose and
   their means ([REDMINE.md](REDMINE.md), [REVIEW.md](REVIEW.md)): what
   enters the VM can leave it, so the answers go through the same filter,
-  every read but the status waits for the human's review unless the
-  project is pinned with `--approve`, a reviewer on the host may pass an
+  every read but the status waits for the human's review unless its
+  directory is named with `--approve`, a reviewer on the host may pass an
   answer in the human's place, and every answer is recorded. A directory
   is one more place the agent reads the human's text from, not another
   kind of thing.
+* An approval is of the directory named with it, and of all that lies in
+  it: one named apart, and unapproved, is read without review all the
+  same through an approved directory that holds it.
 * The human names each directory, and the VM reads it by that name: the
   agent does not learn where it is on the host, and no error tells.
 * The names are pinned on the host, as every setting the VM could rewrite

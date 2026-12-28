@@ -303,7 +303,7 @@ isotty-redmine issue list --status open
 isotty-redmine issue view 101
 ```
 
-As with Gmail below, every answer but the status waits for you in `isotty review` on the host, unless you pinned the project with `--approve`.
+As with Gmail below, every answer but the status waits for you in `isotty review` on the host, unless you approved its Redmine project: `isotty host redmine add --project infra --approve` approves `infra`, and no other project you pin beside it.
 
 See [Redmine design](docs/REDMINE.md).
 
@@ -317,7 +317,7 @@ isotty host gmail add --account you@example.com --label isotty/inquiries --draft
 isotty up
 ```
 
-`add` with another account adds it: a project may read several, each with its own labels, `--draft` and `--approve`. In the VM a command then names the one it reads with `--account`.
+`add` with another account adds it: a project may read several, each with its own labels. `--draft` is of the labels the `add` names, and of no other. In the VM a command then names the one it reads with `--account`.
 
 `google-user login` keeps the token in `~/.isotty/google-user/<address>.json`. The project setting is stored in:
 
@@ -334,7 +334,7 @@ isotty-gmail view <thread>
 isotty-gmail draft <thread> --body-file reply.txt   # waits in Gmail's drafts for you to send
 ```
 
-The filter misses some names, so every answer the agent reads waits for you first, unless you pinned the project with `--approve`. Read them on the host:
+The filter misses some names, so every answer the agent reads waits for you first, unless you approved the label a thread is under: `isotty host gmail add --account you@example.com --label isotty/inquiries --approve` approves that label, and no other. What an `add` says is all that holds of what it names: pin the label again without `--approve`, and its threads wait for you again. Read them on the host:
 
 ```bash
 isotty review    # in the project; a pager: a approves, r withholds, :word hides the word from now on, q leaves the rest waiting
@@ -360,7 +360,7 @@ See [Gmail design](docs/GMAIL.md), [Review design](docs/REVIEW.md) and [Google u
 
 Directories of the host:
 
-The agent can list and read directories of your host that are not the project, notes, another repository, logs, without syncing them into the VM. It reads them through the host, read only, filtered as Redmine's and Gmail's answers are, and each read waits for you in `isotty review` unless you named the directory with `--approve`.
+The agent can list and read directories of your host that are not the project, notes, another repository, logs, without syncing them into the VM. It reads them through the host, read only, filtered as Redmine's and Gmail's answers are, and each read waits for you in `isotty review` unless you named the directory with `--approve`, which approves that directory and no other.
 
 ```bash
 isotty host dir add notes ~/Documents/notes
@@ -546,7 +546,7 @@ See [Xcode design](docs/XCODE.md).
 
 App Store Connect:
 
-The agent in the VM can read App Store Connect for the apps you name: the versions on the App Store and their states, the "What's New" of a version in each language, where its review stands, whether an uploaded build was processed and where it stands in TestFlight, the submissions to App Review so far, and what you told App Review for a version. It is read only; the API key stays on the host. What you told App Review is filtered as Redmine's and Gmail's answers are, never with the contact or the demo account in it, and waits for you in `isotty review` unless you named the app with `--approve`.
+The agent in the VM can read App Store Connect for the apps you name: the versions on the App Store and their states, the "What's New" of a version in each language, where its review stands, whether an uploaded build was processed and where it stands in TestFlight, the submissions to App Review so far, and what you told App Review for a version. It is read only; the API key stays on the host. What you told App Review is filtered as Redmine's and Gmail's answers are, never with the contact or the demo account in it, and waits for you in `isotty review` unless you named the app with `--approve`, which approves that app and no other.
 
 ```bash
 isotty host appstore enable --key ~/Downloads/AuthKey_ABC123DEFG.p8 --key-id ABC123DEFG   # once per host

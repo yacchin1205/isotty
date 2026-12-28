@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -34,20 +35,35 @@ const (
 
 var testSalt = bytes.Repeat([]byte{7}, 32)
 
-// one is the config of a project that pins the account me.
+// one is the config of a project that pins the account me; draft and
+// approve are of every label.
 func one(labels []string, draft, approve bool) ProjectConfig {
-	return ProjectConfig{Accounts: []AccountConfig{{Account: me, Labels: labels, Draft: draft, Approve: approve}}}
+	account := AccountConfig{Account: me, Labels: labels}
+	if draft {
+		account.Drafts = labels
+	}
+	if approve {
+		account.Approved = labels
+	}
+	return ProjectConfig{Accounts: []AccountConfig{account}}
 }
 
 func TestParseProjectConfig(t *testing.T) {
-	cfg, err := ParseProjectConfig([]byte("accounts:\n- account: me@example.com\n  labels: [isotty/問い合わせ]\n- account: work@example.com\n  labels: [a, b]\n  draft: true\n"))
-	if err != nil || len(cfg.Accounts) != 2 || cfg.Accounts[0].Draft || !cfg.Accounts[1].Draft {
+	cfg, err := ParseProjectConfig([]byte("accounts:\n- account: me@example.com\n  labels: [isotty/問い合わせ]\n- account: work@example.com\n  labels: [a, b]\n  drafts: [b]\n"))
+	if err != nil || len(cfg.Accounts) != 2 || len(cfg.Accounts[0].Drafts) != 0 || !slices.Equal(cfg.Accounts[1].Drafts, []string{"b"}) {
 		t.Fatalf("two accounts = %+v, %v", cfg, err)
 	}
 	// The config of when a project had one account.
-	cfg, err = ParseProjectConfig([]byte("account: me@example.com\nlabels: [a]\ndraft: true\n"))
+	cfg, err = ParseProjectConfig([]byte("account: me@example.com\nlabels: [a]\ndrafts: [a]\n"))
 	if err != nil || !cfg.same(one([]string{"a"}, true, false)) {
 		t.Fatalf("the former config = %+v, %v", cfg, err)
+	}
+	// What an earlier isotty wrote for every label of an account at once
+	// is read and not heeded, in either form of the config.
+	for _, old := range []string{"account: me@example.com\nlabels: [a]\napprove: true\ndraft: true\n", "accounts:\n- {account: me@example.com, labels: [a], approve: true, draft: true}\n"} {
+		if cfg, err := ParseProjectConfig([]byte(old)); err != nil || !cfg.same(one([]string{"a"}, false, false)) {
+			t.Fatalf("%q = %+v, %v", old, cfg, err)
+		}
 	}
 	for _, bad := range []string{
 		"labels: [a]\n",
@@ -57,7 +73,9 @@ func TestParseProjectConfig(t *testing.T) {
 		"accounts: []\n",
 		"accounts:\n- account: me@example.com\n",
 		"accounts:\n- {account: me@example.com, labels: [a]}\n- {account: me@example.com, labels: [b]}\n",
-		"accounts:\n- {account: me@example.com, labels: [a]}\napprove: true\n",
+		"accounts:\n- {account: me@example.com, labels: [a]}\napproved: [a]\n",
+		"accounts:\n- {account: me@example.com, labels: [a], approved: [b]}\n",
+		"accounts:\n- {account: me@example.com, labels: [a], drafts: [b]}\n",
 		"accounts:\n- {account: me@example.com, labels: [a], aprove: true}\n",
 	} {
 		if _, err := ParseProjectConfig([]byte(bad)); err == nil {
@@ -80,7 +98,7 @@ func TestPinnedConfig(t *testing.T) {
 	for what, synced := range map[string]string{
 		"widened labels":             "accounts:\n- {account: me@example.com, labels: [a, b, c]}\n- {account: work@example.com, labels: [c]}\n",
 		"an account more":            "accounts:\n- {account: me@example.com, labels: [a, b]}\n- {account: work@example.com, labels: [c]}\n- {account: x@example.com, labels: [c]}\n",
-		"approval of another":        "accounts:\n- {account: me@example.com, labels: [a, b]}\n- {account: work@example.com, labels: [c], approve: true}\n",
+		"approval of another":        "accounts:\n- {account: me@example.com, labels: [a, b]}\n- {account: work@example.com, labels: [c], approved: [c]}\n",
 		"labels of the two switched": "accounts:\n- {account: me@example.com, labels: [c]}\n- {account: work@example.com, labels: [a, b]}\n",
 	} {
 		if err := os.WriteFile(ProjectConfigPath(project), []byte(synced), 0o644); err != nil {
@@ -658,7 +676,7 @@ func TestCheckPointsAtTheAPIsActivation(t *testing.T) {
 // the same id. Only work's reads were approved, and only it takes drafts.
 func twoAccounts(t *testing.T) *testRelay {
 	cfg := one([]string{"isotty/問い合わせ"}, false, false)
-	cfg.Put(AccountConfig{Account: work, Labels: []string{"private"}, Draft: true, Approve: true})
+	cfg.Put(AccountConfig{Account: work, Labels: []string{"private"}, Drafts: []string{"private"}, Approved: []string{"private"}})
 	tr := newTestRelayOf(t, cfg)
 	theirs := message{ID: "18d1", ThreadID: "18c1", LabelIDs: []string{"Label_2"}, InternalDate: "1765000000000"}
 	theirs.Payload.Headers = []header{{"From", "taro@example.org"}, {"To", work}, {"Subject", "Work"}}
@@ -725,7 +743,7 @@ func TestAReadOfSeveralAccountsNamesOne(t *testing.T) {
 
 func TestADraftIsWrittenInTheAccountNamed(t *testing.T) {
 	tr := twoAccounts(t)
-	if status, body := post(t, tr.server.URL+"/threads/18c1/drafts?account="+me, draftBody(t, "x")); status != 403 || !strings.Contains(body, "--account "+me+" --draft") {
+	if status, body := post(t, tr.server.URL+"/threads/18c1/drafts?account="+me, draftBody(t, "x")); status != 403 || !strings.Contains(body, "--account "+me+" --label") || !strings.Contains(body, "--draft") {
 		t.Fatalf("a draft in me = %d %s", status, body)
 	}
 	if status, body := post(t, tr.server.URL+"/threads/18c1/drafts?account="+work, draftBody(t, "x")); status != 200 {
@@ -766,7 +784,7 @@ func TestAnAccountNotServedLeavesTheOther(t *testing.T) {
 		t.Errorf("the other = %d %s", status, body)
 	}
 	status, body := get(t, server.URL+"/status")
-	if status != 200 || !strings.Contains(body, `"labels":["isotty/問い合わせ"]`) || !strings.Contains(body, `"error":"work is logged out"`) {
+	if status != 200 || !strings.Contains(body, `"labels":[{"name":"isotty/問い合わせ","review":false,"draft":false}]`) || !strings.Contains(body, `"error":"work is logged out"`) {
 		t.Errorf("status = %d %s", status, body)
 	}
 }
@@ -828,8 +846,8 @@ func TestClientNamesTheAccount(t *testing.T) {
 		return string(out)
 	}
 	for _, c := range []struct{ args, want string }{
-		{"status", "account: me@example.com\n  labels:\n    isotty/問い合わせ\n  drafts: not allowed\n  review: every read waits"},
-		{"status", "account: work@example.com\n  labels:\n    private\n  drafts: allowed\n  review: none"},
+		{"status", "account: me@example.com\n  labels:\n    isotty/問い合わせ  review: every read waits until the human approves it in `isotty review` on the host  drafts: not allowed"},
+		{"status", "account: work@example.com\n  labels:\n    private  review: none  drafts: allowed"},
 		{"list", "several accounts are pinned for this VM; name one with --account: me@example.com, work@example.com"},
 		{"list --account work@example.com", "| Work |"},
 		{"view 18c1 --account work@example.com", "## Work"},
@@ -1016,5 +1034,60 @@ func asks(t *testing.T, url string) {
 	t.Helper()
 	if status, body := get(t, url); status != http.StatusConflict || !strings.Contains(body, "ask the human now") {
 		t.Fatalf("first read = %d %s", status, body)
+	}
+}
+
+// An approval is of the label it was given for: a thread under it, and a
+// list of such threads, wait for no review, while a thread under another
+// label of the account, and a list that takes one in, wait for the human.
+// So does a thread under both, and a list of the approved label that
+// holds it.
+func TestAnApprovalIsOfItsLabelAlone(t *testing.T) {
+	tr := newTestRelayOf(t, ProjectConfig{Accounts: []AccountConfig{{Account: me, Labels: []string{"isotty/問い合わせ", "private"}, Approved: []string{"private"}}}})
+	if status, body := get(t, tr.server.URL+"/status"); status != 200 || !strings.Contains(body, `"labels":[{"name":"isotty/問い合わせ","review":true,"draft":false},{"name":"private","review":false,"draft":false}]`) {
+		t.Fatalf("status = %d %s", status, body)
+	}
+	for _, path := range []string{"/threads/18c9", "/threads?label=private"} {
+		if status, body := get(t, tr.server.URL+path); status != 200 {
+			t.Errorf("%s of the approved label = %d %s", path, status, body)
+		}
+	}
+	for _, path := range []string{"/threads/18c1", "/threads", "/threads?label=" + url.QueryEscape("isotty/問い合わせ")} {
+		if status, body := get(t, tr.server.URL+path); status != 409 || !strings.Contains(body, "ask the human now") {
+			t.Errorf("%s = %d %s", path, status, body)
+		}
+	}
+	tr.google.threads["18ca"] = thread{ID: "18ca", Messages: []message{
+		{ID: "18da", ThreadID: "18ca", LabelIDs: []string{"Label_1"}},
+		{ID: "18db", ThreadID: "18ca", LabelIDs: []string{"Label_2"}},
+	}}
+	for _, path := range []string{"/threads/18ca", "/threads?label=private"} {
+		if status, body := get(t, tr.server.URL+path); status != 409 || !strings.Contains(body, "ask the human now") {
+			t.Errorf("%s, with a thread under both labels = %d %s", path, status, body)
+		}
+	}
+}
+
+// Drafts are of the label they were allowed for: a thread under it takes
+// one, a thread under another label of the account does not, nor one
+// under both.
+func TestDraftsAreOfTheirLabelAlone(t *testing.T) {
+	tr := newTestRelayOf(t, ProjectConfig{Accounts: []AccountConfig{{Account: me, Labels: []string{"isotty/問い合わせ", "private"}, Drafts: []string{"isotty/問い合わせ"}}}})
+	if status, body := get(t, tr.server.URL+"/status"); status != 200 || !strings.Contains(body, `"labels":[{"name":"isotty/問い合わせ","review":true,"draft":true},{"name":"private","review":true,"draft":false}]`) {
+		t.Fatalf("status = %d %s", status, body)
+	}
+	if status, body := post(t, tr.server.URL+"/threads/18c1/drafts", draftBody(t, "x")); status != 200 {
+		t.Fatalf("a draft under the label that takes them = %d %s", status, body)
+	}
+	theirs := message{ID: "18d9", ThreadID: "18c9", LabelIDs: []string{"Label_2"}}
+	theirs.Payload.Headers = []header{{"From", "taro@example.org"}, {"To", me}, {"Subject", "Private"}}
+	tr.google.threads["18c9"] = thread{ID: "18c9", Messages: []message{theirs}}
+	both := theirs
+	both.ID, both.ThreadID, both.LabelIDs = "18da", "18ca", []string{"Label_1", "Label_2"}
+	tr.google.threads["18ca"] = thread{ID: "18ca", Messages: []message{both}}
+	for _, id := range []string{"18c9", "18ca"} {
+		if status, body := post(t, tr.server.URL+"/threads/"+id+"/drafts", draftBody(t, "x")); status != 403 || !strings.Contains(body, "does not take them") {
+			t.Errorf("a draft in %s = %d %s", id, status, body)
+		}
 	}
 }

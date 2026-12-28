@@ -8,7 +8,8 @@ description: Read the Gmail threads under this project's pinned labels and their
 This VM holds no Gmail credential. Gmail is reached through a relay that
 the isotty daemon on the host provides, for the threads under the labels
 pinned in `/workspace/.isotty/gmail.yaml` only: for reading, and for reply
-drafts when `draft: true` is there.
+drafts in the threads under the labels `isotty-gmail status` says take
+them.
 
 ```
 isotty-gmail status
@@ -20,7 +21,8 @@ isotty-gmail draft <thread> --body-file <path or -> [--account <address>]
 ```
 
 The human may pin several of their accounts, each with its own labels, and
-its own say on drafts and on review. `isotty-gmail status` lists them. With
+each label with its own say on drafts and on review. `isotty-gmail status`
+lists them. With
 several, every other command needs `--account`, and reads that one alone:
 to look everywhere, run `list` for each. A thread's id belongs to its
 account, so give `view`, `attachment get` and `draft` the account `list`
@@ -68,8 +70,8 @@ reason.
 
 ## Waiting for the human's review
 
-Unless the account's reads were approved in advance (`isotty-gmail status`
-says `review: none` under it), an answer may have to be read by the human on the
+Unless the human approved the label in advance (`isotty-gmail status`
+says `review: none` beside it), an answer may have to be read by the human on the
 host before it reaches you. `list`, `view` and `attachment get` then fail
 at once, saying the answer waits for the human's review. `count`, `status`
 and `draft` never wait.
@@ -104,7 +106,8 @@ them to read, correct and send.
 
 - Read the threads under the pinned labels and their attachments. A
   thread without a pinned label is refused.
-- Write reply drafts in those threads when drafts are allowed
-  (`isotty-gmail status` says so).
+- Write reply drafts in the threads under the labels that take them
+  (`isotty-gmail status` says which). A thread under a label that takes
+  none is refused, also when it is under one that does.
 - Nothing is sent, labelled or deleted through this command, and no new
   conversation is started. Ask the human for those.

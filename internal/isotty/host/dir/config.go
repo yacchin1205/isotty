@@ -24,13 +24,18 @@ const Name = "dir"
 type Dir struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
+	// Approve hands the VM what it reads of the directory without the
+	// human's review.
+	Approve bool `json:"approve,omitempty"`
 }
 
 // ProjectConfig lists the directories the VM may read.
 type ProjectConfig struct {
 	Dirs []Dir `json:"dirs,omitempty"`
-	// Approve hands the VM what it reads without the human's review.
-	Approve bool `json:"approve,omitempty"`
+	// An earlier isotty approved every directory at once, named or yet to
+	// be: what it wrote is not heeded, so each waits for the human until
+	// they approve it.
+	ApprovedAll pin.Forgotten `json:"approve,omitzero"`
 }
 
 var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
@@ -92,12 +97,11 @@ func (c ProjectConfig) summary() string {
 	parts := make([]string, len(c.Dirs))
 	for i, d := range c.Dirs {
 		parts[i] = d.Name + "=" + d.Path
+		if d.Approve {
+			parts[i] += " (read without review)"
+		}
 	}
-	summary := strings.Join(parts, ", ")
-	if c.Approve {
-		summary += ", approved without review"
-	}
-	return summary
+	return strings.Join(parts, ", ")
 }
 
 func ProjectConfigPath(projectPath string) string {
@@ -134,7 +138,12 @@ func VerifyPinned(homeDir, projectHash string, synced ProjectConfig) (ProjectCon
 	if !ok {
 		return ProjectConfig{}, errors.New("directories are named in .isotty/dir.yaml but not pinned on this host; run `isotty host dir add` here for each to accept it")
 	}
-	if pinned.summary() != synced.summary() {
+	// Field by field: a path is free text, and one that holds what the
+	// summary puts between two directories would read as both.
+	byName := func(dirs []Dir) []Dir {
+		return slices.SortedFunc(slices.Values(dirs), func(a, b Dir) int { return strings.Compare(a.Name, b.Name) })
+	}
+	if !slices.Equal(byName(pinned.Dirs), byName(synced.Dirs)) {
 		return ProjectConfig{}, fmt.Errorf(
 			".isotty/dir.yaml (%s) differs from the directories pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Review it, then run `isotty host dir add` or `remove` to accept the change",
 			synced.summary(), pinned.summary(),

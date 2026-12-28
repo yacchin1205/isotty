@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -31,8 +32,13 @@ type HostConfig struct {
 // ProjectConfig names the Redmine projects the VM may read, by identifier.
 type ProjectConfig struct {
 	Projects []string `json:"projects"`
-	// Approve hands the VM what it reads without the human's review.
-	Approve bool `json:"approve,omitempty"`
+	// Approved are the projects of which the VM is handed what it reads
+	// without the human's review.
+	Approved []string `json:"approved,omitempty"`
+	// An earlier isotty approved every project at once, pinned or yet to
+	// be: what it wrote is not heeded, so each waits for the human until
+	// they approve it.
+	ApprovedAll pin.Forgotten `json:"approve,omitzero"`
 }
 
 // Redmine identifiers are lower-case letters, digits, dashes and
@@ -142,6 +148,11 @@ func (c ProjectConfig) validate() error {
 		}
 		seen[identifier] = true
 	}
+	for _, identifier := range c.Approved {
+		if !seen[identifier] {
+			return fmt.Errorf("project %s is approved and not among the projects", identifier)
+		}
+	}
 	return nil
 }
 
@@ -163,8 +174,10 @@ func (c *ProjectConfig) Put(identifier string) {
 	}
 }
 
-// Delete reports whether the project was listed.
+// Delete reports whether the project was listed; its approval goes with
+// it.
 func (c *ProjectConfig) Delete(identifier string) bool {
+	c.SetApproved(identifier, false)
 	for i, pinned := range c.Projects {
 		if pinned == identifier {
 			c.Projects = append(c.Projects[:i], c.Projects[i+1:]...)
@@ -174,12 +187,31 @@ func (c *ProjectConfig) Delete(identifier string) bool {
 	return false
 }
 
-func (c ProjectConfig) summary() string {
-	summary := strings.Join(c.Projects, ", ")
-	if c.Approve {
-		summary += ", approved without review"
+// Approves reports whether the project's answers go to the VM without the
+// human's review.
+func (c ProjectConfig) Approves(identifier string) bool {
+	return slices.Contains(c.Approved, identifier)
+}
+
+// SetApproved approves a pinned project, or takes its approval off.
+func (c *ProjectConfig) SetApproved(identifier string, approved bool) {
+	c.Approved = slices.DeleteFunc(c.Approved, func(p string) bool { return p == identifier })
+	if approved {
+		c.Approved = append(c.Approved, identifier)
+		sort.Strings(c.Approved)
 	}
-	return summary
+}
+
+// summary is the projects in order, each with its approval, so that two
+// configs that say the same read the same.
+func (c ProjectConfig) summary() string {
+	projects := slices.Sorted(slices.Values(c.Projects))
+	for i, identifier := range projects {
+		if c.Approves(identifier) {
+			projects[i] += " (read without review)"
+		}
+	}
+	return strings.Join(projects, ", ")
 }
 
 // VerifyPinned returns the synced config only when it matches the host pin.
@@ -192,10 +224,7 @@ func VerifyPinned(homeDir, projectHash string, synced ProjectConfig) (ProjectCon
 	if !ok {
 		return ProjectConfig{}, errors.New("Redmine is configured in .isotty/redmine.yaml but not pinned on this host; run `isotty host redmine add` here for each project to accept it")
 	}
-	sort.Strings(pinned.Projects)
-	sortedSynced := append([]string(nil), synced.Projects...)
-	sort.Strings(sortedSynced)
-	if strings.Join(pinned.Projects, "\n") != strings.Join(sortedSynced, "\n") || pinned.Approve != synced.Approve {
+	if pinned.summary() != synced.summary() {
 		return ProjectConfig{}, fmt.Errorf(
 			".isotty/redmine.yaml (%s) differs from the projects pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Review it, then run `isotty host redmine add` or `remove` to accept the change",
 			synced.summary(), pinned.summary(),
