@@ -3,6 +3,8 @@ package browser
 import (
 	"strings"
 	"testing"
+
+	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 )
 
 func TestSetupCommand(t *testing.T) {
@@ -15,7 +17,7 @@ func TestSetupCommand(t *testing.T) {
 	if strings.Contains(SetupCommand(nil), "SKILL.md") {
 		t.Fatal("SetupCommand() should not install the skill without an agent")
 	}
-	for _, rendered := range []string{render(clientScript), render(skill)} {
+	for _, rendered := range []string{gateway.AtPort(clientScript), gateway.AtPort(skill)} {
 		if !strings.Contains(rendered, "ws://127.0.0.1:61001/browser/devtools") || strings.Contains(rendered, "__ISOTTY_") {
 			t.Fatalf("not substituted:\n%s", rendered)
 		}

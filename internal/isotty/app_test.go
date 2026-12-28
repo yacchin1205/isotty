@@ -104,6 +104,11 @@ func TestGatewayHandlerServesTheOpenerAndWakes(t *testing.T) {
 	if rec.Code == http.StatusNotFound {
 		t.Fatal("/open must be served")
 	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/dir/status", nil))
+	if rec.Code != http.StatusNotFound || rec.Header().Get("Content-Type") != "application/json" || !strings.Contains(rec.Body.String(), "the host serves nothing at /dir for this project now") {
+		t.Fatalf("a service that is not served = %d %q", rec.Code, rec.Body.String())
+	}
 }
 
 func TestAddOpecoForwardUsesTheProjectPort(t *testing.T) {

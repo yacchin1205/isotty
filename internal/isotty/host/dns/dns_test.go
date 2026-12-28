@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
 
@@ -438,7 +439,7 @@ func TestSetupCommand(t *testing.T) {
 			t.Errorf("SetupCommand() lacks %q", want)
 		}
 	}
-	if strings.Contains(render(clientScript), "__ISOTTY_GATEWAY_PORT__") {
+	if strings.Contains(gateway.AtPort(clientScript), "__ISOTTY_GATEWAY_PORT__") {
 		t.Error("the client script keeps the port placeholder")
 	}
 }

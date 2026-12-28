@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
 
@@ -301,7 +302,7 @@ func TestSetupCommand(t *testing.T) {
 	if strings.Contains(SetupCommand(nil), "SKILL.md") {
 		t.Fatal("SetupCommand() should not install the skill without an agent")
 	}
-	if rendered := render(clientScript); !strings.Contains(rendered, "'127.0.0.1:61001'") || strings.Contains(rendered, "__ISOTTY_") {
+	if rendered := gateway.AtPort(clientScript); !strings.Contains(rendered, "'127.0.0.1:61001'") || strings.Contains(rendered, "__ISOTTY_") {
 		t.Fatalf("rendered client script not substituted:\n%s", rendered)
 	}
 }

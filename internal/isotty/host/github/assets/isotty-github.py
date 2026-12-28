@@ -15,20 +15,17 @@ import os
 import re
 import subprocess
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 import zipfile
 
 RELAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/github'
 API = RELAY + '/api'
 GIT_BASE = RELAY + '/git/'
+NAME = 'isotty-github'
+HOST = 'the GitHub relay at ' + RELAY
+KEEP = 'Keep your commits and text under /workspace, retry once the host is back, and tell the human.'
 
-UNREACHABLE = (
-    'isotty-github: the GitHub relay at {relay} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Keep your commits and text under /workspace, retry once the host is back, and tell the human.'
-)
+# __ISOTTY_CLIENT__
 
 REMOTE_PATTERNS = [
     re.compile(r'^https://(?:[^@/]+@)?github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$'),
@@ -38,40 +35,19 @@ REMOTE_PATTERNS = [
 
 
 def api(method, path, params=None, body=None, accept=None, raw=False):
-    url = API + path
-    if params:
-        url += '?' + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
-    data = None
-    headers = {}
-    if body is not None:
-        data = json.dumps(body).encode()
-        headers['content-type'] = 'application/json'
-    if accept:
-        headers['accept'] = accept
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=300) as res:
-            content = res.read()
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-github: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+    headers = {'accept': accept} if accept else None
+    content, _ = fetch(method, API + path, params=params, body=body, headers=headers, timeout=300, describe=github_refusal)
     if raw:
         return content
     return json.loads(content) if content else None
 
 
-def describe_http_error(e):
-    content = e.read()
-    if e.headers.get_content_type() == 'application/json':
-        payload = json.loads(content)
-        # The relay answers {"error": ...}; GitHub answers {"message": ..., "errors": [...]}.
-        if 'error' in payload:
-            return payload['error']
+def github_refusal(code, payload):
+    """GitHub's refusal, which the relay hands on: {"message": ..., "errors": [...]}."""
+    if isinstance(payload, dict) and 'error' not in payload:
         message = payload.get('message', '')
         details = '; '.join(err.get('message') or f"{err.get('field')} {err.get('code')}" for err in payload.get('errors', []))
-        return f"GitHub answered {e.code}: {message}" + (f" ({details})" if details else '')
-    return f"HTTP {e.code}: {content.decode(errors='replace').strip()}"
+        return f"GitHub answered {code}: {message}" + (f" ({details})" if details else '')
 
 
 def git(*args, check=True):
@@ -127,14 +103,7 @@ def cmd_git(command, git_args):
 # --- status -------------------------------------------------------------------
 
 def cmd_status(args):
-    url = RELAY + '/status'
-    try:
-        with urllib.request.urlopen(url, timeout=30) as res:
-            status = json.load(res)
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-github: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+    status = ask('GET', RELAY + '/status', timeout=30)
     print('GitHub is reachable through the isotty relay. Repositories this VM may use:')
     for repo in sorted(status['repos']):
         print(f"  {repo}\t{status['repos'][repo]}")
@@ -380,18 +349,14 @@ def cmd_run_cancel(args):
 
 def optional(path):
     """GET that reports 404 (not configured) and 403 (GitHub's reason, e.g. plan limits) instead of failing."""
-    req = urllib.request.Request(API + path)
     try:
-        with urllib.request.urlopen(req, timeout=60) as res:
-            return json.load(res), None
-    except urllib.error.HTTPError as e:
+        return ask('GET', API + path, describe=github_refusal), None
+    except Refused as e:
         if e.code == 404:
             return None, 'none'
         if e.code == 403:
-            return None, describe_http_error(e)
-        raise SystemExit('isotty-github: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+            return None, e.message
+        raise
 
 
 def cmd_repo_view(args):
@@ -812,4 +777,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

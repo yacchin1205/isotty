@@ -15,18 +15,13 @@ import os
 import re
 import sys
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 
 GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/xcode'
 OUT_DIR = '/tmp/isotty-xcode'
-
-UNREACHABLE = (
-    'isotty-xcode: the Xcode gateway at {gateway} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Keep your work under /workspace, retry once the host is back, and tell the human.'
-)
+NAME = 'isotty-xcode'
+HOST = 'the Xcode gateway at ' + GATEWAY
+KEEP = 'Keep your work under /workspace, retry once the host is back, and tell the human.'
 
 # What of a log is printed: xcodebuild's errors and warnings, test results,
 # and the last lines. The whole log is in the file printed at the end.
@@ -37,15 +32,12 @@ NOTABLE = re.compile(r'(^\S[^\n]*\b(error|warning): |\*\* .* (SUCCEEDED|FAILED) 
 TAIL = 30
 
 
+# __ISOTTY_CLIENT__
+
+
 def request(method, path, body=None):
-    data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(GATEWAY + path, data=data, method=method, headers={'Content-Type': 'application/json'})
-    try:
-        return urllib.request.urlopen(req, timeout=4 * 3600)
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-xcode: ' + json.load(e)['error'])
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(gateway=GATEWAY, reason=e.reason))
+    # A build or a test run answers line by line, for hours at most.
+    return connect(method, GATEWAY + path, body=body, timeout=4 * 3600)
 
 
 def get(path):
@@ -249,4 +241,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

@@ -11,7 +11,9 @@ import (
 )
 
 //go:embed assets/isotty-notes.py
-var notesClientScript string
+var notesClientFile string
+
+var notesClientScript = gateway.Client(notesClientFile)
 
 //go:embed assets/SKILL.md
 var notesSkill string

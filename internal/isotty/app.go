@@ -1035,6 +1035,16 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 		return record(event)
 	})))
 	services = append(services, "wake")
+	// A relay answers a path of its own it does not know in the same
+	// plain words the mux would use here, so the VM could not tell a
+	// service the host does not serve from a request a relay did not
+	// understand unless the gateway says it in words of its own.
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		service, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		json.NewEncoder(w).Encode(map[string]string{"error": fmt.Sprintf("the host serves nothing at /%s for this project now; ask the human to look at `isotty daemon status` on the host", service)})
+	})
 	return mux, services, nil
 }
 

@@ -16,45 +16,23 @@ comes back.
 import argparse
 import json
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
 
 RELAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/dir'
-
-UNREACHABLE = (
-    'isotty-dir: the relay at {relay} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Retry once the host is back, and tell the human.'
-)
+NAME = 'isotty-dir'
+HOST = 'the relay at ' + RELAY
+KEEP = 'Retry once the host is back, and tell the human.'
 
 # A read may wait this long on the host for the human's review.
 REVIEW_WAIT = 600
 
+# __ISOTTY_CLIENT__
+
 
 def api(path, params=None, raw=False):
-    url = RELAY + path
-    if params:
-        url += '?' + urllib.parse.urlencode(params)
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=REVIEW_WAIT + 60) as res:
-            content = res.read()
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-dir: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+    content, _ = fetch('GET', RELAY + path, params=params, timeout=REVIEW_WAIT + 60)
     if raw:
         return content
     return json.loads(content)
-
-
-def describe_http_error(e):
-    content = e.read()
-    if e.headers.get_content_type() == 'application/json':
-        error = json.loads(content).get('error')
-        if isinstance(error, str):
-            return error
-    return f"HTTP {e.code}: {content.decode(errors='replace').strip()}"
 
 
 def cmd_status(_args):
@@ -98,4 +76,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

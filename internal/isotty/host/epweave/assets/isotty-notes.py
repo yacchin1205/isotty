@@ -6,39 +6,18 @@ the host is awake and online. Writes are not queued: a failed write did not
 happen.
 """
 import argparse
-import json
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
 
 GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/epweave'
+NAME = 'isotty-notes'
+HOST = 'the ep_weave gateway at ' + GATEWAY
+KEEP = 'Keep the note as a Markdown file under /workspace, retry once the host is back, and tell the human.'
 
-UNREACHABLE = (
-    'isotty-notes: the ep_weave gateway at {gateway} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; writes are not queued. '
-    'Keep the note as a Markdown file under /workspace, retry once the host is back, and tell the human.'
-)
+# __ISOTTY_CLIENT__
 
 
 def call(method, path, params=None, body=None):
-    url = GATEWAY + path
-    if params:
-        url += '?' + urllib.parse.urlencode(params)
-    data = None
-    headers = {}
-    if body is not None:
-        data = json.dumps(body).encode()
-        headers['content-type'] = 'application/json'
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=120) as res:
-            return json.load(res)
-    except urllib.error.HTTPError as e:
-        # The gateway always answers errors as {"error": ...}.
-        raise SystemExit('isotty-notes: ' + json.load(e)['error'])
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(gateway=GATEWAY, reason=e.reason))
+    return ask(method, GATEWAY + path, params=params, body=body, timeout=120)
 
 
 def cmd_status(args):
@@ -109,4 +88,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

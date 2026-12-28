@@ -18,10 +18,11 @@ import re
 import shlex
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 
 GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/wake'
+NAME = 'isotty-wake'
+HOST = 'the wake gateway at ' + GATEWAY
+KEEP = 'Ask again once the host is back, or tell the human rather than wait.'
 IDLE_STATE = '__ISOTTY_IDLE_STATE__'
 IDLE_CONFIG = '__ISOTTY_IDLE_CONFIG__'
 WORKSPACE = '/workspace'
@@ -30,6 +31,8 @@ BROWSER = '__ISOTTY_OPEN_CLIENT__'
 # deliver's exit status for a conversation that still has work.
 BUSY = 75
 UNITS = {'s': 1, 'm': 60, 'h': 3600, 'd': 86400}
+
+# __ISOTTY_CLIENT__
 
 
 def parse_after(text):
@@ -75,18 +78,7 @@ def own_session():
 
 
 def call(method, path, body=None):
-    data = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request(GATEWAY + path, data=data, method=method, headers={'Content-Type': 'application/json'})
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            body = response.read()
-            return json.loads(body) if body else None
-    except urllib.error.HTTPError as e:
-        raise SystemExit(f'isotty-wake: {json.load(e).get("error", e.reason)}')
-    except urllib.error.URLError as e:
-        raise SystemExit(f'isotty-wake: the host is not reachable ({e.reason}); '
-                         'it is asleep or offline, or its isotty daemon is not running, and nothing is queued. '
-                         'Ask again once the host is back, or tell the human rather than wait')
+    return ask(method, GATEWAY + path, body=body, timeout=30)
 
 
 def idle_stop_seconds():
@@ -319,4 +311,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

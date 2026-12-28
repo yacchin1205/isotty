@@ -3,7 +3,6 @@ package extcommand
 import (
 	_ "embed"
 	"errors"
-	"strconv"
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
@@ -66,7 +65,7 @@ func SetupCommand(cfg Config, agents []string) (string, error) {
 		parts = append(parts, `rm -rf "$HOME"/`+dir+"/"+Prefix+"*")
 	}
 	parts = append(parts,
-		gateway.WriteFileCommand(ClientPath, render(clientScript), true),
+		gateway.WriteFileCommand(ClientPath, gateway.AtPort(clientScript), true),
 		"sudo chmod 755 "+ClientPath,
 	)
 	parts = append(parts, gateway.KeepaliveCommands()...)
@@ -83,8 +82,4 @@ func SetupCommand(cfg Config, agents []string) (string, error) {
 		parts = append(parts, gateway.SkillCommands(dirs, Prefix+name, skill)...)
 	}
 	return strings.Join(parts, " && "), nil
-}
-
-func render(template string) string {
-	return strings.ReplaceAll(template, "__ISOTTY_GATEWAY_PORT__", strconv.Itoa(gateway.VMPort))
 }

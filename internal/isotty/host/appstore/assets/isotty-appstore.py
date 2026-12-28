@@ -16,17 +16,12 @@ it comes back.
 import argparse
 import json
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 
 RELAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/appstore'
-
-UNREACHABLE = (
-    'isotty-appstore: the relay at {relay} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Retry once the host is back, and tell the human.'
-)
+NAME = 'isotty-appstore'
+HOST = 'the relay at ' + RELAY
+KEEP = 'Retry once the host is back, and tell the human.'
 
 PLATFORMS = ['ios', 'macos', 'tvos', 'visionos']
 
@@ -34,27 +29,11 @@ PLATFORMS = ['ios', 'macos', 'tvos', 'visionos']
 # A read may wait this long on the host for the human's review.
 REVIEW_WAIT = 600
 
+# __ISOTTY_CLIENT__
+
 
 def api(path, params=None):
-    url = RELAY + path
-    if params:
-        url += '?' + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=REVIEW_WAIT + 60) as res:
-            return json.loads(res.read())
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-appstore: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
-
-
-def describe_http_error(e):
-    content = e.read()
-    if e.headers.get_content_type() == 'application/json':
-        error = json.loads(content).get('error')
-        if isinstance(error, str):
-            return error
-    return f"HTTP {e.code}: {content.decode(errors='replace').strip()}"
+    return ask('GET', RELAY + path, params=params, timeout=REVIEW_WAIT + 60)
 
 
 def apps():
@@ -232,4 +211,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

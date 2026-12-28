@@ -2,7 +2,6 @@ package dir
 
 import (
 	_ "embed"
-	"strconv"
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
@@ -11,7 +10,9 @@ import (
 )
 
 //go:embed assets/isotty-dir.py
-var clientScript string
+var clientFile string
+
+var clientScript = gateway.Client(clientFile)
 
 //go:embed assets/SKILL.md
 var skill string
@@ -27,14 +28,10 @@ const (
 func SetupCommand(agents []string) string {
 	parts := []string{
 		"set -euo pipefail",
-		gateway.WriteFileCommand(ClientPath, render(clientScript), true),
+		gateway.WriteFileCommand(ClientPath, gateway.AtPort(clientScript), true),
 		"sudo chmod 755 " + ClientPath,
 	}
 	parts = append(parts, gateway.KeepaliveCommands()...)
-	parts = append(parts, gateway.SkillCommands(runtimecfg.AgentSkillDirs(agents), SkillName, review.RenderSkill(render(skill)))...)
+	parts = append(parts, gateway.SkillCommands(runtimecfg.AgentSkillDirs(agents), SkillName, review.RenderSkill(gateway.AtPort(skill)))...)
 	return strings.Join(parts, " && ")
-}
-
-func render(template string) string {
-	return strings.ReplaceAll(template, "__ISOTTY_GATEWAY_PORT__", strconv.Itoa(gateway.VMPort))
 }
