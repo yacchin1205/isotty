@@ -7,26 +7,7 @@ import (
 	"io"
 
 	"github.com/yazawa/isotty/internal/isotty/host/aws"
-	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
-
-// LoadAWSProjectConfig returns the synced project config once it has been
-// checked against the pin this host recorded at `isotty host aws enable`,
-// or nil when the project has not enabled AWS.
-func LoadAWSProjectConfig(projectPath, projectHash, homeDir string) (*aws.ProjectConfig, error) {
-	synced, enabled, err := aws.LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := aws.VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
 
 func runAWS(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -67,9 +48,6 @@ role and the profile.
 `+awsGuide)
 	}
 	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
 		return err
 	}
 	if fs.NArg() != 0 || *roleARN == "" {
@@ -138,6 +116,7 @@ func runAWSDisable(projectPath, projectHash, homeDir string, args []string, stdo
 		return err
 	}
 	fmt.Fprintln(stdout, "Disabled AWS for this project. The role itself is left as it is in AWS.")
+	fmt.Fprintln(stdout, takesEffect)
 	return nil
 }
 
@@ -150,7 +129,7 @@ func runAWSShow(projectPath, projectHash, homeDir string, args []string, stdout,
 	if fs.NArg() != 0 {
 		return errors.New("host aws show does not accept arguments")
 	}
-	cfg, err := LoadAWSProjectConfig(projectPath, projectHash, homeDir)
+	cfg, err := aws.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}
@@ -166,6 +145,6 @@ func runAWSShow(projectPath, projectHash, homeDir string, args []string, stdout,
 	fmt.Fprintf(stdout, "account: %s\n", cfg.Account())
 	fmt.Fprintf(stdout, "profile: %s\n", describeProfile(host))
 	fmt.Fprintf(stdout, "session: %s\n", aws.SessionName(projectHash))
-	fmt.Fprintf(stdout, "pinned: %s\n", pin.Path(homeDir, projectHash, aws.PinKind))
+	fmt.Fprintf(stdout, "pinned: %s\n", aws.File.PinPath(homeDir, projectHash))
 	return nil
 }

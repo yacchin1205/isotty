@@ -41,7 +41,7 @@ func TestHostBrowserNamesTheOriginsTheAgentMayOperate(t *testing.T) {
 	if err != nil || !strings.Contains(out, "the agent acts as you") || !strings.Contains(out, "  http://localhost:5173\n  https://review.example.dev\n") || !strings.Contains(out, "Run `isotty up`") {
 		t.Fatalf("add: %v\n%s", err, out)
 	}
-	if cfg, err := browser.LoadPinned(project, "abc123", home); err != nil || cfg == nil || len(cfg.Origins) != 2 {
+	if cfg, err := browser.File.LoadPinned(project, "abc123", home); err != nil || cfg == nil || len(cfg.Origins) != 2 {
 		t.Fatalf("pinned: %v, %v", cfg, err)
 	}
 	if out, err := run("show"); err != nil || !strings.Contains(out, "  https://review.example.dev\n") {
@@ -56,7 +56,7 @@ func TestHostBrowserNamesTheOriginsTheAgentMayOperate(t *testing.T) {
 	if out, err := run("clear"); err != nil || !strings.Contains(out, "No origin is named for this project any more.") {
 		t.Fatalf("clear: %v\n%s", err, out)
 	}
-	if cfg, err := browser.LoadPinned(project, "abc123", home); err != nil || cfg != nil {
+	if cfg, err := browser.File.LoadPinned(project, "abc123", home); err != nil || cfg != nil {
 		t.Fatalf("after clear: %v, %v", cfg, err)
 	}
 	if out, err := run("add", "--help"); err != nil || !strings.Contains(out, "usage: isotty host browser add <origin>...") || !strings.Contains(out, "the agent acts as you") {

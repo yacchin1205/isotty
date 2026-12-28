@@ -55,9 +55,6 @@ replaces the token, which is what to do when it expires.
 `)
 	}
 	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
 		return err
 	}
 	if fs.NArg() != 0 {

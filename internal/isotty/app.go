@@ -72,7 +72,16 @@ func NewApp() *App {
 	}
 }
 
+// Run runs the command. A command asked for its help has printed it, and
+// that is no failure, whichever command it is.
 func (a *App) Run(args []string) error {
+	if err := a.run(args); !errors.Is(err, flag.ErrHelp) {
+		return err
+	}
+	return nil
+}
+
+func (a *App) run(args []string) error {
 	if len(args) == 0 {
 		a.printUsage()
 		return nil

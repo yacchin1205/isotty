@@ -16,6 +16,44 @@ type specs []string
 func (s *specs) String() string     { return strings.Join(*s, ",") }
 func (s *specs) Set(v string) error { *s = append(*s, v); return nil }
 
+// takesEffect is said after a change that takes something from the VM: the
+// daemon goes on serving what it read until `up` has it read the project
+// again.
+const takesEffect = "Run `isotty up` for the change to take effect."
+
+// parseAnywhere parses a command's flags wherever they stand among its
+// arguments, since `add notes ~/notes --approve` reads as naturally as the
+// other order, and returns the arguments. What follows `--` is arguments
+// alone, as it is to every command: a name that begins with a dash is
+// given so.
+func parseAnywhere(fs *flag.FlagSet, args []string) (rest []string, err error) {
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, err
+		}
+		// Parse stops at an argument, or past a `--`, which is then the
+		// last it took.
+		if taken := len(args) - fs.NArg(); taken > 0 && args[taken-1] == "--" {
+			return append(rest, fs.Args()...), nil
+		}
+		if fs.NArg() == 0 {
+			return rest, nil
+		}
+		rest, args = append(rest, fs.Arg(0)), fs.Args()[1:]
+	}
+}
+
+// parseFlags reads the flags of `isotty host <command> <name>`.
+func parseFlags(command, name string, args []string, stderr io.Writer, define func(*flag.FlagSet)) (*flag.FlagSet, error) {
+	fs := flag.NewFlagSet("host "+command+" "+name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	define(fs)
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	return fs, nil
+}
+
 // repoPins is the `isotty host <forge> add|remove|clear|show` command for
 // one forge: the list handling is shared, the forge supplies how a remote
 // resolves to a repository, how a repository is checked before pinning and
@@ -86,20 +124,15 @@ func (p repoPins) remoteFlag(fs *flag.FlagSet, remotes *specs, usage string) {
 	}
 }
 
-func (p repoPins) parse(name string, args []string, stderr io.Writer, define func(*flag.FlagSet)) (bool, error) {
-	fs := flag.NewFlagSet("host "+p.kind.Name+" "+name, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	define(fs)
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return false, nil
-		}
-		return false, err
+func (p repoPins) parse(name string, args []string, stderr io.Writer, define func(*flag.FlagSet)) error {
+	fs, err := parseFlags(p.kind.Name, name, args, stderr, define)
+	if err != nil {
+		return err
 	}
 	if fs.NArg() != 0 {
-		return false, fmt.Errorf("host %s %s does not accept arguments", p.kind.Name, name)
+		return fmt.Errorf("host %s %s does not accept arguments", p.kind.Name, name)
 	}
-	return true, nil
+	return nil
 }
 
 // add pins the named repositories at the level of --allow, each checked
@@ -108,12 +141,12 @@ func (p repoPins) parse(name string, args []string, stderr io.Writer, define fun
 func (p repoPins) add(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	var remotes, repos specs
 	var allow string
-	ok, err := p.parse("add", args, stderr, func(fs *flag.FlagSet) {
+	err := p.parse("add", args, stderr, func(fs *flag.FlagSet) {
 		p.remoteFlag(fs, &remotes, "remote of the project whose repository to pin (repeatable)")
 		fs.Var(&repos, "repo", "repository to pin (repeatable)")
 		fs.StringVar(&allow, "allow", string(forge.AccessRead), "what the VM may do there: read, comment, write or admin")
 	})
-	if err != nil || !ok {
+	if err != nil {
 		return err
 	}
 	access := forge.Access(allow)
@@ -124,7 +157,7 @@ func (p repoPins) add(projectPath, projectHash, homeDir string, args []string, s
 	if err != nil {
 		return err
 	}
-	cfg, err := p.kind.LoadPin(homeDir, projectHash)
+	cfg, err := p.kind.File().LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -136,7 +169,7 @@ func (p repoPins) add(projectPath, projectHash, homeDir string, args []string, s
 		cfg.Put(name, access)
 		fmt.Fprintf(stdout, "Pinned %s: %s\n", name, access)
 	}
-	if err := p.kind.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := p.kind.File().Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "The VM may reach:")
@@ -147,30 +180,36 @@ func (p repoPins) add(projectPath, projectHash, homeDir string, args []string, s
 
 func (p repoPins) remove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	var remotes, repos specs
-	ok, err := p.parse("remove", args, stderr, func(fs *flag.FlagSet) {
+	err := p.parse("remove", args, stderr, func(fs *flag.FlagSet) {
 		p.remoteFlag(fs, &remotes, "remote of the project whose repository to remove (repeatable)")
 		fs.Var(&repos, "repo", "repository to remove (repeatable)")
 	})
-	if err != nil || !ok {
+	if err != nil {
 		return err
 	}
 	found, err := p.repoFlags(projectPath, remotes, repos)
 	if err != nil {
 		return err
 	}
-	cfg, err := p.kind.LoadPin(homeDir, projectHash)
+	cfg, err := p.kind.File().LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
+	// Every repository is checked before any is removed: nothing is said
+	// done that a later one's refusal leaves undone.
 	for _, repo := range found {
-		if !cfg.Delete(repo) {
+		if _, pinned := cfg.Access(repo); !pinned {
 			return fmt.Errorf("repository %s is not pinned for this project", repo)
 		}
+	}
+	for _, repo := range found {
+		cfg.Delete(repo)
 		fmt.Fprintf(stdout, "Removed %s\n", repo)
 	}
-	if err := p.kind.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := p.kind.File().Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
+	fmt.Fprintln(stdout, takesEffect)
 	if len(cfg.Repos) == 0 {
 		fmt.Fprintln(stdout, "No repository is pinned for this project any more.")
 	}
@@ -178,23 +217,24 @@ func (p repoPins) remove(projectPath, projectHash, homeDir string, args []string
 }
 
 func (p repoPins) clear(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	ok, err := p.parse("clear", args, stderr, func(*flag.FlagSet) {})
-	if err != nil || !ok {
+	err := p.parse("clear", args, stderr, func(*flag.FlagSet) {})
+	if err != nil {
 		return err
 	}
-	if err := p.kind.Save(projectPath, projectHash, homeDir, forge.ProjectConfig{}); err != nil {
+	if err := p.kind.File().Save(projectPath, projectHash, homeDir, forge.ProjectConfig{}); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "Removed every pinned repository.")
+	fmt.Fprintln(stdout, takesEffect)
 	return nil
 }
 
 func (p repoPins) show(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	ok, err := p.parse("show", args, stderr, func(*flag.FlagSet) {})
-	if err != nil || !ok {
+	err := p.parse("show", args, stderr, func(*flag.FlagSet) {})
+	if err != nil {
 		return err
 	}
-	cfg, err := p.kind.LoadPinned(projectPath, projectHash, homeDir)
+	cfg, err := p.kind.File().LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}
@@ -208,7 +248,7 @@ func (p repoPins) show(projectPath, projectHash, homeDir string, args []string, 
 	}
 	fmt.Fprintln(stdout, "repos:")
 	printRepos(stdout, *cfg)
-	fmt.Fprintf(stdout, "pinned: %s\n", p.kind.PinPath(homeDir, projectHash))
+	fmt.Fprintf(stdout, "pinned: %s\n", p.kind.File().PinPath(homeDir, projectHash))
 	fmt.Fprintf(stdout, "credential: %s\n", credential)
 	return nil
 }

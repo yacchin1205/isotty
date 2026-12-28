@@ -69,10 +69,6 @@ func CredentialPath(homeDir, clientID string) string {
 	return filepath.Join(CredentialDir(homeDir), clientID+".yaml")
 }
 
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", "gas.yaml")
-}
-
 // ReadClient parses a client_secret JSON file. It must not be inside the
 // project, which is synced into the VM.
 func ReadClient(projectPath, path string) (Client, error) {
@@ -186,57 +182,6 @@ func LoadCredentials(homeDir string, cfg ProjectConfig) (map[string]Credential, 
 		}
 	}
 	return creds, nil
-}
-
-// LoadProjectConfig reports enabled=false when the project has no Apps Script config.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	cfg, err := ParseProjectConfig(data)
-	if err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func ParseProjectConfig(data []byte) (ProjectConfig, error) {
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, err
-	}
-	if err := cfg.validate(); err != nil {
-		return ProjectConfig{}, err
-	}
-	return cfg, nil
-}
-
-func SaveProjectConfig(projectPath string, cfg ProjectConfig) error {
-	if err := cfg.validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal gas config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create gas config directory: %w", err)
-	}
-	return os.WriteFile(path, data, 0o644)
-}
-
-// RemoveProjectConfig is what an empty list means: no config at all.
-func RemoveProjectConfig(projectPath string) error {
-	if err := os.Remove(ProjectConfigPath(projectPath)); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("remove %s: %w", ProjectConfigPath(projectPath), err)
-	}
-	return nil
 }
 
 func (c ProjectConfig) validate() error {

@@ -19,11 +19,11 @@ import (
 const testRole = "arn:aws:iam::123456789012:role/isotty-agent"
 
 func TestProjectConfig(t *testing.T) {
-	cfg, err := ParseProjectConfig([]byte("role_arn: " + testRole + "\n"))
+	cfg, err := File.Parse([]byte("role_arn: " + testRole + "\n"))
 	if err != nil || cfg.Account() != "123456789012" {
 		t.Fatal(cfg, err)
 	}
-	if cfg, err := ParseProjectConfig([]byte("role_arn: arn:aws-cn:iam::123456789012:role/path/to/agent\n")); err != nil || cfg.Account() != "123456789012" {
+	if cfg, err := File.Parse([]byte("role_arn: arn:aws-cn:iam::123456789012:role/path/to/agent\n")); err != nil || cfg.Account() != "123456789012" {
 		t.Fatal(cfg, err)
 	}
 	for _, bad := range []string{
@@ -32,8 +32,8 @@ func TestProjectConfig(t *testing.T) {
 		"role_arn: " + testRole + "\nprofile: admin\n",
 		"{}\n",
 	} {
-		if _, err := ParseProjectConfig([]byte(bad)); err == nil {
-			t.Fatalf("ParseProjectConfig(%q) should fail", bad)
+		if _, err := File.Parse([]byte(bad)); err == nil {
+			t.Fatalf("File.Parse(%q) should fail", bad)
 		}
 	}
 	if err := (HostConfig{Profile: "a b"}).Validate(); err == nil {
@@ -48,24 +48,24 @@ func TestSaveKeepsTheProfileOffTheSyncedFile(t *testing.T) {
 	if err := Save(project, "abc", home, ProjectConfig{RoleARN: testRole}, HostConfig{Profile: "admin"}); err != nil {
 		t.Fatal(err)
 	}
-	synced, _ := os.ReadFile(ProjectConfigPath(project))
+	synced, _ := os.ReadFile(File.Path(project))
 	if strings.Contains(string(synced), "admin") {
 		t.Fatalf("the profile is in the synced file:\n%s", synced)
 	}
 	if host, err := LoadHostConfig(home, "abc"); err != nil || host.Profile != "admin" {
 		t.Fatal(host, err)
 	}
-	cfg, _, _ := LoadProjectConfig(project)
-	if _, err := VerifyPinned(home, "abc", cfg); err != nil {
+	cfg, _, _ := File.Load(project)
+	if _, err := File.Verify(home, "abc", cfg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyPinned(home, "abc", ProjectConfig{RoleARN: "arn:aws:iam::123456789012:role/admin"}); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
+	if _, err := File.Verify(home, "abc", ProjectConfig{RoleARN: "arn:aws:iam::123456789012:role/admin"}); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
 		t.Fatalf("a swapped role: %v", err)
 	}
 	if err := Remove(project, "abc", home); err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{ProjectConfigPath(project), HostConfigPath(home, "abc"), pin.Path(home, "abc", PinKind)} {
+	for _, path := range []string{File.Path(project), HostConfigPath(home, "abc"), pin.Path(home, "abc", PinKind)} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Fatalf("%s was kept: %v", path, err)
 		}

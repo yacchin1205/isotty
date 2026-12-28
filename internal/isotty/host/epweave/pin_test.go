@@ -11,29 +11,29 @@ func TestVerifyPinned(t *testing.T) {
 	home := t.TempDir()
 	synced := ProjectConfig{Prefixes: []string{"isotty", "common"}}
 
-	if _, err := VerifyPinned(home, "abc", synced); err == nil || !strings.Contains(err.Error(), "not pinned") {
+	if _, err := File.Verify(home, "abc", synced); err == nil || !strings.Contains(err.Error(), "not pinned") {
 		t.Fatalf("unpinned error = %v", err)
 	}
 
 	if err := pin.Save(home, "abc", PinKind, synced); err != nil {
 		t.Fatalf("pin.Save() error = %v", err)
 	}
-	if got, err := VerifyPinned(home, "abc", synced); err != nil || strings.Join(got.Prefixes, ",") != "isotty,common" {
-		t.Fatalf("VerifyPinned() = %#v, %v", got, err)
+	if got, err := File.Verify(home, "abc", synced); err != nil || strings.Join(got.Prefixes, ",") != "isotty,common" {
+		t.Fatalf("File.Verify() = %#v, %v", got, err)
 	}
 
 	// The same prefixes in another order are the same.
-	if _, err := VerifyPinned(home, "abc", ProjectConfig{Prefixes: []string{"common", "isotty"}}); err != nil {
+	if _, err := File.Verify(home, "abc", ProjectConfig{Prefixes: []string{"common", "isotty"}}); err != nil {
 		t.Fatalf("reordered prefixes error = %v", err)
 	}
-	if _, err := VerifyPinned(home, "abc", ProjectConfig{Prefixes: []string{"isotty", "common", "other"}}); err == nil || !strings.Contains(err.Error(), "differs from the prefixes pinned") {
+	if _, err := File.Verify(home, "abc", ProjectConfig{Prefixes: []string{"isotty", "common", "other"}}); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
 		t.Fatalf("tampered prefix error = %v", err)
 	}
 
 	if err := pin.Remove(home, "abc", PinKind); err != nil {
 		t.Fatalf("pin.Remove() error = %v", err)
 	}
-	if _, err := VerifyPinned(home, "abc", synced); err == nil || !strings.Contains(err.Error(), "not pinned") {
+	if _, err := File.Verify(home, "abc", synced); err == nil || !strings.Contains(err.Error(), "not pinned") {
 		t.Fatalf("error after remove = %v", err)
 	}
 	if err := pin.Remove(home, "abc", PinKind); err != nil {
@@ -46,8 +46,8 @@ func TestVerifyPinnedReadsThePinOfOnePrefix(t *testing.T) {
 	if err := pin.Save(home, "abc", PinKind, map[string]string{"prefix": "isotty"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyPinned(home, "abc", ProjectConfig{Prefixes: []string{"isotty"}}); err != nil {
-		t.Fatalf("VerifyPinned() error = %v", err)
+	if _, err := File.Verify(home, "abc", ProjectConfig{Prefixes: []string{"isotty"}}); err != nil {
+		t.Fatalf("File.Verify() error = %v", err)
 	}
 }
 

@@ -63,6 +63,14 @@ func ValidateBundle(bundle string) error {
 	return nil
 }
 
+// File is the project's setting of this kind and its pin.
+var File = pin.File[ProjectConfig]{
+	Kind:  pin.Kind{Name: Name, Title: "App Store Connect", Accept: "`isotty host appstore add` or `remove`"},
+	Check: ProjectConfig.validate,
+}
+
+func (c ProjectConfig) Empty() bool { return len(c.Apps) == 0 }
+
 func (c ProjectConfig) validate() error {
 	if err := ValidateProfile(c.Profile); err != nil {
 		return err
@@ -125,7 +133,7 @@ func (c *ProjectConfig) SetApproved(bundle string, approved bool) {
 	}
 }
 
-func (c ProjectConfig) summary() string {
+func (c ProjectConfig) Summary() string {
 	apps := make([]string, len(c.Apps))
 	for i, bundle := range c.Apps {
 		apps[i] = bundle
@@ -136,104 +144,9 @@ func (c ProjectConfig) summary() string {
 	return "profile " + c.Profile + ": " + strings.Join(apps, ", ")
 }
 
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", Name+".yaml")
-}
-
-// LoadProjectConfig reports enabled=false when the project names no app.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	if err := cfg.validate(); err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-// VerifyPinned returns the synced config only when it matches the host pin.
-func VerifyPinned(homeDir, projectHash string, synced ProjectConfig) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	ok, err := pin.Load(homeDir, projectHash, Name, &pinned)
-	if err != nil {
-		return ProjectConfig{}, err
-	}
-	if !ok {
-		return ProjectConfig{}, errors.New("apps are named in .isotty/appstore.yaml but not pinned on this host; run `isotty host appstore add` here for each to accept it")
-	}
-	if pinned.summary() != synced.summary() {
-		return ProjectConfig{}, fmt.Errorf(
-			".isotty/appstore.yaml (%s) differs from what is pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Review it, then run `isotty host appstore add` or `remove` to accept the change",
-			synced.summary(), pinned.summary(),
-		)
-	}
-	return synced, nil
-}
-
-// LoadPinned returns the synced project config once it has been checked
-// against the pin, or nil when the project names no app.
-func LoadPinned(projectPath, projectHash, homeDir string) (*ProjectConfig, error) {
-	synced, enabled, err := LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
-
-// LoadPin returns what this host has accepted so far, which add and remove
-// build on; the synced file may have been edited in the VM.
-func LoadPin(homeDir, projectHash string) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	if _, err := pin.Load(homeDir, projectHash, Name, &pinned); err != nil {
-		return ProjectConfig{}, err
-	}
-	return pinned, nil
-}
-
-func PinPath(homeDir, projectHash string) string {
-	return pin.Path(homeDir, projectHash, Name)
-}
-
-// Save writes the synced file and the pin together; an empty list is no
-// config at all.
-func Save(projectPath, projectHash, homeDir string, cfg ProjectConfig) error {
-	if len(cfg.Apps) == 0 {
-		if err := os.Remove(ProjectConfigPath(projectPath)); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove %s: %w", ProjectConfigPath(projectPath), err)
-		}
-		return pin.Remove(homeDir, projectHash, Name)
-	}
-	if err := cfg.validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal appstore config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return err
-	}
-	return pin.Save(homeDir, projectHash, Name, cfg)
+// Canonical puts the apps in order, and those approved.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	return ProjectConfig{Profile: c.Profile, Apps: slices.Sorted(slices.Values(c.Apps)), Approved: slices.Sorted(slices.Values(c.Approved))}
 }
 
 // HostConfig is an App Store Connect API key of the host, taken by

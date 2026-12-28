@@ -11,7 +11,7 @@ import (
 
 func TestGmailRemoveOfSeveralAccounts(t *testing.T) {
 	project, home := t.TempDir(), t.TempDir()
-	if err := gmail.Save(project, "hash", home, gmail.ProjectConfig{Accounts: []gmail.AccountConfig{
+	if err := gmail.File.Save(project, "hash", home, gmail.ProjectConfig{Accounts: []gmail.AccountConfig{
 		{Account: "me@example.com", Labels: []string{"a", "b"}, Approved: []string{"a", "b"}},
 		{Account: "work@example.com", Labels: []string{"a"}, Drafts: []string{"a"}},
 	}}); err != nil {
@@ -22,7 +22,7 @@ func TestGmailRemoveOfSeveralAccounts(t *testing.T) {
 	}
 	pinned := func() gmail.ProjectConfig {
 		t.Helper()
-		cfg, err := gmail.LoadPin(home, "hash")
+		cfg, err := gmail.File.LoadPin(home, "hash")
 		if err != nil {
 			t.Fatal(err)
 		}

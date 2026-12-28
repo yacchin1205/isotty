@@ -100,9 +100,9 @@ func (g *fakeGoogle) credentials() map[string]Credential {
 
 func TestParseProjectConfig(t *testing.T) {
 	entry := "  - id: " + testScript + "\n    client: " + testClientID + "\n    account: " + testAccount + "\n    scopes: [https://www.googleapis.com/auth/spreadsheets]\n"
-	cfg, err := ParseProjectConfig([]byte("scripts:\n" + entry))
+	cfg, err := File.Parse([]byte("scripts:\n" + entry))
 	if err != nil {
-		t.Fatalf("ParseProjectConfig() error = %v", err)
+		t.Fatalf("File.Parse() error = %v", err)
 	}
 	script, ok := cfg.Find(testScript)
 	if !ok || script.Client != testClientID {
@@ -125,8 +125,8 @@ func TestParseProjectConfig(t *testing.T) {
 		"scripts:\n" + entry + "    dev_mode: true\n",
 		"scripts:\n" + entry + entry,
 	} {
-		if _, err := ParseProjectConfig([]byte(bad)); err == nil {
-			t.Fatalf("ParseProjectConfig(%q) should fail", bad)
+		if _, err := File.Parse([]byte(bad)); err == nil {
+			t.Fatalf("File.Parse(%q) should fail", bad)
 		}
 	}
 
@@ -205,8 +205,8 @@ func TestCredentialFiles(t *testing.T) {
 func TestVerifyPinned(t *testing.T) {
 	home := t.TempDir()
 	synced := testConfig()
-	if _, err := VerifyPinned(home, "abc", synced); err == nil || !strings.Contains(err.Error(), "not pinned") {
-		t.Fatalf("VerifyPinned(no pin) error = %v", err)
+	if _, err := File.Verify(home, "abc", synced); err == nil || !strings.Contains(err.Error(), "not pinned") {
+		t.Fatalf("File.Verify(no pin) error = %v", err)
 	}
 	if err := pin.Save(home, "abc", PinKind, synced); err != nil {
 		t.Fatal(err)
@@ -214,8 +214,8 @@ func TestVerifyPinned(t *testing.T) {
 	reordered := testConfig()
 	reordered.Scripts[0], reordered.Scripts[1] = reordered.Scripts[1], reordered.Scripts[0]
 	reordered.Scripts[1].Scopes = []string{testScopes[1], testScopes[0]}
-	if _, err := VerifyPinned(home, "abc", reordered); err != nil {
-		t.Fatalf("VerifyPinned(same set) error = %v", err)
+	if _, err := File.Verify(home, "abc", reordered); err != nil {
+		t.Fatalf("File.Verify(same set) error = %v", err)
 	}
 	for name, change := range map[string]func(*ProjectConfig){
 		"scope": func(c *ProjectConfig) { c.Scripts[0].Scopes = append(c.Scripts[0].Scopes, "https://mail.google.com/") },
@@ -228,8 +228,8 @@ func TestVerifyPinned(t *testing.T) {
 	} {
 		changed := testConfig()
 		change(&changed)
-		if _, err := VerifyPinned(home, "abc", changed); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
-			t.Fatalf("VerifyPinned(changed %s) error = %v", name, err)
+		if _, err := File.Verify(home, "abc", changed); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
+			t.Fatalf("File.Verify(changed %s) error = %v", name, err)
 		}
 	}
 }

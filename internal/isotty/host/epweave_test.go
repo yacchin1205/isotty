@@ -2,6 +2,7 @@ package host
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 
@@ -21,11 +22,11 @@ func TestEpweaveAddRemoveClear(t *testing.T) {
 	if err := run("add", "--prefix", "common", "--prefix", "isotty"); err != nil {
 		t.Fatal(err)
 	}
-	cfg, _, err := epweave.LoadProjectConfig(project)
+	cfg, _, err := epweave.File.Load(project)
 	if err != nil || strings.Join(cfg.Prefixes, ",") != "isotty,common" {
 		t.Fatalf("config = %#v, %v", cfg, err)
 	}
-	if _, err := epweave.VerifyPinned(home, "abc", cfg); err != nil {
+	if _, err := epweave.File.Verify(home, "abc", cfg); err != nil {
 		t.Fatalf("pin: %v", err)
 	}
 	if err := run("remove", "--prefix", "other"); err == nil || !strings.Contains(err.Error(), "not writable") {
@@ -43,10 +44,10 @@ func TestEpweaveAddRemoveClear(t *testing.T) {
 	if err := run("clear"); err != nil {
 		t.Fatal(err)
 	}
-	if _, enabled, _ := epweave.LoadProjectConfig(project); enabled {
+	if _, enabled, _ := epweave.File.Load(project); enabled {
 		t.Fatal("cleared config still there")
 	}
-	if _, ok, _ := epweave.LoadPin(home, "abc"); ok {
-		t.Fatal("cleared pin still there")
+	if _, err := os.Stat(epweave.File.PinPath(home, "abc")); !os.IsNotExist(err) {
+		t.Fatalf("cleared pin still there: %v", err)
 	}
 }

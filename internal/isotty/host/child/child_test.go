@@ -114,11 +114,11 @@ func doJSON(t *testing.T, method, url string, body any) (int, map[string]any) {
 }
 
 func TestParseProjectConfig(t *testing.T) {
-	cfg, err := ParseProjectConfig([]byte("max: 2\nmachine_types: [e2-standard-8, n2-highmem-4]\nmax_boot_disk_size: 200GB\nexpose: [80, 443]\n"))
-	if err != nil || !cfg.equal(testConfig()) {
-		t.Fatalf("ParseProjectConfig() = %+v, %v", cfg, err)
+	cfg, err := File.Parse([]byte("max: 2\nmachine_types: [e2-standard-8, n2-highmem-4]\nmax_boot_disk_size: 200GB\nexpose: [80, 443]\n"))
+	if err != nil || !reflect.DeepEqual(cfg, testConfig()) {
+		t.Fatalf("File.Parse() = %+v, %v", cfg, err)
 	}
-	if _, err := ParseProjectConfig([]byte("max: 1\nmachine_types: [e2-standard-4]\nmax_boot_disk_size: 50GB\n")); err != nil {
+	if _, err := File.Parse([]byte("max: 1\nmachine_types: [e2-standard-4]\nmax_boot_disk_size: 50GB\n")); err != nil {
 		t.Fatalf("no expose should be fine: %v", err)
 	}
 	for _, bad := range []string{
@@ -130,8 +130,8 @@ func TestParseProjectConfig(t *testing.T) {
 		"max: 1\nmachine_types: [e2-standard-4]\nmax_boot_disk_size: 50GB\nexpose: [80, 80]\n",
 		"max: 1\nmachine_types: [e2-standard-4]\nmax_boot_disk_size: 50GB\nimages: [x]\n",
 	} {
-		if _, err := ParseProjectConfig([]byte(bad)); err == nil {
-			t.Fatalf("ParseProjectConfig(%q) should fail", bad)
+		if _, err := File.Parse([]byte(bad)); err == nil {
+			t.Fatalf("File.Parse(%q) should fail", bad)
 		}
 	}
 }
@@ -166,21 +166,21 @@ func TestAllows(t *testing.T) {
 
 func TestVerifyPinned(t *testing.T) {
 	homeDir := t.TempDir()
-	if _, err := VerifyPinned(homeDir, "abc", testConfig()); err == nil || !strings.Contains(err.Error(), "not pinned") {
-		t.Fatalf("VerifyPinned() without pin = %v", err)
+	if _, err := File.Verify(homeDir, "abc", testConfig()); err == nil || !strings.Contains(err.Error(), "not pinned") {
+		t.Fatalf("File.Verify() without pin = %v", err)
 	}
 	if err := pin.Save(homeDir, "abc", PinKind, testConfig()); err != nil {
 		t.Fatal(err)
 	}
 	reordered := testConfig()
 	reordered.MachineTypes = []string{"n2-highmem-4", "e2-standard-8"}
-	if _, err := VerifyPinned(homeDir, "abc", reordered); err != nil {
-		t.Fatalf("VerifyPinned(reordered) = %v", err)
+	if _, err := File.Verify(homeDir, "abc", reordered); err != nil {
+		t.Fatalf("File.Verify(reordered) = %v", err)
 	}
 	widened := testConfig()
 	widened.Max = 10
-	if _, err := VerifyPinned(homeDir, "abc", widened); err == nil || !strings.Contains(err.Error(), "differs") {
-		t.Fatalf("VerifyPinned(widened) = %v", err)
+	if _, err := File.Verify(homeDir, "abc", widened); err == nil || !strings.Contains(err.Error(), "differs") {
+		t.Fatalf("File.Verify(widened) = %v", err)
 	}
 }
 

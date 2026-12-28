@@ -116,7 +116,7 @@ type RefusedError struct {
 }
 
 func (e *RefusedError) Error() string {
-	return fmt.Sprintf("%s is outside what this project may change; pinned: %s", e.Name, e.cfg.summary())
+	return fmt.Sprintf("%s is outside what this project may change; pinned: %s", e.Name, e.cfg.Summary())
 }
 
 var errNoRecord = errors.New("no such record")

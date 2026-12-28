@@ -8,26 +8,7 @@ import (
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/dns"
-	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
-
-// LoadDNSProjectConfig returns the synced project config once it has been
-// checked against the pin this host recorded at `isotty host dns add`, or
-// nil when the project has no pinned name.
-func LoadDNSProjectConfig(projectPath, projectHash, homeDir string) (*dns.ProjectConfig, error) {
-	synced, enabled, err := dns.LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := dns.VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
 
 func runDNS(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -43,32 +24,6 @@ func runDNS(projectPath, projectHash, homeDir string, args []string, stdout, std
 	default:
 		return fmt.Errorf("unknown host dns subcommand %q", args[0])
 	}
-}
-
-// loadDNSPin returns what this host has accepted so far. add and remove
-// build on the pin, not on the synced file, which the VM may have edited.
-func loadDNSPin(homeDir, projectHash string) (dns.ProjectConfig, error) {
-	var pinned dns.ProjectConfig
-	if _, err := pin.Load(homeDir, projectHash, dns.PinKind, &pinned); err != nil {
-		return dns.ProjectConfig{}, err
-	}
-	return pinned, nil
-}
-
-// saveDNS writes the synced file and the pin together; an empty list is no
-// config at all. The profile the host keeps for Route 53 stays: the
-// records the VM created are still read back with it.
-func saveDNS(projectPath, projectHash, homeDir string, cfg dns.ProjectConfig) error {
-	if len(cfg.Zones) == 0 {
-		if err := dns.RemoveProjectConfig(projectPath); err != nil {
-			return err
-		}
-		return pin.Remove(homeDir, projectHash, dns.PinKind)
-	}
-	if err := dns.SaveProjectConfig(projectPath, cfg); err != nil {
-		return err
-	}
-	return pin.Save(homeDir, projectHash, dns.PinKind, cfg)
 }
 
 const dnsAddUsage = `Usage: isotty host dns add --project <id> --name <record name>... [--managed-zone <name>]
@@ -110,15 +65,12 @@ func runDNSAdd(projectPath, projectHash, homeDir string, args []string, stdout, 
 	fs.Var(&names, "name", "record name the VM may change, with everything under it (repeatable)")
 	fs.Usage = func() { fmt.Fprint(stderr, dnsAddUsage) }
 	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
 		return err
 	}
 	if fs.NArg() != 0 {
 		return errors.New("host dns add does not accept arguments")
 	}
-	cfg, err := loadDNSPin(homeDir, projectHash)
+	cfg, err := dns.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -192,7 +144,7 @@ func runDNSAdd(projectPath, projectHash, homeDir string, args []string, stdout, 
 	if err := dns.ValidateProjectConfig(cfg); err != nil {
 		return err
 	}
-	if err := saveDNS(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := dns.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "Run `isotty up` to install the client in the VM.")
@@ -209,17 +161,18 @@ func runDNSRemove(projectPath, projectHash, homeDir string, args []string, stdou
 	if fs.NArg() != 0 || *name == "" {
 		return errors.New("host dns remove requires --name <record name> and no arguments")
 	}
-	cfg, err := loadDNSPin(homeDir, projectHash)
+	cfg, err := dns.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
 	if !cfg.Delete(*name) {
 		return fmt.Errorf("name %s is not pinned for this project", *name)
 	}
-	if err := saveDNS(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := dns.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "Removed %s\n", *name)
+	fmt.Fprintln(stdout, takesEffect)
 	if len(cfg.Zones) == 0 {
 		fmt.Fprintln(stdout, "No name is pinned for this project any more.")
 	}
@@ -237,7 +190,7 @@ func runDNSShow(projectPath, projectHash, homeDir string, args []string, stdout,
 	if fs.NArg() != 0 {
 		return errors.New("host dns show does not accept arguments")
 	}
-	cfg, err := LoadDNSProjectConfig(projectPath, projectHash, homeDir)
+	cfg, err := dns.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}
@@ -265,7 +218,7 @@ func runDNSShow(projectPath, projectHash, homeDir string, args []string, stdout,
 			}
 			fmt.Fprintf(stdout, "profile: %s\n", profile)
 		}
-		fmt.Fprintf(stdout, "pinned: %s\n", pin.Path(homeDir, projectHash, dns.PinKind))
+		fmt.Fprintf(stdout, "pinned: %s\n", dns.File.PinPath(homeDir, projectHash))
 	}
 	if len(tracked) == 0 {
 		return nil

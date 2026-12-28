@@ -8,44 +8,44 @@ import (
 )
 
 func TestProjectConfigRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	if _, enabled, err := LoadProjectConfig(dir); err != nil || enabled {
-		t.Fatalf("LoadProjectConfig() = enabled %v, err %v; want disabled", enabled, err)
+	dir, home := t.TempDir(), t.TempDir()
+	if _, enabled, err := File.Load(dir); err != nil || enabled {
+		t.Fatalf("File.Load() = enabled %v, err %v; want disabled", enabled, err)
 	}
 
-	if err := SaveProjectConfig(dir, ProjectConfig{Prefixes: []string{"isotty", "common"}}); err != nil {
-		t.Fatalf("SaveProjectConfig() error = %v", err)
+	if err := File.Save(dir, "abc", home, ProjectConfig{Prefixes: []string{"isotty", "common"}}); err != nil {
+		t.Fatalf("File.Save() error = %v", err)
 	}
-	cfg, enabled, err := LoadProjectConfig(dir)
+	cfg, enabled, err := File.Load(dir)
 	if err != nil || !enabled {
-		t.Fatalf("LoadProjectConfig() = enabled %v, err %v", enabled, err)
+		t.Fatalf("File.Load() = enabled %v, err %v", enabled, err)
 	}
 	if strings.Join(cfg.TitlePrefixes(), ",") != "isotty/,common/" {
 		t.Fatalf("cfg = %#v", cfg)
 	}
 
-	if err := RemoveProjectConfig(dir); err != nil {
-		t.Fatalf("RemoveProjectConfig() error = %v", err)
+	if err := File.Disable(dir, "abc", home); err != nil {
+		t.Fatalf("File.Disable() error = %v", err)
 	}
-	if err := RemoveProjectConfig(dir); err == nil || !strings.Contains(err.Error(), "not enabled") {
-		t.Fatalf("second RemoveProjectConfig() error = %v", err)
+	if err := File.Disable(dir, "abc", home); err == nil || !strings.Contains(err.Error(), "not enabled") {
+		t.Fatalf("second File.Disable() error = %v", err)
 	}
 }
 
 func TestParseProjectConfig(t *testing.T) {
 	// The file before a project could have several prefixes.
-	cfg, err := ParseProjectConfig([]byte("prefix: demo\n"))
+	cfg, err := File.Parse([]byte("prefix: demo\n"))
 	if err != nil || strings.Join(cfg.Prefixes, ",") != "demo" {
-		t.Fatalf("ParseProjectConfig() = %#v, %v", cfg, err)
+		t.Fatalf("File.Parse() = %#v, %v", cfg, err)
 	}
-	cfg, err = ParseProjectConfig([]byte("prefixes: [demo, common]\n"))
+	cfg, err = File.Parse([]byte("prefixes: [demo, common]\n"))
 	if err != nil || strings.Join(cfg.Prefixes, ",") != "demo,common" {
-		t.Fatalf("ParseProjectConfig() = %#v, %v", cfg, err)
+		t.Fatalf("File.Parse() = %#v, %v", cfg, err)
 	}
 	for _, data := range []string{"", "prefix: ''\n", "prefix: a/b\n", "prefix: '#x'\n", "prefix: 'a b'\n", "prefix: ok\nvm_port: 61001\n",
 		"prefixes: []\n", "prefixes: [a, a]\n", "prefixes: [a, 'b/c']\n", "prefix: a\nprefixes: [b]\n"} {
-		if _, err := ParseProjectConfig([]byte(data)); err == nil {
-			t.Fatalf("ParseProjectConfig(%q) should fail", data)
+		if _, err := File.Parse([]byte(data)); err == nil {
+			t.Fatalf("File.Parse(%q) should fail", data)
 		}
 	}
 }

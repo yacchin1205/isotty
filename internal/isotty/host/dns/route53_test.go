@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
 
 // fakeRoute53 stands in for the host's aws CLI on Route 53. It holds one
@@ -303,7 +305,7 @@ func TestRoute53RelayRelaysTheRefusal(t *testing.T) {
 }
 
 func TestRoute53Config(t *testing.T) {
-	if _, err := ParseProjectConfig([]byte("provider: route53\nzones:\n- hosted_zone: Z0123456789ABC\n  names: [lab.example.org]\n")); err != nil {
+	if _, err := File.Parse([]byte("provider: route53\nzones:\n- hosted_zone: Z0123456789ABC\n  names: [lab.example.org]\n")); err != nil {
 		t.Fatal(err)
 	}
 	for _, bad := range []string{
@@ -313,18 +315,23 @@ func TestRoute53Config(t *testing.T) {
 		"provider: clouddns\nzones:\n- project: example-project\n  managed_zone: test-zone\n  hosted_zone: Z1\n  names: [lab.example.org]\n",
 		"provider: clouddns\nzones:\n- hosted_zone: Z1\n  names: [lab.example.org]\n",
 	} {
-		if _, err := ParseProjectConfig([]byte(bad)); err == nil {
+		if _, err := File.Parse([]byte(bad)); err == nil {
 			t.Errorf("accepted:\n%s", bad)
 		}
 	}
 	// A zone swapped for another, or the provider for another, is not what
 	// was pinned.
-	pinned := route53Config()
-	moved := ProjectConfig{Provider: ProviderRoute53, Zones: []Zone{{HostedZone: "ZOTHER", Names: []string{"app.lab.example.org"}}}}
-	if pinned.equal(moved) || !pinned.equal(route53Config()) {
-		t.Fatal("equal does not tell the hosted zones apart")
-	}
 	home := t.TempDir()
+	if err := pin.Save(home, "abc", PinKind, route53Config()); err != nil {
+		t.Fatal(err)
+	}
+	moved := ProjectConfig{Provider: ProviderRoute53, Zones: []Zone{{HostedZone: "ZOTHER", Names: []string{"app.lab.example.org"}}}}
+	if _, err := File.Verify(home, "abc", moved); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
+		t.Fatalf("another hosted zone under the pin = %v", err)
+	}
+	if _, err := File.Verify(home, "abc", route53Config()); err != nil {
+		t.Fatalf("the pinned config under its pin = %v", err)
+	}
 	if err := SaveHostConfig(home, "abc", HostConfig{Profile: "work"}); err != nil {
 		t.Fatal(err)
 	}

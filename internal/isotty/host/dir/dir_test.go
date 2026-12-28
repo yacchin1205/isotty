@@ -209,28 +209,28 @@ func TestConfigIsPinned(t *testing.T) {
 	project, home := t.TempDir(), t.TempDir()
 	cfg := ProjectConfig{}
 	cfg.Put(Dir{Name: "notes", Path: "/home/me/notes"})
-	if err := Save(project, "p", home, cfg); err != nil {
+	if err := File.Save(project, "p", home, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := LoadPinned(project, "p", home); err != nil || len(got.Dirs) != 1 || got.Dirs[0].Path != "/home/me/notes" {
+	if got, err := File.LoadPinned(project, "p", home); err != nil || len(got.Dirs) != 1 || got.Dirs[0].Path != "/home/me/notes" {
 		t.Fatalf("LoadPinned = %+v, %v", got, err)
 	}
 	// The VM can rewrite the synced file, to read another place.
-	if err := os.WriteFile(ProjectConfigPath(project), []byte("dirs:\n- name: notes\n  path: /\n"), 0o644); err != nil {
+	if err := os.WriteFile(File.Path(project), []byte("dirs:\n- name: notes\n  path: /\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadPinned(project, "p", home); err == nil || !strings.Contains(err.Error(), "differs from the directories pinned") {
+	if _, err := File.LoadPinned(project, "p", home); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
 		t.Fatalf("an edited file: %v", err)
 	}
 	for _, bad := range []ProjectConfig{{Dirs: []Dir{{Name: "Notes", Path: "/a"}}}, {Dirs: []Dir{{Name: "a", Path: "rel"}}}, {Dirs: []Dir{{Name: "a", Path: "/a"}, {Name: "a", Path: "/b"}}}} {
-		if err := Save(project, "p", home, bad); err == nil {
+		if err := File.Save(project, "p", home, bad); err == nil {
 			t.Errorf("saved %+v", bad)
 		}
 	}
-	if err := Save(project, "p", home, ProjectConfig{}); err != nil {
+	if err := File.Save(project, "p", home, ProjectConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := LoadPinned(project, "p", home); err != nil || got != nil {
+	if got, err := File.LoadPinned(project, "p", home); err != nil || got != nil {
 		t.Fatalf("after clearing: %+v, %v", got, err)
 	}
 }
@@ -259,7 +259,7 @@ func TestAnApprovalIsOfItsDirectoryAlone(t *testing.T) {
 func TestTheVMCannotApproveADirectoryForItself(t *testing.T) {
 	project, home := t.TempDir(), t.TempDir()
 	pinned := ProjectConfig{Dirs: []Dir{{Name: "a", Path: "/proj/docs"}, {Name: "b", Path: "/home/me/notes", Approve: true}}}
-	if err := Save(project, "p", home, pinned); err != nil {
+	if err := File.Save(project, "p", home, pinned); err != nil {
 		t.Fatal(err)
 	}
 	for what, synced := range map[string]string{
@@ -268,18 +268,18 @@ func TestTheVMCannotApproveADirectoryForItself(t *testing.T) {
 		"a path that reads as two dirs": "dirs:\n- {name: a, path: \"/proj/docs, b=/home/me/notes\", approve: true}\n",
 		"a path that reads as approved": "dirs:\n- {name: a, path: /proj/docs}\n- {name: b, path: \"/home/me/notes (read without review)\"}\n",
 	} {
-		if err := os.WriteFile(ProjectConfigPath(project), []byte(synced), 0o644); err != nil {
+		if err := os.WriteFile(File.Path(project), []byte(synced), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := LoadPinned(project, "p", home); err == nil || !strings.Contains(err.Error(), "differs from the directories pinned") {
+		if _, err := File.LoadPinned(project, "p", home); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
 			t.Errorf("%s = %v", what, err)
 		}
 	}
 	// The order they are written in is not what they name.
-	if err := os.WriteFile(ProjectConfigPath(project), []byte("dirs:\n- {name: b, path: /home/me/notes, approve: true}\n- {name: a, path: /proj/docs}\n"), 0o644); err != nil {
+	if err := os.WriteFile(File.Path(project), []byte("dirs:\n- {name: b, path: /home/me/notes, approve: true}\n- {name: a, path: /proj/docs}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := LoadPinned(project, "p", home); err != nil {
+	if _, err := File.LoadPinned(project, "p", home); err != nil {
 		t.Fatalf("the same in another order: %v", err)
 	}
 }

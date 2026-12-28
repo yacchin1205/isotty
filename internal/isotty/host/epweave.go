@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/epweave"
-	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
 
 func runEpweave(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
@@ -53,26 +52,12 @@ func epweavePrefixFlags(name string, args []string, stderr io.Writer, usage stri
 	return prefixes, nil
 }
 
-// currentEpweave is the project's prefixes as this host pinned them, or
-// none.
-func currentEpweave(homeDir, projectHash string) (epweave.ProjectConfig, error) {
-	cfg, _, err := epweave.LoadPin(homeDir, projectHash)
-	return cfg, err
-}
-
-func saveEpweave(projectPath, projectHash, homeDir string, cfg epweave.ProjectConfig) error {
-	if err := epweave.SaveProjectConfig(projectPath, cfg); err != nil {
-		return err
-	}
-	return pin.Save(homeDir, projectHash, epweave.PinKind, cfg)
-}
-
 func runEpweaveAdd(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	prefixes, err := epweavePrefixFlags("add", args, stderr, "a title prefix the VM may write under, titles becoming <prefix>/<topic>; one of the project's own, or one several projects share (repeatable)")
 	if err != nil {
 		return err
 	}
-	cfg, err := currentEpweave(homeDir, projectHash)
+	cfg, err := epweave.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -81,7 +66,7 @@ func runEpweaveAdd(projectPath, projectHash, homeDir string, args []string, stdo
 			cfg.Prefixes = append(cfg.Prefixes, prefix)
 		}
 	}
-	if err := saveEpweave(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := epweave.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "ep_weave: titles under %s are writable from the VM\n", strings.Join(cfg.TitlePrefixes(), ", "))
@@ -94,7 +79,7 @@ func runEpweaveRemove(projectPath, projectHash, homeDir string, args []string, s
 	if err != nil {
 		return err
 	}
-	cfg, err := currentEpweave(homeDir, projectHash)
+	cfg, err := epweave.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -108,10 +93,11 @@ func runEpweaveRemove(projectPath, projectHash, homeDir string, args []string, s
 	if len(cfg.Prefixes) == 0 {
 		return errors.New("that leaves no prefix; run `isotty host epweave clear` to stop using ep_weave")
 	}
-	if err := saveEpweave(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := epweave.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "ep_weave: titles under %s are writable from the VM\n", strings.Join(cfg.TitlePrefixes(), ", "))
+	fmt.Fprintln(stdout, takesEffect)
 	return nil
 }
 
@@ -124,13 +110,11 @@ func runEpweaveClear(projectPath, projectHash, homeDir string, args []string, st
 	if fs.NArg() != 0 {
 		return errors.New("host epweave clear does not accept arguments")
 	}
-	if err := epweave.RemoveProjectConfig(projectPath); err != nil {
-		return err
-	}
-	if err := pin.Remove(homeDir, projectHash, epweave.PinKind); err != nil {
+	if err := epweave.File.Disable(projectPath, projectHash, homeDir); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "ep_weave is not used by this project any more.")
+	fmt.Fprintln(stdout, takesEffect)
 	return nil
 }
 
@@ -160,7 +144,7 @@ func runEpweaveShow(projectPath, projectHash, homeDir string, args []string, std
 		fmt.Fprintf(stdout, "  %s\n", prefix)
 	}
 	fmt.Fprintf(stdout, "author: %s\n", cfg.Author)
-	fmt.Fprintf(stdout, "pinned: %s\n", pin.Path(homeDir, projectHash, epweave.PinKind))
+	fmt.Fprintf(stdout, "pinned: %s\n", epweave.File.PinPath(homeDir, projectHash))
 	fmt.Fprintf(stdout, "url: %s\n", hostCfg.URL)
 	fmt.Fprintf(stdout, "client_id: %s\n", hostCfg.ClientID)
 	return nil

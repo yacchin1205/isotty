@@ -54,7 +54,7 @@ func runBrowser(projectPath, projectHash, homeDir string, args []string, stdout 
 		if len(rest) != 0 {
 			return errors.New("host browser show does not accept arguments")
 		}
-		cfg, err := browser.LoadPinned(projectPath, projectHash, homeDir)
+		cfg, err := browser.File.LoadPinned(projectPath, projectHash, homeDir)
 		if err != nil {
 			return err
 		}
@@ -65,7 +65,7 @@ func runBrowser(projectPath, projectHash, homeDir string, args []string, stdout 
 		printOrigins(stdout, *cfg)
 		return nil
 	}
-	cfg, err := browser.LoadPin(homeDir, projectHash)
+	cfg, err := browser.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func runBrowser(projectPath, projectHash, homeDir string, args []string, stdout 
 	default:
 		return fmt.Errorf("unknown host browser subcommand %q", command)
 	}
-	if err := browser.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := browser.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	if len(cfg.Origins) == 0 {

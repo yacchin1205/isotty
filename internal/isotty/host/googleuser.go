@@ -29,19 +29,6 @@ func runGoogleUser(projectPath, homeDir string, args []string, stdout, stderr io
 	}
 }
 
-func googleUserFlags(name string, args []string, stderr io.Writer, define func(*flag.FlagSet)) (*flag.FlagSet, bool, error) {
-	fs := flag.NewFlagSet("host google-user "+name, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	define(fs)
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil, false, nil
-		}
-		return nil, false, err
-	}
-	return fs, true, nil
-}
-
 // browserConsent asks for a consent in the host's browser.
 func browserConsent(stdout io.Writer) googleuser.Consenter {
 	return googleuser.Consent(context.Background(), func(url string) error {
@@ -65,7 +52,7 @@ const googleUserClientGuide = `The OAuth client is one you make for yourself, on
 // keeps the account's refresh token on the host. Services ask for their
 // own scopes when a project first pins them.
 func runGoogleUserLogin(projectPath, homeDir string, args []string, stdout, stderr io.Writer) error {
-	fs, ok, err := googleUserFlags("login", args, stderr, func(fs *flag.FlagSet) {
+	fs, err := parseFlags("google-user", "login", args, stderr, func(fs *flag.FlagSet) {
 		fs.Usage = func() {
 			fmt.Fprint(stderr, `Usage: isotty host google-user login <client JSON>
 Signs in to your own Google account with an OAuth client you made, and
@@ -78,7 +65,7 @@ replaces its token and keeps what was granted before.
 `+googleUserClientGuide)
 		}
 	})
-	if err != nil || !ok {
+	if err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
@@ -102,8 +89,8 @@ replaces its token and keeps what was granted before.
 // runGoogleUserLogout ends the consent at Google, for every scope, and
 // forgets the account. Projects that pin it stop reaching it.
 func runGoogleUserLogout(homeDir string, args []string, stdout, stderr io.Writer) error {
-	fs, ok, err := googleUserFlags("logout", args, stderr, func(*flag.FlagSet) {})
-	if err != nil || !ok {
+	fs, err := parseFlags("google-user", "logout", args, stderr, func(*flag.FlagSet) {})
+	if err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
@@ -124,8 +111,8 @@ func runGoogleUserLogout(homeDir string, args []string, stdout, stderr io.Writer
 }
 
 func runGoogleUserShow(homeDir string, args []string, stdout, stderr io.Writer) error {
-	fs, ok, err := googleUserFlags("show", args, stderr, func(*flag.FlagSet) {})
-	if err != nil || !ok {
+	fs, err := parseFlags("google-user", "show", args, stderr, func(*flag.FlagSet) {})
+	if err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {

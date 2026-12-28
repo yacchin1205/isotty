@@ -8,27 +8,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/yazawa/isotty/internal/isotty/host/pin"
 	"github.com/yazawa/isotty/internal/isotty/host/xcode"
 )
-
-// LoadXcodeProjectConfig returns the synced project config once it has
-// been checked against the pin this host recorded at `isotty host xcode
-// enable`, or nil when the project has no Xcode relay.
-func LoadXcodeProjectConfig(projectPath, projectHash, homeDir string) (*xcode.ProjectConfig, error) {
-	synced, enabled, err := xcode.LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := xcode.VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
 
 func runXcode(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -68,10 +49,7 @@ func runXcodeEnable(projectPath, projectHash, homeDir string, args []string, std
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	if err := xcode.SaveProjectConfig(projectPath, cfg); err != nil {
-		return err
-	}
-	if err := pin.Save(homeDir, projectHash, xcode.PinKind, cfg); err != nil {
+	if err := xcode.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "Enabled the Xcode relay for this project: %s\n", cfg.Summary())
@@ -88,13 +66,11 @@ func runXcodeDisable(projectPath, projectHash, homeDir string, args []string, st
 	if fs.NArg() != 0 {
 		return errors.New("host xcode disable does not accept arguments")
 	}
-	if err := xcode.RemoveProjectConfig(projectPath); err != nil {
-		return err
-	}
-	if err := pin.Remove(homeDir, projectHash, xcode.PinKind); err != nil {
+	if err := xcode.File.Disable(projectPath, projectHash, homeDir); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "Disabled the Xcode relay for this project. The build output stays until `isotty down`.")
+	fmt.Fprintln(stdout, takesEffect)
 	return nil
 }
 
@@ -109,7 +85,7 @@ func runXcodeShow(projectPath, projectHash, homeDir string, args []string, stdou
 	if fs.NArg() != 0 {
 		return errors.New("host xcode show does not accept arguments")
 	}
-	cfg, err := LoadXcodeProjectConfig(projectPath, projectHash, homeDir)
+	cfg, err := xcode.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}
@@ -119,7 +95,7 @@ func runXcodeShow(projectPath, projectHash, homeDir string, args []string, stdou
 	} else {
 		agreed = cfg.Devices
 		fmt.Fprintln(stdout, cfg.Summary())
-		fmt.Fprintf(stdout, "pinned: %s\n", pin.Path(homeDir, projectHash, xcode.PinKind))
+		fmt.Fprintf(stdout, "pinned: %s\n", xcode.File.PinPath(homeDir, projectHash))
 	}
 	if err := xcode.Available(); err != nil {
 		return err

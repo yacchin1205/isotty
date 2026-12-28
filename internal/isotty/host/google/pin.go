@@ -1,8 +1,6 @@
 package google
 
 import (
-	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
@@ -11,25 +9,23 @@ import (
 // PinKind names the host pin of the project config; see package pin.
 const PinKind = "google"
 
-// VerifyPinned returns the synced config only when it matches the host pin.
-func VerifyPinned(homeDir, projectHash string, synced ProjectConfig) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	ok, err := pin.Load(homeDir, projectHash, PinKind, &pinned)
-	if err != nil {
-		return ProjectConfig{}, err
-	}
-	if !ok {
-		return ProjectConfig{}, fmt.Errorf("Google is configured in .isotty/google.yaml but not pinned on this host; run `isotty host google enable` here to accept it")
-	}
-	if pinned.ServiceAccount != synced.ServiceAccount || pinned.CredentialKind() != synced.CredentialKind() || !slices.Equal(pinned.sortedScopes(), synced.sortedScopes()) {
-		return ProjectConfig{}, fmt.Errorf(
-			".isotty/google.yaml (%s) differs from what is pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Review it, then run `isotty host google enable` again to accept the new value",
-			synced.summary(), pinned.summary(),
-		)
-	}
-	return synced, nil
+// File is the project's setting of this kind and its pin.
+var File = pin.File[ProjectConfig]{
+	Kind:  pin.Kind{Name: PinKind, Title: "Google", Accept: "`isotty host google enable` again"},
+	Check: ProjectConfig.Validate,
 }
 
-func (c ProjectConfig) summary() string {
+// Empty is never so: the kind is on with its account, or it has no file.
+func (c ProjectConfig) Empty() bool { return false }
+
+// Canonical spells the kind of credential out, which a file of an earlier
+// isotty leaves empty for a key, and puts the scopes in order.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	c.Credential = c.CredentialKind()
+	c.Scopes = c.sortedScopes()
+	return c
+}
+
+func (c ProjectConfig) Summary() string {
 	return c.ServiceAccount + " (" + c.CredentialKind() + ") " + strings.Join(c.sortedScopes(), ",")
 }

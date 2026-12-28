@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -49,19 +50,19 @@ func one(labels []string, draft, approve bool) ProjectConfig {
 }
 
 func TestParseProjectConfig(t *testing.T) {
-	cfg, err := ParseProjectConfig([]byte("accounts:\n- account: me@example.com\n  labels: [isotty/問い合わせ]\n- account: work@example.com\n  labels: [a, b]\n  drafts: [b]\n"))
+	cfg, err := File.Parse([]byte("accounts:\n- account: me@example.com\n  labels: [isotty/問い合わせ]\n- account: work@example.com\n  labels: [a, b]\n  drafts: [b]\n"))
 	if err != nil || len(cfg.Accounts) != 2 || len(cfg.Accounts[0].Drafts) != 0 || !slices.Equal(cfg.Accounts[1].Drafts, []string{"b"}) {
 		t.Fatalf("two accounts = %+v, %v", cfg, err)
 	}
 	// The config of when a project had one account.
-	cfg, err = ParseProjectConfig([]byte("account: me@example.com\nlabels: [a]\ndrafts: [a]\n"))
-	if err != nil || !cfg.same(one([]string{"a"}, true, false)) {
+	cfg, err = File.Parse([]byte("account: me@example.com\nlabels: [a]\ndrafts: [a]\n"))
+	if err != nil || !reflect.DeepEqual(cfg.Canonical(), one([]string{"a"}, true, false).Canonical()) {
 		t.Fatalf("the former config = %+v, %v", cfg, err)
 	}
 	// What an earlier isotty wrote for every label of an account at once
 	// is read and not heeded, in either form of the config.
 	for _, old := range []string{"account: me@example.com\nlabels: [a]\napprove: true\ndraft: true\n", "accounts:\n- {account: me@example.com, labels: [a], approve: true, draft: true}\n"} {
-		if cfg, err := ParseProjectConfig([]byte(old)); err != nil || !cfg.same(one([]string{"a"}, false, false)) {
+		if cfg, err := File.Parse([]byte(old)); err != nil || !reflect.DeepEqual(cfg.Canonical(), one([]string{"a"}, false, false).Canonical()) {
 			t.Fatalf("%q = %+v, %v", old, cfg, err)
 		}
 	}
@@ -78,7 +79,7 @@ func TestParseProjectConfig(t *testing.T) {
 		"accounts:\n- {account: me@example.com, labels: [a], drafts: [b]}\n",
 		"accounts:\n- {account: me@example.com, labels: [a], aprove: true}\n",
 	} {
-		if _, err := ParseProjectConfig([]byte(bad)); err == nil {
+		if _, err := File.Parse([]byte(bad)); err == nil {
 			t.Errorf("%q accepted", bad)
 		}
 	}
@@ -88,10 +89,10 @@ func TestPinnedConfig(t *testing.T) {
 	home, project := t.TempDir(), t.TempDir()
 	cfg := one([]string{"b", "a"}, false, false)
 	cfg.Put(AccountConfig{Account: work, Labels: []string{"c"}})
-	if err := Save(project, "hash", home, cfg); err != nil {
+	if err := File.Save(project, "hash", home, cfg); err != nil {
 		t.Fatal(err)
 	}
-	got, err := LoadPinned(project, "hash", home)
+	got, err := File.LoadPinned(project, "hash", home)
 	if err != nil || got == nil || len(got.Accounts) != 2 {
 		t.Fatalf("LoadPinned = %v, %v", got, err)
 	}
@@ -101,27 +102,27 @@ func TestPinnedConfig(t *testing.T) {
 		"approval of another":        "accounts:\n- {account: me@example.com, labels: [a, b]}\n- {account: work@example.com, labels: [c], approved: [c]}\n",
 		"labels of the two switched": "accounts:\n- {account: me@example.com, labels: [c]}\n- {account: work@example.com, labels: [a, b]}\n",
 	} {
-		if err := os.WriteFile(ProjectConfigPath(project), []byte(synced), 0o644); err != nil {
+		if err := os.WriteFile(File.Path(project), []byte(synced), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := LoadPinned(project, "hash", home); err == nil || !strings.Contains(err.Error(), "differs") {
+		if _, err := File.LoadPinned(project, "hash", home); err == nil || !strings.Contains(err.Error(), "differs") {
 			t.Errorf("%s = %v", what, err)
 		}
 	}
-	if err := Save(project, "hash", home, ProjectConfig{}); err != nil {
+	if err := File.Save(project, "hash", home, ProjectConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := LoadPinned(project, "hash", home); got != nil || err != nil {
+	if got, err := File.LoadPinned(project, "hash", home); got != nil || err != nil {
 		t.Fatalf("after clear = %v, %v", got, err)
 	}
 	// A project pinned when it had one account goes on without the human.
 	former := []byte("account: me@example.com\nlabels: [a]\n")
-	for _, path := range []string{ProjectConfigPath(project), PinPath(home, "hash")} {
+	for _, path := range []string{File.Path(project), File.PinPath(home, "hash")} {
 		if err := os.WriteFile(path, former, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if got, err := LoadPinned(project, "hash", home); err != nil || got == nil || !got.same(one([]string{"a"}, false, false)) {
+	if got, err := File.LoadPinned(project, "hash", home); err != nil || got == nil || !reflect.DeepEqual(got.Canonical(), one([]string{"a"}, false, false).Canonical()) {
 		t.Fatalf("the former pin = %v, %v", got, err)
 	}
 }

@@ -115,7 +115,7 @@ func (r *Relay) record(event Event) {
 // opened for the ones before, so it closes.
 func (r *Relay) Update(cfg ProjectConfig) {
 	r.mu.Lock()
-	same := cfg.summary() == r.cfg.summary()
+	same := cfg.Summary() == r.cfg.Summary()
 	r.cfg = cfg
 	w := r.window
 	r.mu.Unlock()

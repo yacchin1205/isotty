@@ -273,18 +273,18 @@ func TestHostKeyAlgorithmsFollowTheRecordedKeys(t *testing.T) {
 func TestTheSyncedConfigCountsOnlyAsPinned(t *testing.T) {
 	project, home := t.TempDir(), t.TempDir()
 	cfg := ProjectConfig{Hosts: map[string]Host{"pi": {Host: "raspberrypi.local", Port: 22, User: "pi", HostKeys: []string{hostKey}}}}
-	if err := Save(project, "abc", home, cfg); err != nil {
+	if err := File.Save(project, "abc", home, cfg); err != nil {
 		t.Fatal(err)
 	}
-	synced, ok, err := LoadProjectConfig(project)
+	synced, ok, err := File.Load(project)
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	if _, err := VerifyPinned(home, "abc", synced); err != nil {
+	if _, err := File.Verify(home, "abc", synced); err != nil {
 		t.Fatal(err)
 	}
 	edited := ProjectConfig{Hosts: map[string]Host{"pi": {Host: "router.local", Port: 22, User: "pi", HostKeys: []string{hostKey}}}}
-	if _, err := VerifyPinned(home, "abc", edited); err == nil || !strings.Contains(err.Error(), "differs") {
+	if _, err := File.Verify(home, "abc", edited); err == nil || !strings.Contains(err.Error(), "differs") {
 		t.Fatalf("an edited file: %v", err)
 	}
 	for _, bad := range []string{
@@ -293,14 +293,14 @@ func TestTheSyncedConfigCountsOnlyAsPinned(t *testing.T) {
 		"hosts:\n  pi:\n    host: a\n    port: 22\n    user: pi\n    host_keys: []\n",
 		"hosts:\n  pi:\n    host: a\n    port: 0\n    user: pi\n    host_keys: [\"" + hostKey + "\"]\n",
 	} {
-		if _, err := ParseProjectConfig([]byte(bad)); err == nil {
+		if _, err := File.Parse([]byte(bad)); err == nil {
 			t.Fatalf("accepted:\n%s", bad)
 		}
 	}
-	if err := Save(project, "abc", home, ProjectConfig{}); err != nil {
+	if err := File.Save(project, "abc", home, ProjectConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok, _ := LoadProjectConfig(project); ok {
+	if _, ok, _ := File.Load(project); ok {
 		t.Fatal("no machine left the file")
 	}
 	if _, err := os.Stat(pin.Path(home, "abc", PinKind)); !os.IsNotExist(err) {

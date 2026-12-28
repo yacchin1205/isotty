@@ -31,30 +31,17 @@ func runGmail(projectPath, projectHash, homeDir string, args []string, stdout, s
 	}
 }
 
-func gmailFlags(name string, args []string, stderr io.Writer, define func(*flag.FlagSet)) (*flag.FlagSet, bool, error) {
-	fs := flag.NewFlagSet("host gmail "+name, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	define(fs)
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil, false, nil
-		}
-		return nil, false, err
-	}
-	return fs, true, nil
-}
-
 func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	var labels specs
 	var address string
 	var draft, approve bool
-	fs, ok, err := gmailFlags("add", args, stderr, func(fs *flag.FlagSet) {
+	fs, err := parseFlags("gmail", "add", args, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&address, "account", "", "the address `isotty host google-user login` printed")
 		fs.Var(&labels, "label", "a label whose threads the VM may read, as Gmail shows it (repeatable)")
 		fs.BoolVar(&draft, "draft", false, "let the VM write reply drafts in the threads under these labels; it never sends")
 		fs.BoolVar(&approve, "approve", false, "hand the VM the threads under these labels without your review in `isotty review`")
 	})
-	if err != nil || !ok {
+	if err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
@@ -68,7 +55,7 @@ func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout
 			return fmt.Errorf("--label: %w", err)
 		}
 	}
-	cfg, err := gmail.LoadPin(homeDir, projectHash)
+	cfg, err := gmail.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -115,7 +102,7 @@ func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout
 		}
 	}
 	cfg.Put(entry)
-	if err := gmail.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := gmail.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	printGmail(stdout, cfg)
@@ -126,18 +113,18 @@ func runGmailAdd(projectPath, projectHash, homeDir string, args []string, stdout
 func runGmailRemove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	var labels specs
 	var address string
-	fs, ok, err := gmailFlags("remove", args, stderr, func(fs *flag.FlagSet) {
+	fs, err := parseFlags("gmail", "remove", args, stderr, func(fs *flag.FlagSet) {
 		fs.StringVar(&address, "account", "", "the account to remove from, needed when several are pinned; alone, the account itself is removed")
 		fs.Var(&labels, "label", "a pinned label to remove (repeatable)")
 	})
-	if err != nil || !ok {
+	if err != nil {
 		return err
 	}
 	whole := address != "" && len(labels) == 0
 	if fs.NArg() != 0 || len(labels) == 0 && !whole {
 		return errors.New("name at least one label with --label <label>, or an account alone with --account <address>")
 	}
-	cfg, err := gmail.LoadPin(homeDir, projectHash)
+	cfg, err := gmail.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -170,10 +157,10 @@ func runGmailRemove(projectPath, projectHash, homeDir string, args []string, std
 		fmt.Fprintf(stdout, "Removed %s\n", address)
 	}
 	cfg.Put(entry)
-	if err := gmail.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := gmail.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "Run `isotty up` for the change to take effect.")
+	fmt.Fprintln(stdout, takesEffect)
 	if len(cfg.Accounts) == 0 {
 		fmt.Fprintln(stdout, "No label is pinned any more; the VM reads no Gmail.")
 		return nil
@@ -183,29 +170,30 @@ func runGmailRemove(projectPath, projectHash, homeDir string, args []string, std
 }
 
 func runGmailClear(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	fs, ok, err := gmailFlags("clear", args, stderr, func(*flag.FlagSet) {})
-	if err != nil || !ok {
+	fs, err := parseFlags("gmail", "clear", args, stderr, func(*flag.FlagSet) {})
+	if err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return errors.New("host gmail clear does not accept arguments")
 	}
-	if err := gmail.Save(projectPath, projectHash, homeDir, gmail.ProjectConfig{}); err != nil {
+	if err := gmail.File.Save(projectPath, projectHash, homeDir, gmail.ProjectConfig{}); err != nil {
 		return err
 	}
+	fmt.Fprintln(stdout, takesEffect)
 	fmt.Fprintln(stdout, "No label is pinned any more; the VM reads no Gmail.")
 	return nil
 }
 
 func runGmailShow(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	fs, ok, err := gmailFlags("show", args, stderr, func(*flag.FlagSet) {})
-	if err != nil || !ok {
+	fs, err := parseFlags("gmail", "show", args, stderr, func(*flag.FlagSet) {})
+	if err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return errors.New("host gmail show does not accept arguments")
 	}
-	cfg, err := gmail.LoadPinned(projectPath, projectHash, homeDir)
+	cfg, err := gmail.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}
@@ -214,7 +202,7 @@ func runGmailShow(projectPath, projectHash, homeDir string, args []string, stdou
 		return nil
 	}
 	printGmail(stdout, *cfg)
-	fmt.Fprintf(stdout, "pinned: %s\n", gmail.PinPath(homeDir, projectHash))
+	fmt.Fprintf(stdout, "pinned: %s\n", gmail.File.PinPath(homeDir, projectHash))
 	for _, address := range cfg.Addresses() {
 		fmt.Fprintf(stdout, "credential: %s\n", googleuser.AccountPath(homeDir, address))
 	}

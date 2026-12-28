@@ -30,25 +30,12 @@ func runRedmine(projectPath, projectHash, homeDir string, args []string, stdout,
 	}
 }
 
-func redmineFlags(name string, args []string, stderr io.Writer, define func(*flag.FlagSet)) (*flag.FlagSet, bool, error) {
-	fs := flag.NewFlagSet("host redmine "+name, flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	define(fs)
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil, false, nil
-		}
-		return nil, false, err
-	}
-	return fs, true, nil
-}
-
 // runRedmineLogin records the Redmine URL and the API key after the
 // Redmine has confirmed whose key it is. The key is read from the
 // terminal without echo, or from stdin when that is not a terminal, so it
 // never appears in a shell history.
 func runRedmineLogin(homeDir string, args []string, stdout, stderr io.Writer) error {
-	fs, ok, err := redmineFlags("login", args, stderr, func(fs *flag.FlagSet) {
+	fs, err := parseFlags("redmine", "login", args, stderr, func(fs *flag.FlagSet) {
 		fs.Usage = func() {
 			fmt.Fprint(stderr, `Usage: isotty host redmine login <url>
 
@@ -59,7 +46,7 @@ history. Logging in again replaces the URL and the key.
 `)
 		}
 	})
-	if err != nil || !ok {
+	if err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
@@ -85,45 +72,45 @@ history. Logging in again replaces the URL and the key.
 	return nil
 }
 
-func redmineProjectFlags(name, approveUsage string, args []string, stderr io.Writer) ([]string, bool, bool, error) {
+func redmineProjectFlags(name, approveUsage string, args []string, stderr io.Writer) ([]string, bool, error) {
 	var projects specs
 	var approve bool
-	fs, ok, err := redmineFlags(name, args, stderr, func(fs *flag.FlagSet) {
+	fs, err := parseFlags("redmine", name, args, stderr, func(fs *flag.FlagSet) {
 		fs.Var(&projects, "project", "identifier of a project to "+name+" (repeatable)")
 		if approveUsage != "" {
 			fs.BoolVar(&approve, "approve", false, approveUsage)
 		}
 	})
-	if err != nil || !ok {
-		return nil, false, ok, err
+	if err != nil {
+		return nil, false, err
 	}
 	if fs.NArg() != 0 {
-		return nil, false, false, fmt.Errorf("host redmine %s does not accept arguments", name)
+		return nil, false, fmt.Errorf("host redmine %s does not accept arguments", name)
 	}
 	if len(projects) == 0 {
-		return nil, false, false, errors.New("name at least one project with --project <identifier>")
+		return nil, false, errors.New("name at least one project with --project <identifier>")
 	}
 	for _, identifier := range projects {
 		if err := redmine.ValidateIdentifier(identifier); err != nil {
-			return nil, false, false, fmt.Errorf("--project: %w", err)
+			return nil, false, fmt.Errorf("--project: %w", err)
 		}
 	}
-	return projects, approve, true, nil
+	return projects, approve, nil
 }
 
 // runRedmineAdd pins the named projects, each read with the host key
 // first. What the command says is all that holds of them from then on:
 // pinned again without --approve, a project that was approved is not.
 func runRedmineAdd(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	projects, approve, ok, err := redmineProjectFlags("add", "hand the VM what it reads of these projects without your review in `isotty review`", args, stderr)
-	if err != nil || !ok {
+	projects, approve, err := redmineProjectFlags("add", "hand the VM what it reads of these projects without your review in `isotty review`", args, stderr)
+	if err != nil {
 		return err
 	}
 	hostCfg, err := redmine.LoadHostConfig(homeDir)
 	if err != nil {
 		return err
 	}
-	cfg, err := redmine.LoadPin(homeDir, projectHash)
+	cfg, err := redmine.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -143,7 +130,7 @@ func runRedmineAdd(projectPath, projectHash, homeDir string, args []string, stdo
 			fmt.Fprintf(stdout, "%s was read without your review, and is pinned without --approve now: its reads wait for your review\n", project.Identifier)
 		}
 	}
-	if err := redmine.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := redmine.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "The VM may read:")
@@ -153,11 +140,11 @@ func runRedmineAdd(projectPath, projectHash, homeDir string, args []string, stdo
 }
 
 func runRedmineRemove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	projects, _, ok, err := redmineProjectFlags("remove", "", args, stderr)
-	if err != nil || !ok {
+	projects, _, err := redmineProjectFlags("remove", "", args, stderr)
+	if err != nil {
 		return err
 	}
-	cfg, err := redmine.LoadPin(homeDir, projectHash)
+	cfg, err := redmine.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -172,10 +159,10 @@ func runRedmineRemove(projectPath, projectHash, homeDir string, args []string, s
 		cfg.Delete(identifier)
 		fmt.Fprintf(stdout, "Removed %s\n", identifier)
 	}
-	if err := redmine.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := redmine.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "Run `isotty up` for the change to take effect.")
+	fmt.Fprintln(stdout, takesEffect)
 	if len(cfg.Projects) == 0 {
 		fmt.Fprintln(stdout, "No Redmine project is pinned for this project any more.")
 	}
@@ -183,29 +170,30 @@ func runRedmineRemove(projectPath, projectHash, homeDir string, args []string, s
 }
 
 func runRedmineClear(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	fs, ok, err := redmineFlags("clear", args, stderr, func(*flag.FlagSet) {})
-	if err != nil || !ok {
+	fs, err := parseFlags("redmine", "clear", args, stderr, func(*flag.FlagSet) {})
+	if err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return errors.New("host redmine clear does not accept arguments")
 	}
-	if err := redmine.Save(projectPath, projectHash, homeDir, redmine.ProjectConfig{}); err != nil {
+	if err := redmine.File.Save(projectPath, projectHash, homeDir, redmine.ProjectConfig{}); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "Removed every pinned Redmine project.")
+	fmt.Fprintln(stdout, takesEffect)
 	return nil
 }
 
 func runRedmineShow(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
-	fs, ok, err := redmineFlags("show", args, stderr, func(*flag.FlagSet) {})
-	if err != nil || !ok {
+	fs, err := parseFlags("redmine", "show", args, stderr, func(*flag.FlagSet) {})
+	if err != nil {
 		return err
 	}
 	if fs.NArg() != 0 {
 		return errors.New("host redmine show does not accept arguments")
 	}
-	cfg, err := redmine.LoadPinned(projectPath, projectHash, homeDir)
+	cfg, err := redmine.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}
@@ -220,7 +208,7 @@ func runRedmineShow(projectPath, projectHash, homeDir string, args []string, std
 	fmt.Fprintln(stdout, "projects:")
 	printProjects(stdout, *cfg)
 	fmt.Fprintf(stdout, "redmine: %s\n", hostCfg.URL)
-	fmt.Fprintf(stdout, "pinned: %s\n", redmine.PinPath(homeDir, projectHash))
+	fmt.Fprintf(stdout, "pinned: %s\n", redmine.File.PinPath(homeDir, projectHash))
 	fmt.Fprintf(stdout, "credential: %s\n", redmine.HostConfigPath(homeDir))
 	fmt.Fprintf(stdout, "salt: %s\n", redmine.SaltPath(homeDir, projectHash))
 	return nil

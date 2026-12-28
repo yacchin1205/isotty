@@ -686,17 +686,17 @@ func TestCountApps(t *testing.T) {
 // the apps nor the profile can be changed from the VM.
 func TestPinnedConfig(t *testing.T) {
 	project, home := t.TempDir(), t.TempDir()
-	if cfg, err := LoadPinned(project, "hash", home); err != nil || cfg != nil {
+	if cfg, err := File.LoadPinned(project, "hash", home); err != nil || cfg != nil {
 		t.Fatalf("no config: %+v %v", cfg, err)
 	}
 	cfg := ProjectConfig{Profile: DefaultProfile}
 	cfg.Put("com.example.b")
 	cfg.Put("com.example.a")
 	cfg.Put("com.example.b")
-	if err := Save(project, "hash", home, cfg); err != nil {
+	if err := File.Save(project, "hash", home, cfg); err != nil {
 		t.Fatal(err)
 	}
-	pinned, err := LoadPinned(project, "hash", home)
+	pinned, err := File.LoadPinned(project, "hash", home)
 	if err != nil || pinned.Profile != DefaultProfile || !slices.Equal(pinned.Apps, []string{"com.example.a", "com.example.b"}) {
 		t.Fatalf("pinned: %+v %v", pinned, err)
 	}
@@ -705,44 +705,44 @@ func TestPinnedConfig(t *testing.T) {
 		"profile: client-a\napps:\n- com.example.a\n- com.example.b\n",
 		"profile: default\napps:\n- com.example.a\n- com.example.b\napproved:\n- com.example.a\n",
 	} {
-		if err := os.WriteFile(ProjectConfigPath(project), []byte(edited), 0o644); err != nil {
+		if err := os.WriteFile(File.Path(project), []byte(edited), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := LoadPinned(project, "hash", home); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
+		if _, err := File.LoadPinned(project, "hash", home); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
 			t.Fatalf("an edited file: %v", err)
 		}
 	}
-	if err := Save(project, "hash", home, ProjectConfig{Apps: []string{"com.example.a"}}); err == nil {
+	if err := File.Save(project, "hash", home, ProjectConfig{Apps: []string{"com.example.a"}}); err == nil {
 		t.Fatal("a config that names no profile was saved")
 	}
 	// An approval is of one app, and goes with it when it is removed. What
 	// an earlier isotty wrote for every app at once is read and not heeded.
 	cfg.SetApproved("com.example.a", true)
-	if err := Save(project, "hash", home, cfg); err != nil {
+	if err := File.Save(project, "hash", home, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if pinned, err := LoadPinned(project, "hash", home); err != nil || !pinned.Approves("com.example.a") || pinned.Approves("com.example.b") {
+	if pinned, err := File.LoadPinned(project, "hash", home); err != nil || !pinned.Approves("com.example.a") || pinned.Approves("com.example.b") {
 		t.Fatalf("pinned: %+v %v", pinned, err)
 	}
 	if gone := (ProjectConfig{Apps: slices.Clone(cfg.Apps), Approved: slices.Clone(cfg.Approved)}); !gone.Delete("com.example.a") || gone.Approves("com.example.a") {
 		t.Fatalf("after the removal: %+v", gone)
 	}
 	old := "profile: default\napprove: true\napps:\n- com.example.a\n- com.example.b\n"
-	for _, path := range []string{ProjectConfigPath(project), PinPath(home, "hash")} {
+	for _, path := range []string{File.Path(project), File.PinPath(home, "hash")} {
 		if err := os.WriteFile(path, []byte(old), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if pinned, err := LoadPinned(project, "hash", home); err != nil || len(pinned.Approved) != 0 {
+	if pinned, err := File.LoadPinned(project, "hash", home); err != nil || len(pinned.Approved) != 0 {
 		t.Fatalf("a file that approves every app: %+v %v", pinned, err)
 	}
 	// Removing the last app leaves no config.
 	cfg.Delete("com.example.a")
 	cfg.Delete("com.example.b")
-	if err := Save(project, "hash", home, cfg); err != nil {
+	if err := File.Save(project, "hash", home, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, err := LoadPinned(project, "hash", home); err != nil || cfg != nil {
+	if cfg, err := File.LoadPinned(project, "hash", home); err != nil || cfg != nil {
 		t.Fatalf("after the last remove: %+v %v", cfg, err)
 	}
 	if err := ValidateBundle("com.example/../x"); err == nil {

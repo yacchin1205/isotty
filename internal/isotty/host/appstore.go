@@ -31,25 +31,6 @@ func runAppStore(projectPath, projectHash, homeDir string, args []string, stdout
 	}
 }
 
-// appstoreFlags parses the command's flags wherever they stand among its
-// arguments, since `add com.example.app --profile client-a` reads as
-// naturally as the other order, and returns the arguments. ok is false
-// when only the help was asked for.
-func appstoreFlags(fs *flag.FlagSet, args []string) (rest []string, ok bool, err error) {
-	for {
-		if err := fs.Parse(args); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return nil, false, nil
-			}
-			return nil, false, err
-		}
-		if fs.NArg() == 0 {
-			return rest, true, nil
-		}
-		rest, args = append(rest, fs.Arg(0)), fs.Args()[1:]
-	}
-}
-
 const appstoreEnableUsage = "isotty host appstore enable --key <AuthKey_XXXX.p8> --key-id <key id> [--profile <name>]"
 
 // runAppStoreEnable takes an API key into a profile of the host. Nothing
@@ -76,8 +57,8 @@ Running it again for a profile replaces that profile's key.
 
 `+appstoreGuide)
 	}
-	rest, ok, err := appstoreFlags(fs, args)
-	if err != nil || !ok {
+	rest, err := parseAnywhere(fs, args)
+	if err != nil {
 		return err
 	}
 	if len(rest) != 0 || *keyFile == "" || *keyID == "" {
@@ -121,8 +102,8 @@ func runAppStoreDisable(homeDir string, args []string, stdout, stderr io.Writer)
 	fs := flag.NewFlagSet("host appstore disable", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	profile := fs.String("profile", appstore.DefaultProfile, "the profile whose key to take off this host")
-	rest, ok, err := appstoreFlags(fs, args)
-	if err != nil || !ok {
+	rest, err := parseAnywhere(fs, args)
+	if err != nil {
 		return err
 	}
 	if len(rest) != 0 {
@@ -163,8 +144,8 @@ func runAppStoreAdd(projectPath, projectHash, homeDir string, args []string, std
 	fs.SetOutput(stderr)
 	named := fs.String("profile", "", "the profile whose key reads the apps; \"default\" when the project names none yet")
 	approve := fs.Bool("approve", false, "hand the VM what was told App Review for these apps without your review in `isotty review`")
-	bundles, ok, err := appstoreFlags(fs, args)
-	if err != nil || !ok {
+	bundles, err := parseAnywhere(fs, args)
+	if err != nil {
 		return err
 	}
 	for _, bundle := range bundles {
@@ -172,7 +153,7 @@ func runAppStoreAdd(projectPath, projectHash, homeDir string, args []string, std
 			return err
 		}
 	}
-	cfg, err := appstore.LoadPin(homeDir, projectHash)
+	cfg, err := appstore.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -209,7 +190,7 @@ func runAppStoreAdd(projectPath, projectHash, homeDir string, args []string, std
 			fmt.Fprintf(stdout, "What was told App Review for %s was read without your review, and it is named without --approve now: it waits for your review\n", bundle)
 		}
 	}
-	if err := appstore.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := appstore.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "The VM may read, with the profile %s:\n", cfg.Profile)
@@ -221,14 +202,14 @@ func runAppStoreAdd(projectPath, projectHash, homeDir string, args []string, std
 func runAppStoreRemove(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("host appstore remove", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	bundles, ok, err := appstoreFlags(fs, args)
-	if err != nil || !ok {
+	bundles, err := parseAnywhere(fs, args)
+	if err != nil {
 		return err
 	}
 	if len(bundles) == 0 {
 		return errors.New("usage: isotty host appstore remove <bundle-id>...")
 	}
-	cfg, err := appstore.LoadPin(homeDir, projectHash)
+	cfg, err := appstore.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -243,10 +224,10 @@ func runAppStoreRemove(projectPath, projectHash, homeDir string, args []string, 
 		cfg.Delete(bundle)
 		fmt.Fprintf(stdout, "Removed %s\n", bundle)
 	}
-	if err := appstore.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := appstore.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
-	fmt.Fprintln(stdout, "Run `isotty up` for the change to take effect.")
+	fmt.Fprintln(stdout, takesEffect)
 	if len(cfg.Apps) == 0 {
 		fmt.Fprintln(stdout, "No app is named for this project any more.")
 	}
@@ -259,7 +240,7 @@ func runAppStoreShow(projectPath, projectHash, homeDir string, args []string, st
 	if len(args) != 0 {
 		return errors.New("host appstore show does not accept arguments")
 	}
-	cfg, err := appstore.LoadPinned(projectPath, projectHash, homeDir)
+	cfg, err := appstore.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}
@@ -277,7 +258,7 @@ func runAppStoreShow(projectPath, projectHash, homeDir string, args []string, st
 		fmt.Fprintln(stdout, "apps:")
 		printApps(stdout, *cfg)
 		fmt.Fprintln(stdout, "review: of what was told App Review; the other reads wait for none")
-		fmt.Fprintf(stdout, "pinned: %s\n", appstore.PinPath(homeDir, projectHash))
+		fmt.Fprintf(stdout, "pinned: %s\n", appstore.File.PinPath(homeDir, projectHash))
 		return nil
 	}
 	fmt.Fprintln(stdout, "No app is named for this project.")

@@ -31,7 +31,7 @@ func TestGoogleEnableImpersonatesAfterTheCheck(t *testing.T) {
 	if err := runGoogle(project, "abc", home, []string{"enable", "--impersonate", testServiceAccount, "--scope", "cloud-platform"}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	cfg, err := LoadGoogleProjectConfig(project, "abc", home)
+	cfg, err := google.File.LoadPinned(project, "abc", home)
 	if err != nil || cfg == nil || cfg.Credential != google.CredentialImpersonation || cfg.ServiceAccount != testServiceAccount {
 		t.Fatal(cfg, err)
 	}
@@ -42,7 +42,7 @@ func TestGoogleEnableImpersonatesAfterTheCheck(t *testing.T) {
 	if err := runGoogle(project, "abc", home, []string{"enable", "--scope", "cloud-platform.read-only"}, &stdout, &stderr); err != nil {
 		t.Fatal(err)
 	}
-	if cfg, _ := LoadGoogleProjectConfig(project, "abc", home); cfg.Credential != google.CredentialImpersonation || cfg.Scopes[0] != "cloud-platform.read-only" {
+	if cfg, _ := google.File.LoadPinned(project, "abc", home); cfg.Credential != google.CredentialImpersonation || cfg.Scopes[0] != "cloud-platform.read-only" {
 		t.Fatalf("after --scope: %+v", cfg)
 	}
 	if err := runGoogle(project, "abc", home, []string{"show"}, &stdout, &stderr); err != nil || !strings.Contains(stdout.String(), "credential: impersonation") || strings.Contains(stdout.String(), "key:") {
@@ -64,10 +64,10 @@ func TestGoogleEnablePinsNothingWhenNoTokenIsIssued(t *testing.T) {
 	if !strings.Contains(stderr.String(), "Service Account Token Creator") {
 		t.Fatalf("the guide was not shown:\n%s", stderr.String())
 	}
-	if _, err := os.Stat(google.ProjectConfigPath(project)); !os.IsNotExist(err) {
+	if _, err := os.Stat(google.File.Path(project)); !os.IsNotExist(err) {
 		t.Fatalf("google.yaml was written: %v", err)
 	}
-	if cfg, err := LoadGoogleProjectConfig(project, "abc", home); err != nil || cfg != nil {
+	if cfg, err := google.File.LoadPinned(project, "abc", home); err != nil || cfg != nil {
 		t.Fatal(cfg, err)
 	}
 }

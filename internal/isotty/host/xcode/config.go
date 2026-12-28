@@ -7,13 +7,9 @@ package xcode
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-
-	"sigs.k8s.io/yaml"
 
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
@@ -43,55 +39,14 @@ type ProjectConfig struct {
 // PinKind names the host pin of the project config; see package pin.
 const PinKind = "xcode"
 
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", "xcode.yaml")
+// File is the project's setting of this kind and its pin.
+var File = pin.File[ProjectConfig]{
+	Kind:  pin.Kind{Name: PinKind, Title: "the Xcode relay", Accept: "`isotty host xcode enable` again"},
+	Check: ProjectConfig.Validate,
 }
 
-// LoadProjectConfig reports enabled=false when the project has no Xcode relay.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	if err := cfg.Validate(); err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func SaveProjectConfig(projectPath string, cfg ProjectConfig) error {
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal xcode config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create xcode config directory: %w", err)
-	}
-	return os.WriteFile(path, data, 0o644)
-}
-
-func RemoveProjectConfig(projectPath string) error {
-	path := ProjectConfigPath(projectPath)
-	if err := os.Remove(path); err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("the Xcode relay is not enabled for this project (%s does not exist)", path)
-		}
-		return fmt.Errorf("remove %s: %w", path, err)
-	}
-	return nil
-}
+// Empty is never so: the kind is on with its limits, or it has no file.
+func (c ProjectConfig) Empty() bool { return false }
 
 func (c ProjectConfig) Validate() error {
 	if len(c.Allow) == 0 {
@@ -156,19 +111,13 @@ func (c ProjectConfig) allows(operation string) bool {
 	return false
 }
 
-func (c ProjectConfig) sorted() ProjectConfig {
-	return ProjectConfig{
-		Allow:        slices.Sorted(slices.Values(c.Allow)),
-		Destinations: slices.Sorted(slices.Values(c.Destinations)),
-		Devices:      slices.Sorted(slices.Values(c.Devices)),
-		Teams:        slices.Sorted(slices.Values(c.Teams)),
-	}
-}
-
-func (c ProjectConfig) equal(other ProjectConfig) bool {
-	a, b := c.sorted(), other.sorted()
-	return slices.Equal(a.Allow, b.Allow) && slices.Equal(a.Destinations, b.Destinations) &&
-		slices.Equal(a.Devices, b.Devices) && slices.Equal(a.Teams, b.Teams)
+// Canonical puts each of the four lists in order.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	c.Allow = slices.Sorted(slices.Values(c.Allow))
+	c.Destinations = slices.Sorted(slices.Values(c.Destinations))
+	c.Devices = slices.Sorted(slices.Values(c.Devices))
+	c.Teams = slices.Sorted(slices.Values(c.Teams))
+	return c
 }
 
 func list(values []string) string {
@@ -180,25 +129,6 @@ func list(values []string) string {
 
 // Summary is the agreement in one line, for `show` and the pin check.
 func (c ProjectConfig) Summary() string {
-	s := c.sorted()
+	s := c.Canonical()
 	return fmt.Sprintf("allow %s, destinations %s, devices %s, teams %s", list(s.Allow), list(s.Destinations), list(s.Devices), list(s.Teams))
-}
-
-// VerifyPinned returns the synced config only when it matches the host pin.
-func VerifyPinned(homeDir, projectHash string, synced ProjectConfig) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	ok, err := pin.Load(homeDir, projectHash, PinKind, &pinned)
-	if err != nil {
-		return ProjectConfig{}, err
-	}
-	if !ok {
-		return ProjectConfig{}, fmt.Errorf("the Xcode relay is configured in .isotty/xcode.yaml but not pinned on this host; run `isotty host xcode enable` here to accept it")
-	}
-	if !pinned.equal(synced) {
-		return ProjectConfig{}, fmt.Errorf(
-			".isotty/xcode.yaml (%s) differs from what is pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Review it, then run `isotty host xcode enable` again to accept the new value",
-			synced.Summary(), pinned.Summary(),
-		)
-	}
-	return synced, nil
 }
