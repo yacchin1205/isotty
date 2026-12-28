@@ -247,6 +247,12 @@ def cmd_pr_merge(args):
     print(f"#{args.number} merged into {pr['base']['ref']} as {merged['sha'][:12]}")
 
 
+def cmd_pr_draft(args):
+    repo = resolve_repo(args)
+    api('PUT', pr_path(repo, args.number, '/draft'), body={'draft': args.draft})
+    print(f"#{args.number} is {'a draft' if args.draft else 'ready for review'}")
+
+
 # --- issues -------------------------------------------------------------------
 
 def cmd_issue_list(args):
@@ -667,6 +673,12 @@ def main():
     p.add_argument('number', type=int)
     p.add_argument('--method', choices=['merge', 'squash', 'rebase'], help="how to merge; the repository's default when omitted")
     p.set_defaults(func=cmd_pr_merge)
+    p = pr.add_parser('ready', parents=[repo_parent], help='mark a draft pull request ready for review')
+    p.add_argument('number', type=int)
+    p.set_defaults(func=cmd_pr_draft, draft=False)
+    p = pr.add_parser('draft', parents=[repo_parent], help='make a pull request a draft again')
+    p.add_argument('number', type=int)
+    p.set_defaults(func=cmd_pr_draft, draft=True)
 
     issue = sub.add_parser('issue', help='issues').add_subparsers(dest='issue_command', required=True)
     p = issue.add_parser('list', parents=[repo_parent])

@@ -21,6 +21,8 @@ isotty-github pr checks <number>
 isotty-github pr create --title <title> --base <branch> [--head <branch>] [--draft] < body.md
 isotty-github pr comment <number> < comment.md
 isotty-github pr edit <number> [--title <title>] [--body-file <file>]
+isotty-github pr ready <number>          # a draft becomes ready for review
+isotty-github pr draft <number>          # and a draft again
 isotty-github pr merge <number> [--method merge|squash|rebase]
 isotty-github issue list [--state ...] [--label <label>]
 isotty-github issue view <number> [--comments]

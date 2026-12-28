@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/forge"
@@ -91,6 +92,7 @@ var apiPathPattern = regexp.MustCompile(`^/repos/([^/]+)/([^/]+)(/.*)?$`)
 type github struct {
 	token    string
 	git, api string
+	routes   []forge.Route
 }
 
 // Handler relays the allowed operations for the VM; the host gateway mounts
@@ -100,7 +102,13 @@ func Handler(token string, cfg ProjectConfig, onWrite func(WriteEvent) error) ht
 }
 
 func newHandler(token string, cfg ProjectConfig, onWrite func(WriteEvent) error, gitUpstream, apiUpstream string) http.Handler {
-	return forge.NewHandler(Kind, &github{token: token, git: gitUpstream, api: apiUpstream}, cfg, onWrite)
+	g := &github{token: token, git: gitUpstream, api: apiUpstream}
+	// A pull request may be opened as a draft at the comment level, so
+	// making one a draft, or ready, takes that level too.
+	draft := forge.Comment("PUT", "/pulls/{n}/draft", "pr-draft", "draft")
+	draft.Call = g.setDraft
+	g.routes = append(slices.Clone(routes), draft)
+	return forge.NewHandler(Kind, g, cfg, onWrite)
 }
 
 func (g *github) GitTarget(path string) (string, string, error) {
@@ -169,7 +177,7 @@ func (g *github) IsPublic(client *http.Client, repo string) (bool, error) {
 	}
 }
 
-func (g *github) Routes() []forge.Route { return routes }
+func (g *github) Routes() []forge.Route { return g.routes }
 
 // CreatedTarget is the number of a pull request or issue; a ruleset has
 // only an id.
