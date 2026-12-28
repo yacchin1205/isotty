@@ -761,6 +761,13 @@ IsoTTY stores local state under:
 
 ## Docs
 
+What IsoTTY is, as agreed between the human and the agents who work on it:
+
+* [Who can do what](docs/model/usecase.svg)
+* [The data it keeps](docs/model/data.html), to open in a browser from a clone
+
+How each part is designed:
+
 * [VM design](docs/VM.md)
 * [Sync design](docs/SYNC.md)
 * [Forward design](docs/FORWARD.md)
