@@ -168,7 +168,7 @@ func runDirShow(projectPath, projectHash, homeDir string, args []string, stdout,
 }
 
 func printDirs(w io.Writer, cfg dir.ProjectConfig) {
-	for _, d := range cfg.Dirs {
+	for _, d := range cfg.Canonical().Dirs {
 		review := "every read waits for `isotty review`"
 		if d.Approve {
 			review = "read without your review"

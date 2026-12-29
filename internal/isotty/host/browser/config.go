@@ -92,7 +92,6 @@ func (c *ProjectConfig) Add(origin string) bool {
 		return false
 	}
 	c.Origins = append(c.Origins, origin)
-	slices.Sort(c.Origins)
 	return true
 }
 
@@ -107,6 +106,7 @@ func (c ProjectConfig) Summary() string {
 	return strings.Join(c.Origins, ", ")
 }
 
-// Canonical is the config itself. The origins stay in their order: the
-// window opens at the first, so another order is another setting.
-func (c ProjectConfig) Canonical() ProjectConfig { return c }
+// Canonical puts the origins in order.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	return ProjectConfig{Origins: slices.Sorted(slices.Values(c.Origins))}
+}

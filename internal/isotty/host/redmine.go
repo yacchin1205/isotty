@@ -215,7 +215,7 @@ func runRedmineShow(projectPath, projectHash, homeDir string, args []string, std
 }
 
 func printProjects(w io.Writer, cfg redmine.ProjectConfig) {
-	for _, identifier := range cfg.Projects {
+	for _, identifier := range cfg.Canonical().Projects {
 		review := "every read waits for `isotty review`"
 		if cfg.Approves(identifier) {
 			review = "read without your review"

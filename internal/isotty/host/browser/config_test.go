@@ -68,8 +68,8 @@ func TestOriginsArePinned(t *testing.T) {
 	if _, err := File.LoadPinned(project, "abc", home); err == nil || !strings.Contains(err.Error(), "differs from what is pinned on this host") {
 		t.Fatalf("an origin written in the VM: %v", err)
 	}
-	// The window opens at the first origin, so the pinned origins in
-	// another order are not what was pinned.
+	// The origins are a set: in another order they are what was pinned,
+	// and come in the one order.
 	cfg.Add("https://mail.example.com")
 	if err := File.Save(project, "abc", home, cfg); err != nil {
 		t.Fatal(err)
@@ -77,8 +77,8 @@ func TestOriginsArePinned(t *testing.T) {
 	if err := os.WriteFile(File.Path(project), []byte("origins:\n- https://review.example.dev\n- https://mail.example.com\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := File.LoadPinned(project, "abc", home); err == nil || !strings.Contains(err.Error(), "differs from what is pinned on this host") {
-		t.Fatalf("the origins in another order: %v", err)
+	if got, err := File.LoadPinned(project, "abc", home); err != nil || strings.Join(got.Origins, " ") != "https://mail.example.com https://review.example.dev" {
+		t.Fatalf("the origins in another order: %v, %v", got, err)
 	}
 	cfg.Remove("https://mail.example.com")
 	if !cfg.Remove("https://review.example.dev") || cfg.Remove("https://review.example.dev") {

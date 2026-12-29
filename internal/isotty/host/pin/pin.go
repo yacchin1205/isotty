@@ -60,8 +60,11 @@ type Kind struct {
 // Setting is what a kind keeps in the project and pins on the host.
 type Setting[T any] interface {
 	// Canonical is the setting with all that does not change its meaning
-	// made the same: a list whose order says nothing sorted, a value left
-	// out spelled as the one it stands for.
+	// made the same: every list sorted, as the order of a list says
+	// nothing in any setting, and a value left out spelled as the one it
+	// stands for. A setting is written so, and handed on so once it is
+	// verified, so that nothing done with it can depend on the order a
+	// file happens to have.
 	Canonical() T
 	// Summary says the setting in a line, for the human to tell two apart.
 	Summary() string
@@ -151,6 +154,7 @@ func (f File[T]) Save(projectPath, projectHash, homeDir string, cfg T) error {
 	if err := f.Check(cfg); err != nil {
 		return err
 	}
+	cfg = cfg.Canonical()
 	data, err := yaml.Marshal(cfg)
 	if err != nil {
 		return fmt.Errorf("marshal .isotty/%s.yaml: %w", f.Name, err)
@@ -208,7 +212,8 @@ func Verify[T Setting[T]](homeDir, projectHash string, kind Kind, synced T) (T, 
 	if err != nil {
 		return none, fmt.Errorf("marshal %s pin: %w", kind.Name, err)
 	}
-	is, err := json.Marshal(synced.Canonical())
+	synced = synced.Canonical()
+	is, err := json.Marshal(synced)
 	if err != nil {
 		return none, fmt.Errorf("marshal .isotty/%s.yaml: %w", kind.Name, err)
 	}

@@ -81,7 +81,6 @@ func (c ProjectConfig) Find(name string) (Dir, bool) {
 func (c *ProjectConfig) Put(d Dir) {
 	c.Delete(d.Name)
 	c.Dirs = append(c.Dirs, d)
-	slices.SortFunc(c.Dirs, func(a, b Dir) int { return strings.Compare(a.Name, b.Name) })
 }
 
 // Delete reports whether the name was listed.

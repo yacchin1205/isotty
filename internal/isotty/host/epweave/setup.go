@@ -47,7 +47,6 @@ func SetupCommand(cfg ProjectConfig, agents []string) string {
 func render(template string, cfg ProjectConfig) string {
 	return strings.NewReplacer(
 		"__ISOTTY_GATEWAY_PORT__", strconv.Itoa(gateway.VMPort),
-		"__ISOTTY_EPWEAVE_PREFIX__", cfg.TitlePrefixes()[0],
 		"__ISOTTY_EPWEAVE_PREFIXES__", "`"+strings.Join(cfg.TitlePrefixes(), "`, `")+"`",
 	).Replace(template)
 }

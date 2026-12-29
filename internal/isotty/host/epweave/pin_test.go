@@ -18,7 +18,8 @@ func TestVerifyPinned(t *testing.T) {
 	if err := pin.Save(home, "abc", PinKind, synced); err != nil {
 		t.Fatalf("pin.Save() error = %v", err)
 	}
-	if got, err := File.Verify(home, "abc", synced); err != nil || strings.Join(got.Prefixes, ",") != "isotty,common" {
+	// A verified setting comes in its one order, whatever the file's.
+	if got, err := File.Verify(home, "abc", synced); err != nil || strings.Join(got.Prefixes, ",") != "common,isotty" {
 		t.Fatalf("File.Verify() = %#v, %v", got, err)
 	}
 

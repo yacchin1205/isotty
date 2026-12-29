@@ -282,7 +282,7 @@ func runAppStoreShow(projectPath, projectHash, homeDir string, args []string, st
 }
 
 func printApps(w io.Writer, cfg appstore.ProjectConfig) {
-	for _, bundle := range cfg.Apps {
+	for _, bundle := range cfg.Canonical().Apps {
 		review := "what was told App Review waits for `isotty review`"
 		if cfg.Approves(bundle) {
 			review = "what was told App Review is read without your review"

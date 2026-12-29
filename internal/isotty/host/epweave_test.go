@@ -23,7 +23,7 @@ func TestEpweaveAddRemoveClear(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg, _, err := epweave.File.Load(project)
-	if err != nil || strings.Join(cfg.Prefixes, ",") != "isotty,common" {
+	if err != nil || strings.Join(cfg.Prefixes, ",") != "common,isotty" {
 		t.Fatalf("config = %#v, %v", cfg, err)
 	}
 	if _, err := epweave.File.Verify(home, "abc", cfg); err != nil {

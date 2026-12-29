@@ -33,9 +33,15 @@ type ProjectConfig struct {
 	Hosts map[string]Host `json:"hosts"`
 }
 
-// Canonical is the config itself. The host keys of a machine stay in their
-// order, which is the order ssh is told to prefer them in.
-func (c ProjectConfig) Canonical() ProjectConfig { return c }
+// Canonical puts the host keys of each machine in order.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	hosts := make(map[string]Host, len(c.Hosts))
+	for name, h := range c.Hosts {
+		h.HostKeys = slices.Sorted(slices.Values(h.HostKeys))
+		hosts[name] = h
+	}
+	return ProjectConfig{Hosts: hosts}
+}
 
 var (
 	namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)

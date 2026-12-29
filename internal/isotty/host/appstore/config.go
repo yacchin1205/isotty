@@ -105,7 +105,6 @@ func (c ProjectConfig) Has(bundle string) bool {
 func (c *ProjectConfig) Put(bundle string) {
 	if !c.Has(bundle) {
 		c.Apps = append(c.Apps, bundle)
-		slices.Sort(c.Apps)
 	}
 }
 
@@ -129,7 +128,6 @@ func (c *ProjectConfig) SetApproved(bundle string, approved bool) {
 	c.Approved = slices.DeleteFunc(c.Approved, func(b string) bool { return b == bundle })
 	if approved {
 		c.Approved = append(c.Approved, bundle)
-		slices.Sort(c.Approved)
 	}
 }
 

@@ -31,9 +31,10 @@ window as it was, login included.
 
 ## The window and the login
 
-The window opens on the host when you first connect, at the first origin.
-You cannot log in: the login usually passes through another site, and
-outside the origins the window is the human's alone. Tell the human that
+The window opens on the host when you first connect, empty: go to the
+origin your work is at. You cannot log in: the login usually passes
+through another site, and outside the origins the window is the human's
+alone. Tell the human that
 a Chrome window opened on their host and waits for their login, through a
 notification if they are not at this session, and wait for the page you
 need, for instance with `page.waitForURL` and a long timeout.

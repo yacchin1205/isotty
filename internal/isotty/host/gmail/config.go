@@ -167,7 +167,6 @@ func (c *ProjectConfig) Put(entry AccountConfig) {
 	c.Accounts = slices.DeleteFunc(c.Accounts, func(a AccountConfig) bool { return a.Account == entry.Account })
 	if len(entry.Labels) > 0 {
 		c.Accounts = append(c.Accounts, entry)
-		slices.SortFunc(c.Accounts, func(a, b AccountConfig) int { return strings.Compare(a.Account, b.Account) })
 	}
 }
 

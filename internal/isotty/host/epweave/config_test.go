@@ -20,7 +20,7 @@ func TestProjectConfigRoundTrip(t *testing.T) {
 	if err != nil || !enabled {
 		t.Fatalf("File.Load() = enabled %v, err %v", enabled, err)
 	}
-	if strings.Join(cfg.TitlePrefixes(), ",") != "isotty/,common/" {
+	if strings.Join(cfg.TitlePrefixes(), ",") != "common/,isotty/" {
 		t.Fatalf("cfg = %#v", cfg)
 	}
 
@@ -100,7 +100,8 @@ func TestSetupCommand(t *testing.T) {
 		t.Fatalf("rendered client script not substituted:\n%s", rendered)
 	}
 	skill := render(notesSkill, ProjectConfig{Prefixes: []string{"demo", "common"}})
-	if !strings.Contains(skill, "'demo/<topic>'") || strings.Contains(skill, "__ISOTTY_") {
+	// No prefix is the first: the examples leave it open and name them all.
+	if !strings.Contains(skill, "'<prefix><topic>'") || !strings.Contains(skill, "where `<prefix>` is one of\n  `demo/`, `common/`") || strings.Contains(skill, "__ISOTTY_") {
 		t.Fatalf("rendered skill not substituted:\n%s", skill)
 	}
 }

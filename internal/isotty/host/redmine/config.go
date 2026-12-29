@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
@@ -146,7 +145,6 @@ func (c ProjectConfig) Pinned(identifier string) bool {
 func (c *ProjectConfig) Put(identifier string) {
 	if !c.Pinned(identifier) {
 		c.Projects = append(c.Projects, identifier)
-		sort.Strings(c.Projects)
 	}
 }
 
@@ -174,7 +172,6 @@ func (c *ProjectConfig) SetApproved(identifier string, approved bool) {
 	c.Approved = slices.DeleteFunc(c.Approved, func(p string) bool { return p == identifier })
 	if approved {
 		c.Approved = append(c.Approved, identifier)
-		sort.Strings(c.Approved)
 	}
 }
 

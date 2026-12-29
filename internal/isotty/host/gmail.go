@@ -212,7 +212,7 @@ func runGmailShow(projectPath, projectHash, homeDir string, args []string, stdou
 }
 
 func printGmail(w io.Writer, cfg gmail.ProjectConfig) {
-	for _, account := range cfg.Accounts {
+	for _, account := range cfg.Canonical().Accounts {
 		fmt.Fprintf(w, "account: %s\n", account.Account)
 		fmt.Fprintln(w, "  labels:")
 		for _, label := range account.Labels {

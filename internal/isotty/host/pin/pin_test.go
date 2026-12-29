@@ -121,9 +121,9 @@ func TestVerifyTrustsASettingOnlyAsPinned(t *testing.T) {
 	if got, err := Verify(home, "abc", kind, pinned); err != nil || !slices.Equal(got.Names, pinned.Names) {
 		t.Fatalf("as pinned = %+v, %v", got, err)
 	}
-	// What says the same another way is the same, and is returned as the
-	// synced file has it.
-	if got, err := Verify(home, "abc", kind, setting{Names: []string{"b", "a"}, Level: "read"}); err != nil || got.Names[0] != "b" {
+	// What says the same another way is the same, and comes in the one
+	// order whatever the synced file's, so that nothing depends on that.
+	if got, err := Verify(home, "abc", kind, setting{Names: []string{"b", "a"}, Level: "read"}); err != nil || !slices.Equal(got.Names, pinned.Names) {
 		t.Fatalf("in another order = %+v, %v", got, err)
 	}
 	// Any field that differs is a difference, and the error shows both.

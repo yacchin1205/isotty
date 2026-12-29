@@ -35,10 +35,11 @@ isotty up
 * The human names the origins the agent may operate, as they name the
   repositories or the labels of the other relays. The names are pinned on
   the host and synced in `.isotty/browser.yaml`.
-* The window is opened when the agent first connects, at the first
-  origin: a Chrome with a profile of its own, made then and removed when
-  the window closes. The human logs in there, and the agent, who cannot,
-  tells them that the window waits. It is not the human's everyday browser: it has none of
+* The window is opened when the agent first connects, empty: a Chrome
+  with a profile of its own, made then and removed when the window
+  closes. The origins are a set with no first among them, so the agent
+  goes to the one its work is at. The human logs in there, and the agent,
+  who cannot, tells them that the window waits. It is not the human's everyday browser: it has none of
   its tabs and none of its logins, so nothing done in it reaches them.
 * The agent drives the window with Playwright, as it would a browser of
   its own. The relay passes Chrome's DevTools protocol between the two,
