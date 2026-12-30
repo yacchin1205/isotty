@@ -116,7 +116,7 @@ func TestLoadHostConfigRefusesGmailOfALoggedOutAccount(t *testing.T) {
 	home, project := t.TempDir(), t.TempDir()
 	t.Setenv("ISOTTY_HOME", home)
 	pinned := gmail.ProjectConfig{Accounts: []gmail.AccountConfig{{Account: "me@example.com", Labels: []string{"isotty/inquiries"}}}}
-	if err := gmail.Save(project, "abc", home, pinned); err != nil {
+	if err := gmail.File.Save(project, "abc", home, pinned); err != nil {
 		t.Fatal(err)
 	}
 	cfg := loadHostConfig(project, State{ProjectPath: project, ProjectHash: "abc"}, home)
@@ -141,7 +141,7 @@ func TestLoadHostConfigRefusesGmailOfALoggedOutAccount(t *testing.T) {
 	}
 	// Of several accounts, only the one logged out is not served.
 	pinned.Put(gmail.AccountConfig{Account: "work@example.com", Labels: []string{"a"}})
-	if err := gmail.Save(project, "abc", home, pinned); err != nil {
+	if err := gmail.File.Save(project, "abc", home, pinned); err != nil {
 		t.Fatal(err)
 	}
 	cfg = loadHostConfig(project, State{ProjectPath: project, ProjectHash: "abc"}, home)

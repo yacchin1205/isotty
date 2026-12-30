@@ -11,7 +11,9 @@ import (
 )
 
 //go:embed assets/isotty-wake.py
-var clientScript string
+var clientFile string
+
+var clientScript = gateway.Client(clientFile)
 
 //go:embed assets/SKILL.md
 var skill string

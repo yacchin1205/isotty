@@ -6,14 +6,10 @@ package child
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
-
-	"sigs.k8s.io/yaml"
 )
 
 var (
@@ -32,64 +28,6 @@ type ProjectConfig struct {
 	MachineTypes    []string `json:"machine_types"`
 	MaxBootDiskSize string   `json:"max_boot_disk_size"`
 	Expose          []int    `json:"expose"`
-}
-
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", "children.yaml")
-}
-
-// LoadProjectConfig reports enabled=false when the project allows no children.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	cfg, err := ParseProjectConfig(data)
-	if err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func ParseProjectConfig(data []byte) (ProjectConfig, error) {
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, err
-	}
-	if err := cfg.Validate(); err != nil {
-		return ProjectConfig{}, err
-	}
-	return cfg, nil
-}
-
-func SaveProjectConfig(projectPath string, cfg ProjectConfig) error {
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal children config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create children config directory: %w", err)
-	}
-	return os.WriteFile(path, data, 0o644)
-}
-
-func RemoveProjectConfig(projectPath string) error {
-	path := ProjectConfigPath(projectPath)
-	if err := os.Remove(path); err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("children are not enabled for this project (%s does not exist)", path)
-		}
-		return fmt.Errorf("remove %s: %w", path, err)
-	}
-	return nil
 }
 
 func (c ProjectConfig) Validate() error {
@@ -190,20 +128,15 @@ func portList(ports []int) string {
 	return strings.Join(parts, ", ")
 }
 
-func (c ProjectConfig) sorted() ProjectConfig {
+// Canonical puts the machine types and the ports in order.
+func (c ProjectConfig) Canonical() ProjectConfig {
 	c.MachineTypes = slices.Sorted(slices.Values(c.MachineTypes))
 	c.Expose = slices.Sorted(slices.Values(c.Expose))
 	return c
 }
 
-func (c ProjectConfig) equal(other ProjectConfig) bool {
-	a, b := c.sorted(), other.sorted()
-	return a.Max == b.Max && a.MaxBootDiskSize == b.MaxBootDiskSize &&
-		slices.Equal(a.MachineTypes, b.MachineTypes) && slices.Equal(a.Expose, b.Expose)
-}
-
 // Summary is the agreement in one line, for `show` and the pin check.
 func (c ProjectConfig) Summary() string {
-	s := c.sorted()
+	s := c.Canonical()
 	return fmt.Sprintf("max %d, machine types %s, boot disk up to %s, ports %s", s.Max, strings.Join(s.MachineTypes, ","), s.MaxBootDiskSize, portList(s.Expose))
 }

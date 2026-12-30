@@ -14,19 +14,16 @@ import os
 import re
 import subprocess
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 
 RELAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/gitlab'
 API = RELAY + '/api'
 GIT_BASE = RELAY + '/git/'
+NAME = 'isotty-gitlab'
+HOST = 'the GitLab relay at ' + RELAY
+KEEP = 'Keep your commits and text under /workspace, retry once the host is back, and tell the human.'
 
-UNREACHABLE = (
-    'isotty-gitlab: the GitLab relay at {relay} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Keep your commits and text under /workspace, retry once the host is back, and tell the human.'
-)
+# __ISOTTY_CLIENT__
 
 # A project is named host/group/project: the instance's host name and the
 # project path, as the pin spells it. The port of an SSH remote is dropped.
@@ -38,37 +35,18 @@ REMOTE_PATTERNS = [
 
 
 def api(method, path, params=None, body=None, raw=False):
-    url = API + path
-    if params:
-        url += '?' + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
-    data = None
-    headers = {}
-    if body is not None:
-        data = json.dumps(body).encode()
-        headers['content-type'] = 'application/json'
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=300) as res:
-            content = res.read()
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-gitlab: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+    content, _ = fetch(method, API + path, params=params, body=body, timeout=300, describe=gitlab_refusal)
     if raw:
         return content
     return json.loads(content) if content else None
 
 
-def describe_http_error(e):
-    content = e.read()
-    if e.headers.get_content_type() == 'application/json':
-        payload = json.loads(content)
-        # The relay answers {"error": ...}; GitLab answers {"message": ...} or {"error": ...}.
-        if isinstance(payload, dict) and 'error' in payload:
-            return str(payload['error'])
-        if isinstance(payload, dict) and 'message' in payload:
-            return f"GitLab answered {e.code}: {payload['message']}"
-    return f"HTTP {e.code}: {content.decode(errors='replace').strip()}"
+def gitlab_refusal(code, payload):
+    """GitLab's refusal, which the relay hands on: {"message": ...} or {"error": ...}."""
+    if isinstance(payload, dict) and 'error' in payload:
+        return str(payload['error'])
+    if isinstance(payload, dict) and 'message' in payload:
+        return f"GitLab answered {code}: {payload['message']}"
 
 
 def git(*args, check=True):
@@ -141,14 +119,7 @@ def cmd_git(command, git_args):
 # --- status -------------------------------------------------------------------
 
 def cmd_status(args):
-    url = RELAY + '/status'
-    try:
-        with urllib.request.urlopen(url, timeout=30) as res:
-            status = json.load(res)
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-gitlab: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+    status = ask('GET', RELAY + '/status', timeout=30)
     print('GitLab is reachable through the isotty relay. Projects this VM may use:')
     for project in sorted(status['repos']):
         print(f"  {project}\t{status['repos'][project]}")
@@ -541,4 +512,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

@@ -15,53 +15,25 @@ import argparse
 import json
 import os
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 
 RELAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/gmail'
-
-UNREACHABLE = (
-    'isotty-gmail: the Gmail relay at {relay} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Retry once the host is back, and tell the human.'
-)
+NAME = 'isotty-gmail'
+HOST = 'the Gmail relay at ' + RELAY
+KEEP = 'Retry once the host is back, and tell the human.'
 
 
 # A read may wait this long on the host for the human's review.
 REVIEW_WAIT = 600
 
+# __ISOTTY_CLIENT__
+
 
 def api(path, params=None, raw=False, body=None):
-    url = RELAY + path
-    if params:
-        url += '?' + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, safe='@')
-    request = urllib.request.Request(url)
-    if body is not None:
-        request = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST',
-                                         headers={'Content-Type': 'application/json'})
-    try:
-        with urllib.request.urlopen(request, timeout=REVIEW_WAIT + 60) as res:
-            content = res.read()
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-gmail: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+    content, _ = fetch('GET' if body is None else 'POST', RELAY + path, params=params, body=body, timeout=REVIEW_WAIT + 60, safe='@')
     if raw:
         return content
     return json.loads(content)
-
-
-def describe_http_error(e):
-    content = e.read()
-    if e.code == 404 and e.headers.get_content_type() != 'application/json':
-        return ('the host does not serve Gmail now, for instance because the account was logged out; '
-                'ask the human to look at `isotty daemon status` on the host')
-    if e.headers.get_content_type() == 'application/json':
-        error = json.loads(content).get('error')
-        if isinstance(error, str):
-            return error
-    return f"HTTP {e.code}: {content.decode(errors='replace').strip()}"
 
 
 def dump(value):
@@ -209,4 +181,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

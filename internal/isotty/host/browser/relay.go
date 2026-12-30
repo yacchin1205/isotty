@@ -115,7 +115,7 @@ func (r *Relay) record(event Event) {
 // opened for the ones before, so it closes.
 func (r *Relay) Update(cfg ProjectConfig) {
 	r.mu.Lock()
-	same := cfg.summary() == r.cfg.summary()
+	same := cfg.Summary() == r.cfg.Summary()
 	r.cfg = cfg
 	w := r.window
 	r.mu.Unlock()
@@ -208,13 +208,13 @@ func (r *Relay) connect() (*window, error) {
 
 // open starts a browser and has the relay watch it.
 func (r *Relay) open(cfg ProjectConfig) (*window, error) {
-	// The window goes to the first origin once the relay watches it, so
-	// that nothing it loads goes unseen.
+	// The window opens empty: the origins are a set with no first among
+	// them, and the agent goes to the one its work is at.
 	c, err := r.launch("about:blank")
 	if err != nil {
 		return nil, err
 	}
-	w := &window{relay: r, cfg: cfg, opening: cfg.Origins[0] + "/", chrome: c, gone: make(chan struct{}), answers: map[int64]chan message{}, mine: map[string]string{}, asked: map[int64]string{}, tabs: map[string]*tab{}}
+	w := &window{relay: r, cfg: cfg, chrome: c, gone: make(chan struct{}), answers: map[int64]chan message{}, mine: map[string]string{}, asked: map[int64]string{}, tabs: map[string]*tab{}}
 	go w.read()
 	if err := w.watch(); err != nil {
 		w.end("")
@@ -249,15 +249,11 @@ type client struct {
 }
 
 type window struct {
-	relay *Relay
-	cfg   ProjectConfig // the origins it was opened for
-	// opening is where the relay sends the window as it opens, until it
-	// is there.
-	opening string
-	sent    bool
-	chrome  *chrome
-	wmu     sync.Mutex // one message at a time to Chrome
-	once    sync.Once
+	relay  *Relay
+	cfg    ProjectConfig // the origins it was opened for
+	chrome *chrome
+	wmu    sync.Mutex // one message at a time to Chrome
+	once   sync.Once
 
 	// gone is closed when the browser's pipe ends.
 	gone chan struct{}
@@ -436,13 +432,6 @@ func (w *window) watching(m message) {
 			w.mu.Unlock()
 		}
 		w.tell(p.SessionID, "Fetch.enable", map[string]any{"patterns": []map[string]string{{"urlPattern": "*", "resourceType": "Document", "requestStage": "Request"}}})
-		w.mu.Lock()
-		first := !w.sent
-		w.sent = true
-		w.mu.Unlock()
-		if first {
-			w.tell(p.SessionID, "Page.navigate", map[string]any{"url": w.opening})
-		}
 	case "Target.targetDestroyed":
 		var p struct {
 			TargetID string `json:"targetId"`
@@ -475,13 +464,8 @@ func (w *window) watching(m message) {
 			t.frame, t.url = p.Frame.ID, p.Frame.URL
 		}
 		byAgent := time.Since(w.acted) < follows
-		opened := w.opening == p.Frame.URL
-		if opened {
-			w.opening = ""
-		}
 		w.mu.Unlock()
-		// The open event tells of the window's first page.
-		if where := place(p.Frame.URL); where != "" && !opened {
+		if where := place(p.Frame.URL); where != "" {
 			w.relay.record(Event{Kind: "navigate", Where: where, ByAgent: byAgent})
 		}
 	case "Fetch.requestPaused":
@@ -527,11 +511,6 @@ func (w *window) watching(m message) {
 			w.mu.Lock()
 			if t.frame == "" {
 				t.frame, t.url = r.FrameTree.Frame.ID, r.FrameTree.Frame.URL
-			}
-			// Chrome may answer only once the window is at its first
-			// page, and then tells of no move there.
-			if r.FrameTree.Frame.URL == w.opening {
-				w.opening = ""
 			}
 			w.mu.Unlock()
 		}

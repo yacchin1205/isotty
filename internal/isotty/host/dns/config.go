@@ -6,13 +6,9 @@ package dns
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-
-	"sigs.k8s.io/yaml"
 )
 
 const (
@@ -53,61 +49,6 @@ func (z Zone) ID() string {
 type ProjectConfig struct {
 	Provider string `json:"provider"`
 	Zones    []Zone `json:"zones"`
-}
-
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", "dns.yaml")
-}
-
-// LoadProjectConfig reports enabled=false when the project has no DNS config.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	cfg, err := ParseProjectConfig(data)
-	if err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func ParseProjectConfig(data []byte) (ProjectConfig, error) {
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, err
-	}
-	if err := cfg.validate(); err != nil {
-		return ProjectConfig{}, err
-	}
-	return cfg, nil
-}
-
-func SaveProjectConfig(projectPath string, cfg ProjectConfig) error {
-	if err := cfg.validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal dns config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create dns config directory: %w", err)
-	}
-	return os.WriteFile(path, data, 0o644)
-}
-
-// RemoveProjectConfig is what an empty list means: no config at all.
-func RemoveProjectConfig(projectPath string) error {
-	if err := os.Remove(ProjectConfigPath(projectPath)); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("remove %s: %w", ProjectConfigPath(projectPath), err)
-	}
-	return nil
 }
 
 // ValidateProjectConfig checks a config assembled on the host before it is written.
@@ -251,13 +192,13 @@ func (c ProjectConfig) sorted() []Zone {
 	return zones
 }
 
-func (c ProjectConfig) equal(other ProjectConfig) bool {
-	return c.Provider == other.Provider && slices.EqualFunc(c.sorted(), other.sorted(), func(a, b Zone) bool {
-		return a.Project == b.Project && a.ManagedZone == b.ManagedZone && a.HostedZone == b.HostedZone && slices.Equal(a.Names, b.Names)
-	})
+// Canonical puts the zones in order, and the names of each.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	c.Zones = c.sorted()
+	return c
 }
 
-func (c ProjectConfig) summary() string {
+func (c ProjectConfig) Summary() string {
 	var parts []string
 	for _, zone := range c.sorted() {
 		parts = append(parts, fmt.Sprintf("%s: %s", zone.ID(), strings.Join(zone.Names, ",")))

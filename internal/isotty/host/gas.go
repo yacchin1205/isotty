@@ -11,7 +11,6 @@ import (
 
 	"github.com/yazawa/isotty/internal/isotty/host/gas"
 	"github.com/yazawa/isotty/internal/isotty/host/open"
-	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
 
 // loginTimeout bounds how long `add` waits for the human to finish the
@@ -82,24 +81,6 @@ Script API for your account:
 Reference: https://developers.google.com/apps-script/api/how-tos/execute
 `
 
-// LoadGASProjectConfig returns the synced project config once it has been
-// checked against the pin this host recorded by `isotty host gas add`, or
-// nil when the project has no pinned script.
-func LoadGASProjectConfig(projectPath, projectHash, homeDir string) (*gas.ProjectConfig, error) {
-	synced, enabled, err := gas.LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := gas.VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
-
 func runGAS(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("host gas requires a subcommand: add, remove, clear, or show")
@@ -119,31 +100,6 @@ func runGAS(projectPath, projectHash, homeDir string, args []string, stdout, std
 	}
 }
 
-// loadGASPin returns what this host has accepted so far. add and remove
-// build on the pin, not on the synced file, which the VM may have edited.
-func loadGASPin(homeDir, projectHash string) (gas.ProjectConfig, error) {
-	var pinned gas.ProjectConfig
-	if _, err := pin.Load(homeDir, projectHash, gas.PinKind, &pinned); err != nil {
-		return gas.ProjectConfig{}, err
-	}
-	return pinned, nil
-}
-
-// saveGAS writes the synced file and the pin together; an empty list is no
-// config at all.
-func saveGAS(projectPath, projectHash, homeDir string, cfg gas.ProjectConfig) error {
-	if len(cfg.Scripts) == 0 {
-		if err := gas.RemoveProjectConfig(projectPath); err != nil {
-			return err
-		}
-		return pin.Remove(homeDir, projectHash, gas.PinKind)
-	}
-	if err := gas.SaveProjectConfig(projectPath, cfg); err != nil {
-		return err
-	}
-	return pin.Save(homeDir, projectHash, gas.PinKind, cfg)
-}
-
 func runGASAdd(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("host gas add", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -153,9 +109,6 @@ func runGASAdd(projectPath, projectHash, homeDir string, args []string, stdout, 
 	fs.Var(&scopes, "scope", "scope the scripts use, the full URL as their manifests list it (repeatable)")
 	fs.Usage = func() { fmt.Fprint(stderr, gasAddGuide) }
 	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
 		return err
 	}
 	if fs.NArg() != 0 {
@@ -173,7 +126,7 @@ func runGASAdd(projectPath, projectHash, homeDir string, args []string, stdout, 
 	if err != nil {
 		return err
 	}
-	cfg, err := loadGASPin(homeDir, projectHash)
+	cfg, err := gas.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -217,7 +170,7 @@ func runGASAdd(projectPath, projectHash, homeDir string, args []string, stdout, 
 		}
 		fmt.Fprintf(stdout, "Verified %s: reachable through the Apps Script API\n", id)
 	}
-	if err := saveGAS(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := gas.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "Pinned Apps Script %s as %s\n", strings.Join(scriptIDs, ", "), cred.Account)
@@ -236,17 +189,18 @@ func runGASRemove(projectPath, projectHash, homeDir string, args []string, stdou
 	if fs.NArg() != 0 || *scriptID == "" {
 		return errors.New("host gas remove requires --script <id> and no arguments")
 	}
-	cfg, err := loadGASPin(homeDir, projectHash)
+	cfg, err := gas.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
 	if !cfg.Delete(*scriptID) {
 		return fmt.Errorf("script %s is not pinned for this project", *scriptID)
 	}
-	if err := saveGAS(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := gas.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "Removed Apps Script %s. The login stays under ~/.isotty/gas/.\n", *scriptID)
+	fmt.Fprintln(stdout, takesEffect)
 	return nil
 }
 
@@ -259,10 +213,11 @@ func runGASClear(projectPath, projectHash, homeDir string, args []string, stdout
 	if fs.NArg() != 0 {
 		return errors.New("host gas clear does not accept arguments")
 	}
-	if err := saveGAS(projectPath, projectHash, homeDir, gas.ProjectConfig{}); err != nil {
+	if err := gas.File.Save(projectPath, projectHash, homeDir, gas.ProjectConfig{}); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "Removed every pinned Apps Script. The logins stay under ~/.isotty/gas/.")
+	fmt.Fprintln(stdout, takesEffect)
 	return nil
 }
 
@@ -275,7 +230,7 @@ func runGASShow(projectPath, projectHash, homeDir string, args []string, stdout,
 	if fs.NArg() != 0 {
 		return errors.New("host gas show does not accept arguments")
 	}
-	cfg, err := LoadGASProjectConfig(projectPath, projectHash, homeDir)
+	cfg, err := gas.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}
@@ -292,6 +247,6 @@ func runGASShow(projectPath, projectHash, homeDir string, args []string, stdout,
 		fmt.Fprintf(stdout, "  client: %s\n", script.Client)
 		fmt.Fprintf(stdout, "  scopes: %s\n", strings.Join(script.Scopes, ", "))
 	}
-	fmt.Fprintf(stdout, "pinned: %s\n", pin.Path(homeDir, projectHash, gas.PinKind))
+	fmt.Fprintf(stdout, "pinned: %s\n", gas.File.PinPath(homeDir, projectHash))
 	return nil
 }

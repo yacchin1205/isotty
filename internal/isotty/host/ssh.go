@@ -23,24 +23,6 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/sshhost"
 )
 
-// LoadSSHProjectConfig returns the synced project config once it has been
-// checked against the pin this host recorded at `isotty host ssh add`, or
-// nil when the project names no machine.
-func LoadSSHProjectConfig(projectPath, projectHash, homeDir string) (*sshhost.ProjectConfig, error) {
-	synced, enabled, err := sshhost.LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := sshhost.VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
-
 func runSSH(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("host ssh requires a subcommand: add, remove, or show")
@@ -57,19 +39,16 @@ func runSSH(projectPath, projectHash, homeDir string, args []string, stdout, std
 	}
 }
 
-// parseNamed parses flags that follow a machine's name.
+// parseNamed parses the flags of a command that takes a machine's name.
 func parseNamed(fs *flag.FlagSet, args []string, usage string) (string, error) {
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return "", errors.New(usage)
-	}
-	name := args[0]
-	if err := fs.Parse(args[1:]); err != nil {
+	rest, err := parseAnywhere(fs, args)
+	if err != nil {
 		return "", err
 	}
-	if fs.NArg() != 0 {
+	if len(rest) != 1 {
 		return "", errors.New(usage)
 	}
-	return name, sshhost.ValidateName(name)
+	return rest[0], sshhost.ValidateName(rest[0])
 }
 
 // The alias under which the host's ssh records and checks the machine's
@@ -153,7 +132,7 @@ func runSSHAdd(projectPath, projectHash, homeDir string, args []string, stdout, 
 	if *address == "" || *user == "" {
 		return errors.New("host ssh add requires --host and --user")
 	}
-	cfg, err := sshhost.LoadPin(homeDir, projectHash)
+	cfg, err := sshhost.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -184,8 +163,8 @@ func runSSHAdd(projectPath, projectHash, homeDir string, args []string, stdout, 
 	if err := os.WriteFile(keyPath, []byte(private), 0o600); err != nil {
 		return err
 	}
-	cfg.Hosts[name] = h
-	if err := sshhost.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	cfg.Put(name, h)
+	if err := sshhost.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "Added %s: %s\n", name, h.Address())
@@ -207,7 +186,7 @@ func runSSHRemove(projectPath, projectHash, homeDir string, args []string, stdou
 	if err != nil {
 		return err
 	}
-	cfg, err := sshhost.LoadPin(homeDir, projectHash)
+	cfg, err := sshhost.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -233,7 +212,7 @@ func runSSHRemove(projectPath, projectHash, homeDir string, args []string, stdou
 		}
 	}
 	delete(cfg.Hosts, name)
-	if err := sshhost.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := sshhost.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	if err := os.Remove(keyPath); err != nil && !os.IsNotExist(err) {
@@ -257,7 +236,7 @@ func runSSHShow(projectPath, projectHash, homeDir string, args []string, stdout,
 	if fs.NArg() != 0 {
 		return errors.New("host ssh show does not accept arguments")
 	}
-	cfg, err := LoadSSHProjectConfig(projectPath, projectHash, homeDir)
+	cfg, err := sshhost.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}

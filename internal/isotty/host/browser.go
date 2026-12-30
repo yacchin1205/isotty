@@ -18,8 +18,8 @@ Playwright, in a Chrome window on this machine. An origin is a site, such as
 https://review.example.dev.
 
 When the agent first connects, a Chrome window opens with a profile of its
-own, at the first origin. Log in there; it has none of your everyday
-browser's tabs or logins. It closes when you close it, when you change the
+own, empty, and the agent goes to the origin its work is at. Log in there;
+the window has none of your everyday browser's tabs or logins. It closes when you close it, when you change the
 origins, and when the VM stops, and the login goes with it.
 
 What you agree to by naming an origin:
@@ -54,7 +54,7 @@ func runBrowser(projectPath, projectHash, homeDir string, args []string, stdout 
 		if len(rest) != 0 {
 			return errors.New("host browser show does not accept arguments")
 		}
-		cfg, err := browser.LoadPinned(projectPath, projectHash, homeDir)
+		cfg, err := browser.File.LoadPinned(projectPath, projectHash, homeDir)
 		if err != nil {
 			return err
 		}
@@ -65,7 +65,7 @@ func runBrowser(projectPath, projectHash, homeDir string, args []string, stdout 
 		printOrigins(stdout, *cfg)
 		return nil
 	}
-	cfg, err := browser.LoadPin(homeDir, projectHash)
+	cfg, err := browser.File.LoadPin(homeDir, projectHash)
 	if err != nil {
 		return err
 	}
@@ -105,7 +105,7 @@ func runBrowser(projectPath, projectHash, homeDir string, args []string, stdout 
 	default:
 		return fmt.Errorf("unknown host browser subcommand %q", command)
 	}
-	if err := browser.Save(projectPath, projectHash, homeDir, cfg); err != nil {
+	if err := browser.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	if len(cfg.Origins) == 0 {
@@ -119,7 +119,7 @@ func runBrowser(projectPath, projectHash, homeDir string, args []string, stdout 
 
 func printOrigins(stdout io.Writer, cfg browser.ProjectConfig) {
 	fmt.Fprintln(stdout, "Within these origins the agent acts as you, in the Chrome window you log in to, and sees what it shows:")
-	for _, origin := range cfg.Origins {
+	for _, origin := range cfg.Canonical().Origins {
 		fmt.Fprintf(stdout, "  %s\n", origin)
 	}
 }

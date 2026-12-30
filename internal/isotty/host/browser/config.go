@@ -7,12 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
-
-	"sigs.k8s.io/yaml"
 
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
@@ -52,6 +48,14 @@ func originOf(u *url.URL) string {
 	return u.Scheme + "://" + host
 }
 
+// File is the project's setting of this kind and its pin.
+var File = pin.File[ProjectConfig]{
+	Kind:  pin.Kind{Name: Name, Title: "the browser", Accept: "`isotty host browser add` or `remove`"},
+	Check: ProjectConfig.validate,
+}
+
+func (c ProjectConfig) Empty() bool { return len(c.Origins) == 0 }
+
 func (c ProjectConfig) validate() error {
 	if len(c.Origins) == 0 {
 		return errors.New("origins must name at least one site")
@@ -88,7 +92,6 @@ func (c *ProjectConfig) Add(origin string) bool {
 		return false
 	}
 	c.Origins = append(c.Origins, origin)
-	slices.Sort(c.Origins)
 	return true
 }
 
@@ -99,90 +102,11 @@ func (c *ProjectConfig) Remove(origin string) bool {
 	return len(c.Origins) != before
 }
 
-func (c ProjectConfig) summary() string {
+func (c ProjectConfig) Summary() string {
 	return strings.Join(c.Origins, ", ")
 }
 
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", Name+".yaml")
-}
-
-// LoadProjectConfig reports enabled=false when the project names no origin.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	if err := cfg.validate(); err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-// LoadPinned returns the synced project config once it has been checked
-// against the pin, or nil when the project names no origin.
-func LoadPinned(projectPath, projectHash, homeDir string) (*ProjectConfig, error) {
-	synced, enabled, err := LoadProjectConfig(projectPath)
-	if err != nil || !enabled {
-		return nil, err
-	}
-	var pinned ProjectConfig
-	ok, err := pin.Load(homeDir, projectHash, Name, &pinned)
-	if err != nil {
-		return nil, err
-	}
-	if !ok {
-		return nil, errors.New("origins are named in .isotty/browser.yaml but not pinned on this host; run `isotty host browser add` here for each to accept it")
-	}
-	if pinned.summary() != synced.summary() {
-		return nil, fmt.Errorf(
-			".isotty/browser.yaml (%s) differs from the origins pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Review it, then run `isotty host browser add` or `remove` to accept the change",
-			synced.summary(), pinned.summary(),
-		)
-	}
-	return &synced, nil
-}
-
-// LoadPin returns what this host has accepted so far, which add and remove
-// build on; the synced file may have been edited in the VM.
-func LoadPin(homeDir, projectHash string) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	if _, err := pin.Load(homeDir, projectHash, Name, &pinned); err != nil {
-		return ProjectConfig{}, err
-	}
-	return pinned, nil
-}
-
-// Save writes the synced file and the pin together; no origin is no
-// config at all.
-func Save(projectPath, projectHash, homeDir string, cfg ProjectConfig) error {
-	if len(cfg.Origins) == 0 {
-		if err := os.Remove(ProjectConfigPath(projectPath)); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove %s: %w", ProjectConfigPath(projectPath), err)
-		}
-		return pin.Remove(homeDir, projectHash, Name)
-	}
-	if err := cfg.validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal browser config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return err
-	}
-	return pin.Save(homeDir, projectHash, Name, cfg)
+// Canonical puts the origins in order.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	return ProjectConfig{Origins: slices.Sorted(slices.Values(c.Origins))}
 }

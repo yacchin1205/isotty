@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
@@ -102,37 +101,13 @@ func LoadSalt(path string) ([]byte, error) {
 	return redact.LoadSalt(path)
 }
 
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", Name+".yaml")
+// File is the project's setting of this kind and its pin.
+var File = pin.File[ProjectConfig]{
+	Kind:  pin.Kind{Name: Name, Title: "Redmine", Accept: "`isotty host redmine add` or `remove`"},
+	Check: ProjectConfig.validate,
 }
 
-// LoadProjectConfig reports enabled=false when the project has no Redmine config.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	cfg, err := ParseProjectConfig(data)
-	if err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func ParseProjectConfig(data []byte) (ProjectConfig, error) {
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, err
-	}
-	if err := cfg.validate(); err != nil {
-		return ProjectConfig{}, err
-	}
-	return cfg, nil
-}
+func (c ProjectConfig) Empty() bool { return len(c.Projects) == 0 }
 
 func (c ProjectConfig) validate() error {
 	if len(c.Projects) == 0 {
@@ -170,7 +145,6 @@ func (c ProjectConfig) Pinned(identifier string) bool {
 func (c *ProjectConfig) Put(identifier string) {
 	if !c.Pinned(identifier) {
 		c.Projects = append(c.Projects, identifier)
-		sort.Strings(c.Projects)
 	}
 }
 
@@ -198,13 +172,15 @@ func (c *ProjectConfig) SetApproved(identifier string, approved bool) {
 	c.Approved = slices.DeleteFunc(c.Approved, func(p string) bool { return p == identifier })
 	if approved {
 		c.Approved = append(c.Approved, identifier)
-		sort.Strings(c.Approved)
 	}
 }
 
-// summary is the projects in order, each with its approval, so that two
-// configs that say the same read the same.
-func (c ProjectConfig) summary() string {
+// Canonical puts the projects in order, and those approved.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	return ProjectConfig{Projects: slices.Sorted(slices.Values(c.Projects)), Approved: slices.Sorted(slices.Values(c.Approved))}
+}
+
+func (c ProjectConfig) Summary() string {
 	projects := slices.Sorted(slices.Values(c.Projects))
 	for i, identifier := range projects {
 		if c.Approves(identifier) {
@@ -212,80 +188,4 @@ func (c ProjectConfig) summary() string {
 		}
 	}
 	return strings.Join(projects, ", ")
-}
-
-// VerifyPinned returns the synced config only when it matches the host pin.
-func VerifyPinned(homeDir, projectHash string, synced ProjectConfig) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	ok, err := pin.Load(homeDir, projectHash, Name, &pinned)
-	if err != nil {
-		return ProjectConfig{}, err
-	}
-	if !ok {
-		return ProjectConfig{}, errors.New("Redmine is configured in .isotty/redmine.yaml but not pinned on this host; run `isotty host redmine add` here for each project to accept it")
-	}
-	if pinned.summary() != synced.summary() {
-		return ProjectConfig{}, fmt.Errorf(
-			".isotty/redmine.yaml (%s) differs from the projects pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Review it, then run `isotty host redmine add` or `remove` to accept the change",
-			synced.summary(), pinned.summary(),
-		)
-	}
-	return synced, nil
-}
-
-// LoadPinned returns the synced project config once it has been checked
-// against the pin, or nil when the project has no pinned Redmine project.
-func LoadPinned(projectPath, projectHash, homeDir string) (*ProjectConfig, error) {
-	synced, enabled, err := LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
-
-// LoadPin returns what this host has accepted so far, which add and remove
-// build on; the synced file may have been edited in the VM.
-func LoadPin(homeDir, projectHash string) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	if _, err := pin.Load(homeDir, projectHash, Name, &pinned); err != nil {
-		return ProjectConfig{}, err
-	}
-	return pinned, nil
-}
-
-func PinPath(homeDir, projectHash string) string {
-	return pin.Path(homeDir, projectHash, Name)
-}
-
-// Save writes the synced file and the pin together; an empty list is no
-// config at all.
-func Save(projectPath, projectHash, homeDir string, cfg ProjectConfig) error {
-	if len(cfg.Projects) == 0 {
-		if err := os.Remove(ProjectConfigPath(projectPath)); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove %s: %w", ProjectConfigPath(projectPath), err)
-		}
-		return pin.Remove(homeDir, projectHash, Name)
-	}
-	if err := cfg.validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal redmine config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return err
-	}
-	return pin.Save(homeDir, projectHash, Name, cfg)
 }

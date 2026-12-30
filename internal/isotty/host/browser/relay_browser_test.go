@@ -170,10 +170,15 @@ func TestRelayHoldsTheAgentToTheOrigins(t *testing.T) {
 		return ""
 	}
 
-	// The window goes to the first origin by itself as it opens.
+	// The window opens empty, at none of the origins, and the agent goes
+	// to the one its work is at.
+	if at := d.eval(page, "location.href"); at != "about:blank" {
+		t.Fatalf("the window opened at %s", at)
+	}
+	d.must(page, "Page.navigate", map[string]any{"url": inside.URL + "/"})
 	for deadline := time.Now().Add(5 * time.Second); d.eval(page, "document.title") != "inside"; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
-			t.Fatalf("the window opened at %s", d.eval(page, "location.href"))
+			t.Fatalf("after the agent went to the origin, the window is at %s", d.eval(page, "location.href"))
 		}
 	}
 	if refusal := click(40, 90); refusal != "" || d.eval(page, "document.title") != "pressed" {
@@ -268,6 +273,7 @@ func TestRelayHoldsTheAgentToTheOrigins(t *testing.T) {
 	}
 	want := []string{
 		"open  " + origin,
+		"navigate IN/  after the agent's act",
 		"input IN/ click at (40, 90)",
 		"input IN/ click at (60, 150)",
 		"input IN/ typed typed by the agent",

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 )
 
 func TestSetupCommand(t *testing.T) {
@@ -24,7 +26,7 @@ func TestSetupCommand(t *testing.T) {
 	if strings.Contains(SetupCommand(nil), "SKILL.md") {
 		t.Fatal("SetupCommand() should not install the skill without an agent")
 	}
-	rendered := render(clientScript)
+	rendered := gateway.AtPort(clientScript)
 	if !strings.Contains(rendered, "http://127.0.0.1:61001") || strings.Contains(rendered, "__ISOTTY_") {
 		t.Fatalf("rendered client script not substituted:\n%s", rendered)
 	}
@@ -55,7 +57,7 @@ func TestClientListsTheReviewsOfTheWorkspace(t *testing.T) {
 		}
 	}
 	script := filepath.Join(t.TempDir(), "isotty-open")
-	if err := os.WriteFile(script, []byte(render(clientScript)), 0o755); err != nil {
+	if err := os.WriteFile(script, []byte(gateway.AtPort(clientScript)), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	run := func(args ...string) string {

@@ -47,7 +47,7 @@ func TestSSHAddRecordsTheAcceptedHostKeyAndKeepsTheKeyOnTheHost(t *testing.T) {
 	if err := runSSH(project, "abc", home, []string{"add", "pi", "--host", "raspberrypi.local", "--user", "pi"}, &stdout, &stderr); err != nil {
 		t.Fatalf("%v\n%s", err, stderr.String())
 	}
-	cfg, err := LoadSSHProjectConfig(project, "abc", home)
+	cfg, err := sshhost.File.LoadPinned(project, "abc", home)
 	if err != nil || cfg == nil {
 		t.Fatal(cfg, err)
 	}
@@ -68,7 +68,7 @@ func TestSSHAddRecordsTheAcceptedHostKeyAndKeepsTheKeyOnTheHost(t *testing.T) {
 	if err != nil || key.Mode().Perm() != 0o600 {
 		t.Fatalf("key: %v %v", key, err)
 	}
-	if strings.Contains(string(mustRead(t, sshhost.ProjectConfigPath(project))), "PRIVATE KEY") || !strings.Contains(string(mustRead(t, sshhost.KeyPath(home, "abc", "pi"))), "BEGIN OPENSSH PRIVATE KEY") {
+	if strings.Contains(string(mustRead(t, sshhost.File.Path(project))), "PRIVATE KEY") || !strings.Contains(string(mustRead(t, sshhost.KeyPath(home, "abc", "pi"))), "BEGIN OPENSSH PRIVATE KEY") {
 		t.Fatal("the private key is in the synced file")
 	}
 	if err := runSSH(project, "abc", home, []string{"add", "pi", "--host", "x", "--user", "pi"}, &stdout, &stderr); err == nil || !strings.Contains(err.Error(), "already added") {
@@ -99,7 +99,7 @@ func TestSSHAddKeepsNothingWhenTheLoginFails(t *testing.T) {
 	if err := runSSH(project, "abc", home, []string{"add", "pi", "--host", "raspberrypi.local", "--user", "pi"}, &stdout, &stderr); err == nil {
 		t.Fatal("a failed login added the machine")
 	}
-	if cfg, err := LoadSSHProjectConfig(project, "abc", home); err != nil || cfg != nil {
+	if cfg, err := sshhost.File.LoadPinned(project, "abc", home); err != nil || cfg != nil {
 		t.Fatal(cfg, err)
 	}
 	if _, err := os.Stat(sshhost.KeyPath(home, "abc", "pi")); !os.IsNotExist(err) {
@@ -122,7 +122,7 @@ func TestSSHRemoveTakesTheKeyOutUnderTheRecordedHostKey(t *testing.T) {
 	if !strings.Contains(args, "StrictHostKeyChecking=yes") || !strings.Contains(args, "HostKeyAlgorithms=ssh-ed25519\n") || !strings.Contains(args, "grep -vF -- AAAAC3NzaC1lZDI1NTE5") {
 		t.Fatalf("ssh args:\n%s", args)
 	}
-	if cfg, err := LoadSSHProjectConfig(project, "abc", home); err != nil || cfg != nil {
+	if cfg, err := sshhost.File.LoadPinned(project, "abc", home); err != nil || cfg != nil {
 		t.Fatal(cfg, err)
 	}
 	if _, err := os.Stat(sshhost.KeyPath(home, "abc", "pi")); !os.IsNotExist(err) {
@@ -148,7 +148,7 @@ func TestSSHRemoveForceForgetsAMachineThatIsGone(t *testing.T) {
 	if _, err := os.Stat(log); !os.IsNotExist(err) {
 		t.Fatal("--force logged in")
 	}
-	if cfg, err := LoadSSHProjectConfig(project, "abc", home); err != nil || cfg != nil {
+	if cfg, err := sshhost.File.LoadPinned(project, "abc", home); err != nil || cfg != nil {
 		t.Fatal(cfg, err)
 	}
 }

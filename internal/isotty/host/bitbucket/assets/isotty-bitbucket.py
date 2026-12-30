@@ -14,19 +14,16 @@ import os
 import re
 import subprocess
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 
 RELAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/bitbucket'
 API = RELAY + '/api'
 GIT_BASE = RELAY + '/git/'
+NAME = 'isotty-bitbucket'
+HOST = 'the Bitbucket relay at ' + RELAY
+KEEP = 'Keep your commits and text under /workspace, retry once the host is back, and tell the human.'
 
-UNREACHABLE = (
-    'isotty-bitbucket: the Bitbucket relay at {relay} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Keep your commits and text under /workspace, retry once the host is back, and tell the human.'
-)
+# __ISOTTY_CLIENT__
 
 REMOTE_PATTERNS = [
     re.compile(r'^https://(?:[^@/]+@)?bitbucket\.org/([^/]+)/([^/]+?)(?:\.git)?/?$'),
@@ -38,27 +35,11 @@ UUID = re.compile(r'^\{?([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F
 
 
 def api(method, path, params=None, body=None, raw=False):
-    url = API + path
-    if params:
-        url += ('&' if '?' in url else '?') + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None}, doseq=True)
-    data = None
-    headers = {}
-    if raw:
-        # A diff or a log is served as text or octet-stream, and Bitbucket
-        # answers 406 when only JSON is accepted, which the relay asks for
-        # unless the request says otherwise.
-        headers['accept'] = '*/*'
-    if body is not None:
-        data = json.dumps(body).encode()
-        headers['content-type'] = 'application/json'
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)
-    try:
-        with urllib.request.urlopen(req, timeout=300) as res:
-            content = res.read()
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-bitbucket: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+    # A diff or a log is served as text or octet-stream, and Bitbucket
+    # answers 406 when only JSON is accepted, which the relay asks for
+    # unless the request says otherwise.
+    headers = {'accept': '*/*'} if raw else None
+    content, _ = fetch(method, API + path, params=params, body=body, headers=headers, timeout=300, describe=bitbucket_refusal)
     if raw:
         return content
     return json.loads(content) if content else None
@@ -81,18 +62,12 @@ def paged(path, params=None):
         params = None
 
 
-def describe_http_error(e):
-    content = e.read()
-    if e.headers.get_content_type() == 'application/json':
-        payload = json.loads(content)
-        error = payload.get('error')
-        # The relay answers {"error": "..."}; Bitbucket answers {"error": {"message": ..., "detail": ...}}.
-        if isinstance(error, str):
-            return error
-        if isinstance(error, dict):
-            detail = error.get('detail')
-            return f"Bitbucket answered {e.code}: {error.get('message', '')}" + (f" ({detail})" if detail else '')
-    return f"HTTP {e.code}: {content.decode(errors='replace').strip()}"
+def bitbucket_refusal(code, payload):
+    """Bitbucket's refusal, which the relay hands on: {"error": {"message": ..., "detail": ...}}."""
+    error = payload.get('error') if isinstance(payload, dict) else None
+    if isinstance(error, dict):
+        detail = error.get('detail')
+        return f"Bitbucket answered {code}: {error.get('message', '')}" + (f" ({detail})" if detail else '')
 
 
 def git(*args, check=True):
@@ -161,14 +136,7 @@ def cmd_git(command, git_args):
 # --- status -------------------------------------------------------------------
 
 def cmd_status(args):
-    url = RELAY + '/status'
-    try:
-        with urllib.request.urlopen(url, timeout=30) as res:
-            status = json.load(res)
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-bitbucket: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+    status = ask('GET', RELAY + '/status', timeout=30)
     print('Bitbucket is reachable through the isotty relay. Repositories this VM may use:')
     for repo in sorted(status['repos']):
         print(f"  {repo}\t{status['repos'][repo]}")
@@ -372,18 +340,14 @@ def cmd_pipeline_stop(args):
 
 def optional(path):
     """GET that reports 404 (not configured) and 403 (Bitbucket's reason, e.g. the token's scopes) instead of failing."""
-    req = urllib.request.Request(API + path)
     try:
-        with urllib.request.urlopen(req, timeout=60) as res:
-            return json.load(res), None
-    except urllib.error.HTTPError as e:
+        return ask('GET', API + path, describe=bitbucket_refusal), None
+    except Refused as e:
         if e.code == 404:
             return None, 'none'
         if e.code == 403:
-            return None, describe_http_error(e)
-        raise SystemExit('isotty-bitbucket: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+            return None, e.message
+        raise
 
 
 def describe_restriction(rule):
@@ -583,4 +547,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

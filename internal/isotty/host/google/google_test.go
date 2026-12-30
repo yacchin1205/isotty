@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
 
@@ -53,9 +54,9 @@ func fakeKey(t *testing.T, dir, tokenURI string) (string, *rsa.PrivateKey) {
 }
 
 func TestParseProjectConfig(t *testing.T) {
-	cfg, err := ParseProjectConfig([]byte("service_account: " + testAccount + "\nscopes:\n  - spreadsheets.readonly\n  - documents.readonly\n"))
+	cfg, err := File.Parse([]byte("service_account: " + testAccount + "\nscopes:\n  - spreadsheets.readonly\n  - documents.readonly\n"))
 	if err != nil {
-		t.Fatalf("ParseProjectConfig() error = %v", err)
+		t.Fatalf("File.Parse() error = %v", err)
 	}
 	if got := strings.Join(cfg.ScopeURLs(), " "); got != "https://www.googleapis.com/auth/documents.readonly https://www.googleapis.com/auth/spreadsheets.readonly" {
 		t.Fatalf("ScopeURLs() = %q", got)
@@ -67,8 +68,8 @@ func TestParseProjectConfig(t *testing.T) {
 		"service_account: " + testAccount + "\nscopes: ['a b']\n",
 		"service_account: " + testAccount + "\nscopes: [documents]\nextra: 1\n",
 	} {
-		if _, err := ParseProjectConfig([]byte(bad)); err == nil {
-			t.Fatalf("ParseProjectConfig(%q) should fail", bad)
+		if _, err := File.Parse([]byte(bad)); err == nil {
+			t.Fatalf("File.Parse(%q) should fail", bad)
 		}
 	}
 }
@@ -117,22 +118,22 @@ func TestImportKey(t *testing.T) {
 func TestVerifyPinned(t *testing.T) {
 	home := t.TempDir()
 	synced := ProjectConfig{ServiceAccount: testAccount, Scopes: []string{"documents.readonly", "spreadsheets.readonly"}}
-	if _, err := VerifyPinned(home, "abc", synced); err == nil || !strings.Contains(err.Error(), "not pinned") {
+	if _, err := File.Verify(home, "abc", synced); err == nil || !strings.Contains(err.Error(), "not pinned") {
 		t.Fatalf("unpinned error = %v", err)
 	}
 	if err := pin.Save(home, "abc", PinKind, synced); err != nil {
 		t.Fatal(err)
 	}
 	reordered := ProjectConfig{ServiceAccount: testAccount, Scopes: []string{"spreadsheets.readonly", "documents.readonly"}}
-	if _, err := VerifyPinned(home, "abc", reordered); err != nil {
-		t.Fatalf("VerifyPinned(reordered) error = %v", err)
+	if _, err := File.Verify(home, "abc", reordered); err != nil {
+		t.Fatalf("File.Verify(reordered) error = %v", err)
 	}
 	widened := ProjectConfig{ServiceAccount: testAccount, Scopes: []string{"documents", "spreadsheets.readonly"}}
-	if _, err := VerifyPinned(home, "abc", widened); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
+	if _, err := File.Verify(home, "abc", widened); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
 		t.Fatalf("widened error = %v", err)
 	}
 	swapped := ProjectConfig{ServiceAccount: "other@my-project.iam.gserviceaccount.com", Scopes: synced.Scopes}
-	if _, err := VerifyPinned(home, "abc", swapped); err == nil {
+	if _, err := File.Verify(home, "abc", swapped); err == nil {
 		t.Fatal("swapped service account must be refused")
 	}
 }
@@ -301,7 +302,7 @@ func TestSetupCommand(t *testing.T) {
 	if strings.Contains(SetupCommand(nil), "SKILL.md") {
 		t.Fatal("SetupCommand() should not install the skill without an agent")
 	}
-	if rendered := render(clientScript); !strings.Contains(rendered, "'127.0.0.1:61001'") || strings.Contains(rendered, "__ISOTTY_") {
+	if rendered := gateway.AtPort(clientScript); !strings.Contains(rendered, "'127.0.0.1:61001'") || strings.Contains(rendered, "__ISOTTY_") {
 		t.Fatalf("rendered client script not substituted:\n%s", rendered)
 	}
 }
@@ -351,11 +352,11 @@ func TestClientExec(t *testing.T) {
 // A config written before impersonation means a key, and the credential is
 // part of what is pinned.
 func TestCredentialIsPartOfTheAgreement(t *testing.T) {
-	old, err := ParseProjectConfig([]byte("service_account: " + testAccount + "\nscopes: [documents]\n"))
+	old, err := File.Parse([]byte("service_account: " + testAccount + "\nscopes: [documents]\n"))
 	if err != nil || old.CredentialKind() != CredentialKey {
 		t.Fatalf("old config: %+v %v", old, err)
 	}
-	if _, err := ParseProjectConfig([]byte("service_account: " + testAccount + "\ncredential: oauth\nscopes: [documents]\n")); err == nil {
+	if _, err := File.Parse([]byte("service_account: " + testAccount + "\ncredential: oauth\nscopes: [documents]\n")); err == nil {
 		t.Fatal("an unknown credential was accepted")
 	}
 	home := t.TempDir()
@@ -363,11 +364,11 @@ func TestCredentialIsPartOfTheAgreement(t *testing.T) {
 		t.Fatal(err)
 	}
 	explicit := ProjectConfig{ServiceAccount: testAccount, Credential: CredentialKey, Scopes: []string{"documents"}}
-	if _, err := VerifyPinned(home, "abc", explicit); err != nil {
+	if _, err := File.Verify(home, "abc", explicit); err != nil {
 		t.Fatalf("an explicit key against an old pin: %v", err)
 	}
 	switched := ProjectConfig{ServiceAccount: testAccount, Credential: CredentialImpersonation, Scopes: []string{"documents"}}
-	if _, err := VerifyPinned(home, "abc", switched); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
+	if _, err := File.Verify(home, "abc", switched); err == nil || !strings.Contains(err.Error(), "differs from what is pinned") {
 		t.Fatalf("a switched credential: %v", err)
 	}
 }

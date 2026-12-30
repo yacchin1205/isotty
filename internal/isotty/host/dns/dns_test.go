@@ -9,9 +9,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
 
@@ -134,11 +136,11 @@ func doJSON(t *testing.T, method, url string, body any) (int, map[string]any) {
 }
 
 func TestParseProjectConfig(t *testing.T) {
-	cfg, err := ParseProjectConfig([]byte("provider: clouddns\nzones:\n  - project: example-project\n    managed_zone: test-zone\n    names: [lab.example.org]\n"))
+	cfg, err := File.Parse([]byte("provider: clouddns\nzones:\n  - project: example-project\n    managed_zone: test-zone\n    names: [lab.example.org]\n"))
 	if err != nil {
-		t.Fatalf("ParseProjectConfig() error = %v", err)
+		t.Fatalf("File.Parse() error = %v", err)
 	}
-	if !cfg.equal(testConfig()) {
+	if !reflect.DeepEqual(cfg, testConfig()) {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 	zone := func(body string) string {
@@ -155,8 +157,8 @@ func TestParseProjectConfig(t *testing.T) {
 		zone("    names: [example.org]\n    types: [A]\n"),
 		zone("    names: [a.example.org, a.example.org]\n"),
 	} {
-		if _, err := ParseProjectConfig([]byte(bad)); err == nil {
-			t.Fatalf("ParseProjectConfig(%q) should fail", bad)
+		if _, err := File.Parse([]byte(bad)); err == nil {
+			t.Fatalf("File.Parse(%q) should fail", bad)
 		}
 	}
 }
@@ -195,19 +197,19 @@ func TestPutAndDelete(t *testing.T) {
 
 func TestVerifyPinned(t *testing.T) {
 	homeDir := t.TempDir()
-	if _, err := VerifyPinned(homeDir, "abc", testConfig()); err == nil || !strings.Contains(err.Error(), "not pinned") {
-		t.Fatalf("VerifyPinned() without pin = %v", err)
+	if _, err := File.Verify(homeDir, "abc", testConfig()); err == nil || !strings.Contains(err.Error(), "not pinned") {
+		t.Fatalf("File.Verify() without pin = %v", err)
 	}
 	if err := pin.Save(homeDir, "abc", PinKind, testConfig()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := VerifyPinned(homeDir, "abc", testConfig()); err != nil {
-		t.Fatalf("VerifyPinned(same) = %v", err)
+	if _, err := File.Verify(homeDir, "abc", testConfig()); err != nil {
+		t.Fatalf("File.Verify(same) = %v", err)
 	}
 	widened := testConfig()
 	widened.Zones[0].Names = append(widened.Zones[0].Names, "example.org")
-	if _, err := VerifyPinned(homeDir, "abc", widened); err == nil || !strings.Contains(err.Error(), "differs") {
-		t.Fatalf("VerifyPinned(widened) = %v", err)
+	if _, err := File.Verify(homeDir, "abc", widened); err == nil || !strings.Contains(err.Error(), "differs") {
+		t.Fatalf("File.Verify(widened) = %v", err)
 	}
 }
 
@@ -437,7 +439,7 @@ func TestSetupCommand(t *testing.T) {
 			t.Errorf("SetupCommand() lacks %q", want)
 		}
 	}
-	if strings.Contains(render(clientScript), "__ISOTTY_GATEWAY_PORT__") {
+	if strings.Contains(gateway.AtPort(clientScript), "__ISOTTY_GATEWAY_PORT__") {
 		t.Error("the client script keeps the port placeholder")
 	}
 }

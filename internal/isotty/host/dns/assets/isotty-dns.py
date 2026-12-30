@@ -6,38 +6,25 @@ provider, Cloud DNS or Route 53, with the human's own login there, under
 the names pinned in .isotty/dns.yaml. No credential enters this VM.
 """
 import argparse
-import json
 import sys
-import urllib.error
-import urllib.parse
-import urllib.request
 
 GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/dns'
+NAME = 'isotty-dns'
+HOST = 'the DNS gateway at ' + GATEWAY
+KEEP = 'Keep your work under /workspace, retry once the host is back, and tell the human.'
 
-UNREACHABLE = (
-    'isotty-dns: the DNS gateway at {gateway} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Keep your work under /workspace, retry once the host is back, and tell the human.'
-)
+# __ISOTTY_CLIENT__
+
+
+def provider_refusal(code, payload):
+    """Cloud DNS's refusal, which the gateway relays as it is."""
+    error = payload.get('error')
+    if isinstance(error, dict):
+        return f"Cloud DNS answered {error['status']}: {error['message']}"
 
 
 def call(method, path, body=None, params=None):
-    if params:
-        path += '?' + urllib.parse.urlencode(params)
-    data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(GATEWAY + path, data=data, method=method, headers={'Content-Type': 'application/json'})
-    try:
-        with urllib.request.urlopen(req, timeout=120) as res:
-            return json.load(res)
-    except urllib.error.HTTPError as e:
-        error = json.load(e)['error']
-        if isinstance(error, str):
-            # The gateway's own refusal.
-            raise SystemExit('isotty-dns: ' + error)
-        # Cloud DNS's refusal, relayed as is.
-        raise SystemExit(f"isotty-dns: Cloud DNS answered {error['status']}: {error['message']}")
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(gateway=GATEWAY, reason=e.reason))
+    return ask(method, GATEWAY + path, params=params, body=body, timeout=120, describe=provider_refusal)
 
 
 def print_records(records):
@@ -98,4 +85,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

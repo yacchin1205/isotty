@@ -17,13 +17,16 @@ import hashlib
 import json
 import os
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 
 GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__'
+NAME = 'isotty-open'
+HOST = 'the opener at ' + GATEWAY + '/open'
+KEEP = 'Give the URL or path to the human instead.'
 
 REVIEWS = os.path.join('.isotty', 'reviews')
+
+# __ISOTTY_CLIENT__
 
 
 def open_target(target):
@@ -31,16 +34,7 @@ def open_target(target):
         body = {'url': target}
     else:
         body = {'path': os.path.abspath(target)}
-    req = urllib.request.Request(GATEWAY + '/open', data=json.dumps(body).encode(),
-                                 headers={'content-type': 'application/json'}, method='POST')
-    try:
-        with urllib.request.urlopen(req, timeout=60):
-            return
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-open: ' + json.load(e)['error'])
-    except urllib.error.URLError as e:
-        raise SystemExit(f'isotty-open: the host is not reachable ({e.reason}): it is asleep or offline, '
-                         'or its isotty daemon is not running; give the URL or path to the human instead')
+    fetch('POST', GATEWAY + '/open', body=body)
 
 
 def workspace_of(path):
@@ -201,4 +195,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

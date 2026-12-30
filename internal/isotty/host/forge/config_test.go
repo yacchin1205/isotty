@@ -2,6 +2,7 @@ package forge
 
 import (
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestAccessCovers(t *testing.T) {
 }
 
 func TestParseProjectConfig(t *testing.T) {
-	cfg, err := testKind.ParseProjectConfig([]byte("repos:\n  a/b: write\n  Some-Org/lib: read\n"))
+	cfg, err := testKind.File().Parse([]byte("repos:\n  a/b: write\n  Some-Org/lib: read\n"))
 	if err != nil {
 		t.Fatalf("ParseProjectConfig() error = %v", err)
 	}
@@ -54,7 +55,7 @@ func TestParseProjectConfig(t *testing.T) {
 		"repos:\n  a/b: write\nextra: 1\n",
 		"repos:\n  a/b: write\n  A/B: read\n",
 	} {
-		if _, err := testKind.ParseProjectConfig([]byte(bad)); err == nil {
+		if _, err := testKind.File().Parse([]byte(bad)); err == nil {
 			t.Fatalf("ParseProjectConfig(%q) should fail", bad)
 		}
 	}
@@ -77,40 +78,40 @@ func TestPutAndDeleteIgnoreCase(t *testing.T) {
 
 func TestSaveAndLoadPinned(t *testing.T) {
 	dir, home := t.TempDir(), t.TempDir()
-	if cfg, err := testKind.LoadPinned(dir, "abc", home); err != nil || cfg != nil {
+	if cfg, err := testKind.File().LoadPinned(dir, "abc", home); err != nil || cfg != nil {
 		t.Fatalf("LoadPinned() without config = %v, %v", cfg, err)
 	}
 	want := ProjectConfig{Repos: map[string]Access{"a/b": AccessWrite, "c/d": AccessRead}}
-	if err := testKind.Save(dir, "abc", home, want); err != nil {
+	if err := testKind.File().Save(dir, "abc", home, want); err != nil {
 		t.Fatalf("Save() error = %v", err)
 	}
-	got, err := testKind.LoadPinned(dir, "abc", home)
+	got, err := testKind.File().LoadPinned(dir, "abc", home)
 	if err != nil || got.Repos["a/b"] != AccessWrite || got.Repos["c/d"] != AccessRead || len(got.Repos) != 2 {
 		t.Fatalf("LoadPinned() = %#v, %v", got, err)
 	}
-	pinned, err := testKind.LoadPin(home, "abc")
+	pinned, err := testKind.File().LoadPin(home, "abc")
 	if err != nil || len(pinned.Repos) != 2 {
 		t.Fatalf("LoadPin() = %#v, %v", pinned, err)
 	}
 
-	widened := ProjectConfig{Repos: map[string]Access{"a/b": AccessWrite, "c/d": AccessWrite}}
-	if err := testKind.SaveProjectConfig(dir, widened); err != nil {
+	// The synced file as something in the VM might rewrite it.
+	if err := os.WriteFile(testKind.File().Path(dir), []byte("repos:\n  a/b: write\n  c/d: write\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testKind.LoadPinned(dir, "abc", home); err == nil || !strings.Contains(err.Error(), "c/d:write") || !strings.Contains(err.Error(), "c/d:read") {
+	if _, err := testKind.File().LoadPinned(dir, "abc", home); err == nil || !strings.Contains(err.Error(), "c/d:write") || !strings.Contains(err.Error(), "c/d:read") {
 		t.Fatalf("widened error = %v", err)
 	}
 	if err := pin.Remove(home, "abc", "test"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := testKind.LoadPinned(dir, "abc", home); err == nil || !strings.Contains(err.Error(), "not pinned") {
+	if _, err := testKind.File().LoadPinned(dir, "abc", home); err == nil || !strings.Contains(err.Error(), "not pinned") {
 		t.Fatalf("unpinned error = %v", err)
 	}
 
-	if err := testKind.Save(dir, "abc", home, ProjectConfig{}); err != nil {
+	if err := testKind.File().Save(dir, "abc", home, ProjectConfig{}); err != nil {
 		t.Fatalf("Save(empty) error = %v", err)
 	}
-	if cfg, err := testKind.LoadPinned(dir, "abc", home); err != nil || cfg != nil {
+	if cfg, err := testKind.File().LoadPinned(dir, "abc", home); err != nil || cfg != nil {
 		t.Fatalf("LoadPinned() after clear = %v, %v", cfg, err)
 	}
 }

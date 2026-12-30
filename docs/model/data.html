@@ -1,0 +1,1875 @@
+<!DOCTYPE html>
+<!--
+  The persisted data of IsoTTY, as the human and the agents agreed it is: see AGENTS.md.
+  The model is the JSON in the script element with the id "data" below, and is edited there;
+  the rest of this page only shows it. Open the page in a browser.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Persisted data of IsoTTY</title>
+<style>
+  :root { --line: #555; --dim: 0.18; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.35 -apple-system, "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #1c1c1c; background: #fafafa; }
+  header { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid #ccc; padding: 8px 14px; display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
+  header h1 { font-size: 15px; margin: 0 8px 0 0; }
+  header label, header button { font: inherit; }
+  header button { padding: 2px 10px; border: 1px solid #999; background: #f4f4f4; border-radius: 4px; cursor: pointer; }
+  header input[type=search] { font: inherit; padding: 2px 6px; width: 200px; }
+  .places { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+  .place { padding: 1px 8px; border: 1px solid #999; border-radius: 10px; cursor: pointer; user-select: none; }
+  .place.off { opacity: 0.35; text-decoration: line-through; }
+  #board { position: relative; padding: 24px 24px 200px; display: flex; flex-wrap: wrap; gap: 46px 70px; align-items: flex-start; }
+  #lines { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 2; }
+  .group { border: 1px solid #888; border-radius: 10px; background: #fff; position: relative; z-index: 1; }
+  .group > h2 { margin: 0; padding: 6px 12px; font-size: 14px; cursor: pointer; user-select: none; white-space: nowrap; }
+  .group > h2 .count { color: #777; font-weight: normal; margin-left: 6px; }
+  .group > h2::before { content: "▸ "; color: #777; }
+  .group.open > h2::before { content: "▾ "; }
+  .group > .stores { display: none; padding: 6px 14px 14px; gap: 26px 190px; flex-wrap: wrap; align-items: flex-start; max-width: 1900px; }
+  .group.open > .stores { display: flex; }
+  .store { border: 1px solid #222; background: #fff; cursor: pointer; min-width: 150px; }
+  .store > .name { padding: 4px 7px; font-weight: 600; word-break: break-all; }
+  .store > .per { padding: 0 7px 4px; font-style: italic; }
+  .store > .tag { padding: 0 7px 4px; color: #444; font-size: 11px; }
+  .store > .fields { border-top: 1px solid #222; padding: 4px 7px; white-space: pre; font-size: 12px; }
+  .store > .part { margin: 0 7px 7px; }
+  .nofields .fields { display: none; }
+  .hidden { display: none !important; }
+  .picked .store:not(.selected):not(.related) { opacity: var(--dim); }
+  .picked .group:not(.touched) > h2 { opacity: 0.4; }
+  .store.selected { outline: 3px solid #d2691e; }
+  .store.related { outline: 2px solid #d2691e; }
+  #lines path { fill: none; stroke: var(--line); stroke-width: 1.3; }
+  #lines path.equal { stroke-dasharray: 6 4; }
+  #lines path.hot { stroke: #d2691e; stroke-width: 2.2; }
+  #lines path.cold { opacity: 0.12; }
+  #lines text { font-size: 11px; fill: #333; paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+  #lines text.cold { opacity: 0.12; }
+  #help { color: #555; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Persisted data of IsoTTY</h1>
+  <span>group by
+    <label><input type="radio" name="by" value="feature" checked> what it is for</label>
+    <label><input type="radio" name="by" value="where"> where it is kept</label>
+  </span>
+  <button id="open">open all</button>
+  <button id="close">close all</button>
+  <label><input type="checkbox" id="fields" checked> fields</label>
+  <input type="search" id="find" placeholder="find">
+  <span class="places" id="places"></span>
+  <span id="help">click a group to open it; click a store to see what it is related to</span>
+</header>
+<div id="board"><svg id="lines"><defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M1,1 L9,5 L1,9" style="fill:none;stroke:context-stroke;stroke-width:1.4"/></marker>
+  <marker id="diamond" viewBox="0 0 14 10" refX="1" refY="5" markerWidth="13" markerHeight="9" orient="auto-start-reverse"><path d="M1,5 L7,1 L13,5 L7,9 Z" style="fill:context-stroke;stroke:none"/></marker>
+</defs></svg></div>
+<script id="data" type="application/json">{
+ "where": {
+  "host": {
+   "color": "#dbe9f9",
+   "label": "on the host only"
+  },
+  "hand": {
+   "color": "#c9dcf2",
+   "label": "on the host only, written by the human, never by IsoTTY"
+  },
+  "synced": {
+   "color": "#fbf3c7",
+   "label": "in the project, synced into the VM: the VM can write it"
+  },
+  "kept": {
+   "color": "#eadff5",
+   "label": "in the project, left out of the sync"
+  },
+  "vm": {
+   "color": "#dff2dc",
+   "label": "on the VM's disk"
+  },
+  "cloud": {
+   "color": "#f6e3d3",
+   "label": "kept by Google Cloud with the instance"
+  },
+  "part": {
+   "color": "#ffffff",
+   "label": "a part of the store that holds it"
+  }
+ },
+ "stores": [
+  {
+   "id": "state",
+   "path": "~/.isotty/projects/<hash>.json",
+   "where": "host",
+   "per": "one per project that has a VM",
+   "fields": [
+    "project_path: path",
+    "project_hash: string",
+    "backend: gcp-vm",
+    "gcp_project_id: string",
+    "zone: string",
+    "instance_name: string",
+    "sync_mode: two-way-safe | one-way-safe",
+    "remote_workspace_path: path",
+    "opeco_qr_port: port [0..1], of no other project"
+   ],
+   "feature": "The project and its VM"
+  },
+  {
+   "id": "gcp",
+   "path": "~/.isotty/projects/<hash>.gcp.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "project: string",
+    "zone: string"
+   ],
+   "feature": "The project and its VM"
+  },
+  {
+   "id": "vmyaml",
+   "path": ".isotty/vm.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "provider: gcp",
+    "gcp.machine_type: string [0..1]",
+    "gcp.boot_disk_size: string [0..1]",
+    "gcp.image_family: string [0..1]",
+    "gcp.image_project: string [0..1]"
+   ],
+   "feature": "The project and its VM"
+  },
+  {
+   "id": "gce",
+   "path": "metadata and labels of the VM's instance",
+   "where": "cloud",
+   "per": "one set per VM",
+   "fields": [
+    "isotty-workspace-path: path",
+    "isotty-project-hash: string",
+    "labels app, project_hash, backend"
+   ],
+   "feature": "The project and its VM"
+  },
+  {
+   "id": "lists",
+   "path": ".isotty/apt.txt, npm.txt, pip.txt, container.txt",
+   "where": "synced",
+   "per": "one of each per project",
+   "fields": [
+    "one entry a line"
+   ],
+   "feature": "What the VM is made of"
+  },
+  {
+   "id": "versions",
+   "path": ".isotty/node.txt, python.txt",
+   "where": "synced",
+   "per": "one of each per project",
+   "fields": [
+    "one version"
+   ],
+   "feature": "What the VM is made of"
+  },
+  {
+   "id": "agents",
+   "path": ".isotty/agent.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "agents: map [1..*] of claude | codex to an empty map"
+   ],
+   "feature": "What the VM is made of"
+  },
+  {
+   "id": "post",
+   "path": ".isotty/post-install.sh",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "a shell script of the human's"
+   ],
+   "feature": "What the VM is made of"
+  },
+  {
+   "id": "home",
+   "path": "~/.isotty/home/",
+   "where": "hand",
+   "per": "one per host",
+   "fields": [
+    "files for the home directory of every VM"
+   ],
+   "feature": "What the VM is made of"
+  },
+  {
+   "id": "idle",
+   "path": "~/.isotty/idle.yaml",
+   "where": "hand",
+   "per": "one per host",
+   "fields": [
+    "stop_after: duration [0..1]",
+    "notice_before: duration [0..1]"
+   ],
+   "feature": "What the VM is made of"
+  },
+  {
+   "id": "attach",
+   "path": "~/.isotty/attach.yaml",
+   "where": "hand",
+   "per": "one per host",
+   "fields": [
+    "tmux: bool [0..1]"
+   ],
+   "feature": "What the VM is made of"
+  },
+  {
+   "id": "agent_archive",
+   "path": ".isotty/<agent>.tar.gz.enc",
+   "where": "synced",
+   "per": "one per agent of the project",
+   "fields": [
+    "sealed: the agent's files of the VM's home,",
+    "its login and its conversations among them"
+   ],
+   "feature": "What the VM is made of"
+  },
+  {
+   "id": "key",
+   "path": "~/.isotty/agents.key",
+   "where": "host",
+   "per": "one per host",
+   "fields": [
+    "32 random bytes"
+   ],
+   "feature": "What the VM is made of"
+  },
+  {
+   "id": "idle_stop",
+   "path": "/etc/isotty/idle-stop.json",
+   "where": "vm",
+   "per": "one per VM",
+   "fields": [
+    "seconds: integer",
+    "notice_seconds: integer"
+   ],
+   "feature": "State in the VM"
+  },
+  {
+   "id": "idle_session",
+   "path": "/var/lib/isotty/idle/<agent>-<session>.json",
+   "where": "vm",
+   "per": "one per session of an agent",
+   "fields": [
+    "agent: claude | codex",
+    "session: string",
+    "state: working | waiting | idle | noticed | farewell",
+    "pid: integer",
+    "pid_start: string",
+    "at: time"
+   ],
+   "feature": "State in the VM"
+  },
+  {
+   "id": "idle_files",
+   "path": "/var/lib/isotty/idle-last-work.json, idle-notice.json, idle-opeco-unread.json",
+   "where": "vm",
+   "per": "one of each per VM",
+   "fields": [
+    "{ at: time }",
+    "{ for: time }",
+    "{ session: string, through: integer }"
+   ],
+   "feature": "State in the VM"
+  },
+  {
+   "id": "setup",
+   "path": "/var/lib/isotty/setup.json",
+   "where": "vm",
+   "per": "one per VM",
+   "fields": [
+    "state: running | done | failed",
+    "pending: string [*]",
+    "now: string [0..1]",
+    "failed_step: string [0..1]",
+    "error: string [0..1]"
+   ],
+   "feature": "State in the VM"
+  },
+  {
+   "id": "syncjson",
+   "path": "/var/lib/isotty/sync.json",
+   "where": "vm",
+   "per": "one per VM",
+   "fields": [
+    "status: string",
+    "done: bool",
+    "received_files: integer",
+    "expected_files: integer [0..1]",
+    "kept: path [*]"
+   ],
+   "feature": "State in the VM"
+  },
+  {
+   "id": "synctold",
+   "path": "~/.cache/isotty-sync/<session>",
+   "where": "vm",
+   "per": "one per session of an agent",
+   "fields": [
+    "a time"
+   ],
+   "feature": "State in the VM"
+  },
+  {
+   "id": "syncrules",
+   "path": "~/.isotty/projects/<hash>.sync.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "allow: pattern [1..*]"
+   ],
+   "feature": "The sync"
+  },
+  {
+   "id": "mutagen",
+   "path": "~/.isotty/mutagen/",
+   "where": "host",
+   "per": "one per host",
+   "fields": [
+    "the sync sessions, in Mutagen's own format"
+   ],
+   "feature": "The sync"
+  },
+  {
+   "id": "events",
+   "path": "/var/log/isotty/events.jsonl",
+   "where": "vm",
+   "per": "one per VM",
+   "fields": [
+    "Event [*], one a line; of an Event, time and type always, the rest by type:",
+    "time, type, client_hostname, client_user, project_hash,",
+    "forward_count, result, title, pad_id, url, repo, target, account, scopes,",
+    "script, function, parameters, zone, name, record_type, before, after,",
+    "instance, shape, expose, external_ip, sent, received, seconds, expires,",
+    "scheme, destination, settings, archive, bundles, digest, content, replaced,",
+    "reviewed, approved_before, reviewer, reviewer_score"
+   ],
+   "feature": "The record"
+  },
+  {
+   "id": "auditd",
+   "path": "/var/log/audit/audit.log*",
+   "where": "vm",
+   "per": "one per VM",
+   "fields": [
+    "what was run and what was connected to, in auditd's own format"
+   ],
+   "feature": "The record"
+  },
+  {
+   "id": "archive",
+   "path": ".isotty/audit/<time>.tar.gz.enc",
+   "where": "kept",
+   "per": "one per archive taken",
+   "fields": [
+    "sealed:",
+    "<time>/exec.txt",
+    "<time>/connect.txt",
+    "<time>/events.jsonl",
+    "<time>/raw/audit.log*"
+   ],
+   "feature": "The record"
+  },
+  {
+   "id": "archive_vm",
+   "path": "/var/log/isotty/archive/<time>/",
+   "where": "vm",
+   "per": "one per archive of the project",
+   "fields": [
+    "exec.txt",
+    "connect.txt",
+    "events.jsonl"
+   ],
+   "feature": "The record"
+  },
+  {
+   "id": "github",
+   "path": ".isotty/github.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "repos: map [1..*] of owner/name to read | comment | write | admin"
+   ],
+   "feature": "GitHub"
+  },
+  {
+   "id": "github_pin",
+   "path": "~/.isotty/projects/<hash>.github.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/github.yaml"
+   ],
+   "feature": "GitHub"
+  },
+  {
+   "id": "github_host",
+   "path": "~/.isotty/github.yaml",
+   "where": "hand",
+   "per": "one per host",
+   "fields": [
+    "token: string"
+   ],
+   "feature": "GitHub"
+  },
+  {
+   "id": "gitlab",
+   "path": ".isotty/gitlab.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "repos: map [1..*] of host/group/.../project to read | comment | write | admin"
+   ],
+   "feature": "GitLab"
+  },
+  {
+   "id": "gitlab_pin",
+   "path": "~/.isotty/projects/<hash>.gitlab.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/gitlab.yaml"
+   ],
+   "feature": "GitLab"
+  },
+  {
+   "id": "gitlab_tokens",
+   "path": "~/.isotty/projects/<hash>.gitlab-tokens.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "instances: Instance [1..*], no host name twice"
+   ],
+   "feature": "GitLab"
+  },
+  {
+   "id": "gitlab_instance",
+   "path": "Instance",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "url: string",
+    "token: string"
+   ],
+   "feature": "GitLab"
+  },
+  {
+   "id": "bitbucket",
+   "path": ".isotty/bitbucket.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "repos: map [1..*] of workspace/repo_slug to read | comment | write | admin"
+   ],
+   "feature": "Bitbucket"
+  },
+  {
+   "id": "bitbucket_pin",
+   "path": "~/.isotty/projects/<hash>.bitbucket.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/bitbucket.yaml"
+   ],
+   "feature": "Bitbucket"
+  },
+  {
+   "id": "bitbucket_host",
+   "path": "~/.isotty/bitbucket.yaml",
+   "where": "host",
+   "per": "one per host",
+   "fields": [
+    "token: string"
+   ],
+   "feature": "Bitbucket"
+  },
+  {
+   "id": "docker",
+   "path": ".isotty/docker.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "repos: map [1..*] of registry/path to read | write",
+    "(a file with comment or admin is read too)"
+   ],
+   "feature": "Container registries (Docker)"
+  },
+  {
+   "id": "docker_pin",
+   "path": "~/.isotty/projects/<hash>.docker.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/docker.yaml"
+   ],
+   "feature": "Container registries (Docker)"
+  },
+  {
+   "id": "docker_host",
+   "path": "~/.isotty/docker.yaml",
+   "where": "hand",
+   "per": "one per host",
+   "fields": [
+    "keep: duration, 4h when absent",
+    "keep_pushed: bool, false when absent"
+   ],
+   "feature": "Container registries (Docker)"
+  },
+  {
+   "id": "docker_cache",
+   "path": "<tmp>/isotty-<uid>/docker/<hash>/",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "<sha256>: a blob of an image, named by its digest",
+    "image-<sha256>: { config: digest, layers: digest [*] }",
+    "pushed-<sha256 of ref>: { ref: string, image: string }"
+   ],
+   "feature": "Container registries (Docker)"
+  },
+  {
+   "id": "docker_vm",
+   "path": "<tmp>/isotty-docker-<uid>/",
+   "where": "vm",
+   "per": "one per user of the VM",
+   "fields": [
+    "<sha256>: a blob of an image, named by its digest"
+   ],
+   "feature": "Container registries (Docker)"
+  },
+  {
+   "id": "epweave",
+   "path": ".isotty/epweave.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "prefixes: string [1..*]",
+    "prefix: read from an older file as the one prefix"
+   ],
+   "feature": "ep_weave"
+  },
+  {
+   "id": "epweave_pin",
+   "path": "~/.isotty/projects/<hash>.epweave.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/epweave.yaml"
+   ],
+   "feature": "ep_weave"
+  },
+  {
+   "id": "epweave_host",
+   "path": "~/.isotty/epweave.yaml",
+   "where": "hand",
+   "per": "one per host",
+   "fields": [
+    "url: string",
+    "client_id: string",
+    "client_secret: string"
+   ],
+   "feature": "ep_weave"
+  },
+  {
+   "id": "gmail",
+   "path": ".isotty/gmail.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "accounts: Account [1..*], no address twice"
+   ],
+   "feature": "Gmail"
+  },
+  {
+   "id": "gmail_account",
+   "path": "Account",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "account: address",
+    "labels: string [1..*]",
+    "approved: string [*], each one of labels",
+    "drafts: string [*], each one of labels",
+    "approve, draft: read from an older file and dropped"
+   ],
+   "feature": "Gmail"
+  },
+  {
+   "id": "gmail_pin",
+   "path": "~/.isotty/projects/<hash>.gmail.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/gmail.yaml"
+   ],
+   "feature": "Gmail"
+  },
+  {
+   "id": "gmail_salt",
+   "path": "~/.isotty/projects/<hash>.gmail-salt",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "32 random bytes"
+   ],
+   "feature": "Gmail"
+  },
+  {
+   "id": "google_user",
+   "path": "~/.isotty/google-user/<address>.json",
+   "where": "host",
+   "per": "one per Google account, for every project of the host",
+   "fields": [
+    "address: string, equal to the file's name",
+    "client_id: string",
+    "client_secret: string",
+    "auth_uri: string",
+    "token_uri: string",
+    "refresh_token: string",
+    "scopes: string [*]"
+   ],
+   "feature": "Gmail"
+  },
+  {
+   "id": "redmine",
+   "path": ".isotty/redmine.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "projects: identifier [1..*]",
+    "approved: identifier [*], each one of projects",
+    "approve: read from an older file and dropped"
+   ],
+   "feature": "Redmine"
+  },
+  {
+   "id": "redmine_pin",
+   "path": "~/.isotty/projects/<hash>.redmine.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/redmine.yaml"
+   ],
+   "feature": "Redmine"
+  },
+  {
+   "id": "redmine_salt",
+   "path": "~/.isotty/projects/<hash>.redmine-salt",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "32 random bytes"
+   ],
+   "feature": "Redmine"
+  },
+  {
+   "id": "redmine_host",
+   "path": "~/.isotty/redmine.yaml",
+   "where": "host",
+   "per": "one per host",
+   "fields": [
+    "url: string",
+    "api_key: string"
+   ],
+   "feature": "Redmine"
+  },
+  {
+   "id": "dir",
+   "path": ".isotty/dir.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "dirs: Dir [1..*], no name twice",
+    "approve: read from an older file and dropped"
+   ],
+   "feature": "Directories of the host"
+  },
+  {
+   "id": "dir_dir",
+   "path": "Dir",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "name: string",
+    "path: absolute path on the host",
+    "approve: bool"
+   ],
+   "feature": "Directories of the host"
+  },
+  {
+   "id": "dir_pin",
+   "path": "~/.isotty/projects/<hash>.dir.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/dir.yaml"
+   ],
+   "feature": "Directories of the host"
+  },
+  {
+   "id": "appstore",
+   "path": ".isotty/appstore.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "profile: string, one for the project",
+    "apps: bundle id [1..*]",
+    "approved: bundle id [*], each one of apps",
+    "approve: read from an older file and dropped"
+   ],
+   "feature": "App Store Connect"
+  },
+  {
+   "id": "appstore_pin",
+   "path": "~/.isotty/projects/<hash>.appstore.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/appstore.yaml"
+   ],
+   "feature": "App Store Connect"
+  },
+  {
+   "id": "appstore_host",
+   "path": "~/.isotty/appstore/<profile>.yaml",
+   "where": "host",
+   "per": "one per profile, for every project of the host",
+   "fields": [
+    "key_id: string",
+    "key: the text of the .p8 key"
+   ],
+   "feature": "App Store Connect"
+  },
+  {
+   "id": "hidden",
+   "path": "~/.isotty/projects/<hash>.hidden-words",
+   "where": "host",
+   "per": "one per project, for every kind",
+   "fields": [
+    "one word a line"
+   ],
+   "feature": "Review"
+  },
+  {
+   "id": "approved",
+   "path": "~/.isotty/projects/<hash>.approved-lines",
+   "where": "host",
+   "per": "one per project, for every kind",
+   "fields": [
+    "one SHA-256 a line: of a line the human approved",
+    "the line itself is not kept, nor where it was read"
+   ],
+   "feature": "Review"
+  },
+  {
+   "id": "reviewers",
+   "path": "~/.isotty/reviewers.yaml",
+   "where": "host",
+   "per": "one per host, for every project",
+   "fields": [
+    "reviewers: Reviewer [*]"
+   ],
+   "feature": "Review"
+  },
+  {
+   "id": "reviewer",
+   "path": "Reviewer",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "name: local-jev",
+    "url: string",
+    "model: string",
+    "threshold: number 0..1",
+    "timeout: duration"
+   ],
+   "feature": "Review"
+  },
+  {
+   "id": "gitleaks",
+   "path": "~/.isotty/gitleaks.toml",
+   "where": "hand",
+   "per": "one per host",
+   "fields": [
+    "rules, in gitleaks' own format"
+   ],
+   "feature": "Review"
+  },
+  {
+   "id": "google",
+   "path": ".isotty/google.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "service_account: address",
+    "credential: key | impersonation, key when absent",
+    "scopes: string [1..*]"
+   ],
+   "feature": "Google (service account)"
+  },
+  {
+   "id": "google_pin",
+   "path": "~/.isotty/projects/<hash>.google.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/google.yaml"
+   ],
+   "feature": "Google (service account)"
+  },
+  {
+   "id": "google_key",
+   "path": "~/.isotty/google/<service account>.json",
+   "where": "host",
+   "per": "one per service account, for every project of the host",
+   "fields": [
+    "Google's key file, as the human gave it; of it are read",
+    "type: service_account",
+    "client_email: string, equal to the file's name",
+    "private_key: string",
+    "token_uri: string"
+   ],
+   "feature": "Google (service account)"
+  },
+  {
+   "id": "aws",
+   "path": ".isotty/aws.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "role_arn: string"
+   ],
+   "feature": "AWS"
+  },
+  {
+   "id": "aws_pin",
+   "path": "~/.isotty/projects/<hash>.aws.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/aws.yaml"
+   ],
+   "feature": "AWS"
+  },
+  {
+   "id": "aws_host",
+   "path": "~/.isotty/projects/<hash>.aws-host.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "profile: string [0..1], a profile of the host's aws CLI"
+   ],
+   "feature": "AWS"
+  },
+  {
+   "id": "gas",
+   "path": ".isotty/gas.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "scripts: Script [1..*], no id twice"
+   ],
+   "feature": "Apps Script"
+  },
+  {
+   "id": "gas_script",
+   "path": "Script",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "id: string",
+    "client: string",
+    "account: address",
+    "scopes: URL [1..*]"
+   ],
+   "feature": "Apps Script"
+  },
+  {
+   "id": "gas_pin",
+   "path": "~/.isotty/projects/<hash>.gas.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/gas.yaml"
+   ],
+   "feature": "Apps Script"
+  },
+  {
+   "id": "gas_login",
+   "path": "~/.isotty/gas/<client id>.yaml",
+   "where": "host",
+   "per": "one per OAuth client, for every project of the host",
+   "fields": [
+    "client_id: string, equal to the file's name",
+    "client_secret: string",
+    "auth_uri: string",
+    "token_uri: string",
+    "account: address",
+    "refresh_token: string",
+    "scopes: URL [*]"
+   ],
+   "feature": "Apps Script"
+  },
+  {
+   "id": "dns",
+   "path": ".isotty/dns.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "provider: clouddns | route53, one for the project",
+    "zones: Zone [1..*], no name in two zones"
+   ],
+   "feature": "DNS"
+  },
+  {
+   "id": "dns_zone",
+   "path": "Zone",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "project: string, with clouddns",
+    "managed_zone: string, with clouddns",
+    "hosted_zone: string, with route53",
+    "names: record name [1..*]"
+   ],
+   "feature": "DNS"
+  },
+  {
+   "id": "dns_pin",
+   "path": "~/.isotty/projects/<hash>.dns.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/dns.yaml"
+   ],
+   "feature": "DNS"
+  },
+  {
+   "id": "dns_host",
+   "path": "~/.isotty/projects/<hash>.dns-host.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "profile: string [0..1], a profile of the host's aws CLI"
+   ],
+   "feature": "DNS"
+  },
+  {
+   "id": "dns_records",
+   "path": "~/.isotty/projects/<hash>.dns-records.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "records: Record [1..*], none twice"
+   ],
+   "feature": "DNS"
+  },
+  {
+   "id": "dns_record",
+   "path": "Record",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "provider: string",
+    "project: string [0..1]",
+    "managed_zone: string [0..1]",
+    "hosted_zone: string [0..1]",
+    "name: record name",
+    "type: record type"
+   ],
+   "feature": "DNS"
+  },
+  {
+   "id": "children",
+   "path": ".isotty/children.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "max: integer, 1 or more",
+    "machine_types: string [1..*]",
+    "max_boot_disk_size: <n>GB",
+    "expose: port [*]"
+   ],
+   "feature": "Child VMs"
+  },
+  {
+   "id": "children_pin",
+   "path": "~/.isotty/projects/<hash>.children.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/children.yaml"
+   ],
+   "feature": "Child VMs"
+  },
+  {
+   "id": "child_key",
+   "path": "~/.ssh/isotty-child/<name>",
+   "where": "vm",
+   "per": "one per child",
+   "fields": [
+    "a private key, the only copy of it"
+   ],
+   "feature": "Child VMs"
+  },
+  {
+   "id": "child_info",
+   "path": "~/.ssh/isotty-child/<name>.json",
+   "where": "vm",
+   "per": "one per child",
+   "fields": [
+    "user: string",
+    "internal_ip: string",
+    "external_ip: string",
+    "instance: string"
+   ],
+   "feature": "Child VMs"
+  },
+  {
+   "id": "child_gce",
+   "path": "labels of a child's instance",
+   "where": "cloud",
+   "per": "one set per child",
+   "fields": [
+    "isotty_parent: the parent's instance",
+    "isotty_child: the child's name",
+    "isotty_expose: ports, joined with -"
+   ],
+   "feature": "Child VMs"
+  },
+  {
+   "id": "xcode",
+   "path": ".isotty/xcode.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "allow: build | test | install | archive | upload [1..*]",
+    "destinations: simulator | macos | device [1..*]",
+    "devices: UDID [*]",
+    "teams: team id [*]"
+   ],
+   "feature": "Xcode"
+  },
+  {
+   "id": "xcode_pin",
+   "path": "~/.isotty/projects/<hash>.xcode.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/xcode.yaml"
+   ],
+   "feature": "Xcode"
+  },
+  {
+   "id": "xcode_out",
+   "path": "<tmp>/isotty-<uid>/xcode/<hash>/",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "in Xcode's own formats:",
+    "DerivedData/",
+    "results/<id>.xcresult",
+    "attachments/<id>/<file>",
+    "archives/<id>.xcarchive",
+    "exports/<archive id>-<id>/"
+   ],
+   "feature": "Xcode"
+  },
+  {
+   "id": "ssh",
+   "path": ".isotty/ssh.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "hosts: map [1..*] of name to Host"
+   ],
+   "feature": "SSH hosts"
+  },
+  {
+   "id": "ssh_host",
+   "path": "Host",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "host: string",
+    "port: integer",
+    "user: string",
+    "host_keys: string [1..*]"
+   ],
+   "feature": "SSH hosts"
+  },
+  {
+   "id": "ssh_pin",
+   "path": "~/.isotty/projects/<hash>.ssh.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/ssh.yaml"
+   ],
+   "feature": "SSH hosts"
+  },
+  {
+   "id": "ssh_key",
+   "path": "~/.isotty/projects/<hash>.ssh/<name>",
+   "where": "host",
+   "per": "one per machine of the project",
+   "fields": [
+    "a private key"
+   ],
+   "feature": "SSH hosts"
+  },
+  {
+   "id": "ssh_vm",
+   "path": "~/.ssh/isotty-hosts/<name>",
+   "where": "vm",
+   "per": "one per machine of the project",
+   "fields": [
+    "a copy of the private key"
+   ],
+   "feature": "SSH hosts"
+  },
+  {
+   "id": "browser",
+   "path": ".isotty/browser.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "origins: origin [1..*]"
+   ],
+   "feature": "Browser"
+  },
+  {
+   "id": "browser_pin",
+   "path": "~/.isotty/projects/<hash>.browser.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "the same structure as .isotty/browser.yaml"
+   ],
+   "feature": "Browser"
+  },
+  {
+   "id": "ext",
+   "path": "~/.isotty/projects/<hash>.extcommand.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "commands: map [1..*] of name to Command"
+   ],
+   "feature": "External commands"
+  },
+  {
+   "id": "ext_command",
+   "path": "Command",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "argv: string [1..*]",
+    "skill: path of a SKILL.md on the host"
+   ],
+   "feature": "External commands"
+  },
+  {
+   "id": "forward",
+   "path": ".isotty/forward.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "forwards: map [*] of name to Forward"
+   ],
+   "feature": "Port forwards"
+  },
+  {
+   "id": "forward_one",
+   "path": "Forward",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "local_port: port",
+    "remote_port: port"
+   ],
+   "feature": "Port forwards"
+  },
+  {
+   "id": "schedule",
+   "path": "~/.isotty/projects/<hash>.schedule.yaml",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "project_path: path"
+   ],
+   "feature": "Wakes"
+  },
+  {
+   "id": "wakes",
+   "path": "~/.isotty/projects/<hash>.wakes.json",
+   "where": "host",
+   "per": "one per project",
+   "fields": [
+    "Wake [*]"
+   ],
+   "feature": "Wakes"
+  },
+  {
+   "id": "wake",
+   "path": "Wake",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "id: string",
+    "agent: claude | codex",
+    "session: string",
+    "at: time",
+    "cron: string [0..1]",
+    "prompt: string",
+    "failing_since: time [0..1]",
+    "given_up: bool [0..1]",
+    "last: { at: time, text: string, failed: bool } [0..1]"
+   ],
+   "feature": "Wakes"
+  },
+  {
+   "id": "opeco",
+   "path": ".isotty/opeco.yaml",
+   "where": "synced",
+   "per": "one per project",
+   "fields": [
+    "enabled: bool [0..1]",
+    "persist: bool [0..1]"
+   ],
+   "feature": "opeco"
+  },
+  {
+   "id": "opeco_host",
+   "path": "~/.isotty/opeco.yaml",
+   "where": "hand",
+   "per": "one per host",
+   "fields": [
+    "enabled: bool [0..1]",
+    "persist: bool [0..1]"
+   ],
+   "feature": "opeco"
+  },
+  {
+   "id": "opeco_session",
+   "path": "/var/lib/isotty/opeco/",
+   "where": "vm",
+   "per": "one per VM",
+   "fields": [
+    "opeco's session, in opeco's own format"
+   ],
+   "feature": "opeco"
+  },
+  {
+   "id": "opeco_version",
+   "path": "/usr/local/share/isotty/opeco-version",
+   "where": "vm",
+   "per": "one per VM",
+   "fields": [
+    "the version of opeco installed"
+   ],
+   "feature": "opeco"
+  },
+  {
+   "id": "comments",
+   "path": ".isotty/reviews/<path of a file of the project>.jsonl",
+   "where": "synced",
+   "per": "one per file commented on",
+   "fields": [
+    "Comment [1..*], one a line"
+   ],
+   "feature": "Comments"
+  },
+  {
+   "id": "comment",
+   "path": "Comment",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "id: string",
+    "at: time",
+    "anchor: Anchor",
+    "body: string",
+    "file_sha256: the digest of the file when commented on",
+    "resolved: bool"
+   ],
+   "feature": "Comments"
+  },
+  {
+   "id": "anchor",
+   "path": "Anchor",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "lines: [first, last] [0..1]",
+    "quote: string [0..1]",
+    "point: [x, y] [0..1]",
+    "rect: [x, y, width, height] [0..1]",
+    "page: integer [0..1]",
+    "time: seconds [0..1]",
+    "cell: integer [0..1]",
+    "cell_id: string [0..1]",
+    "output: integer [0..1]"
+   ],
+   "feature": "Comments"
+  }
+ ],
+ "relations": [
+  {
+   "from": "agent_archive",
+   "to": "key",
+   "kind": "refers",
+   "label": "sealed with",
+   "tail": "*",
+   "head": "1"
+  },
+  {
+   "from": "archive",
+   "to": "key",
+   "kind": "refers",
+   "label": "sealed with",
+   "tail": "*",
+   "head": "1"
+  },
+  {
+   "from": "archive",
+   "to": "events",
+   "kind": "refers",
+   "label": "holds a copy of",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "archive",
+   "to": "auditd",
+   "kind": "refers",
+   "label": "holds a copy of",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "archive_vm",
+   "to": "archive",
+   "kind": "refers",
+   "label": "unpacked from",
+   "tail": "0..1",
+   "head": "1"
+  },
+  {
+   "from": "idle_stop",
+   "to": "idle",
+   "kind": "refers",
+   "label": "a copy of, in seconds",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "github",
+   "to": "github_pin",
+   "kind": "equal",
+   "label": "every field",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "gitlab",
+   "to": "gitlab_pin",
+   "kind": "equal",
+   "label": "every field",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "gitlab_tokens",
+   "to": "gitlab_instance",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "gitlab",
+   "to": "gitlab_instance",
+   "kind": "refers",
+   "label": "the host name at the head\nof each key of repos",
+   "tail": "*",
+   "head": "1"
+  },
+  {
+   "from": "bitbucket",
+   "to": "bitbucket_pin",
+   "kind": "equal",
+   "label": "every field",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "docker",
+   "to": "docker_pin",
+   "kind": "equal",
+   "label": "every field",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "epweave",
+   "to": "epweave_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "gmail",
+   "to": "gmail_account",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "gmail",
+   "to": "gmail_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "gmail_account",
+   "to": "google_user",
+   "kind": "refers",
+   "label": "account",
+   "tail": "*",
+   "head": "0..1"
+  },
+  {
+   "from": "redmine",
+   "to": "redmine_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "dir",
+   "to": "dir_dir",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "dir",
+   "to": "dir_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "appstore",
+   "to": "appstore_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "appstore",
+   "to": "appstore_host",
+   "kind": "refers",
+   "label": "profile",
+   "tail": "*",
+   "head": "0..1"
+  },
+  {
+   "from": "reviewers",
+   "to": "reviewer",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "google",
+   "to": "google_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "google",
+   "to": "google_key",
+   "kind": "refers",
+   "label": "service_account,\nwhen credential is key",
+   "tail": "*",
+   "head": "0..1"
+  },
+  {
+   "from": "aws",
+   "to": "aws_pin",
+   "kind": "equal",
+   "label": "every field",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "gas",
+   "to": "gas_script",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "gas",
+   "to": "gas_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "gas_script",
+   "to": "gas_login",
+   "kind": "refers",
+   "label": "client; the same account;\nscopes within its scopes",
+   "tail": "*",
+   "head": "1"
+  },
+  {
+   "from": "dns",
+   "to": "dns_zone",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "dns",
+   "to": "dns_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "dns_records",
+   "to": "dns_record",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "children",
+   "to": "children_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "child_info",
+   "to": "child_gce",
+   "kind": "refers",
+   "label": "instance",
+   "tail": "1",
+   "head": "1"
+  },
+  {
+   "from": "xcode",
+   "to": "xcode_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "ssh",
+   "to": "ssh_host",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "ssh",
+   "to": "ssh_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "ssh_host",
+   "to": "ssh_key",
+   "kind": "refers",
+   "label": "name",
+   "tail": "1",
+   "head": "1"
+  },
+  {
+   "from": "ssh_vm",
+   "to": "ssh_key",
+   "kind": "refers",
+   "label": "a copy of",
+   "tail": "0..1",
+   "head": "1"
+  },
+  {
+   "from": "browser",
+   "to": "browser_pin",
+   "kind": "equal",
+   "label": "every field,\nlists in any order",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "ext",
+   "to": "ext_command",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "forward",
+   "to": "forward_one",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "wakes",
+   "to": "wake",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "comments",
+   "to": "comment",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "comment",
+   "to": "anchor",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  }
+ ]
+}</script>
+<script>
+"use strict";
+const model = JSON.parse(document.getElementById("data").textContent);
+const board = document.getElementById("board");
+const lines = document.getElementById("lines");
+const byId = new Map(model.stores.map(s => [s.id, s]));
+const owner = new Map();  // a part's id -> the store that holds it
+const partsOf = new Map();
+for (const r of model.relations) if (r.kind === "part") {
+  owner.set(r.to, r.from);
+  if (!partsOf.has(r.from)) partsOf.set(r.from, []);
+  partsOf.get(r.from).push(r.to);
+}
+const whole = id => owner.has(id) ? whole(owner.get(id)) : id;
+const links = model.relations.filter(r => r.kind !== "part");
+const state = { by: "feature", open: new Set(), off: new Set(), find: "", picked: null };
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function storeEl(s) {
+  const place = model.where[byId.get(whole(s.id)).where];
+  const e = el("div", "store" + (owner.has(s.id) ? " part" : ""));
+  e.dataset.id = s.id;
+  const name = el("div", "name", s.path);
+  name.style.background = owner.has(s.id) ? "#fff" : place.color;
+  e.append(name);
+  if (s.per) { const per = el("div", "per", s.per); per.style.background = place.color; e.append(per); }
+  if (!owner.has(s.id)) e.append(el("div", "tag", state.by === "feature" ? place.label : s.feature));
+  if (s.fields.length) e.append(el("div", "fields", s.fields.join("\n")));
+  for (const p of partsOf.get(s.id) || []) e.append(storeEl(byId.get(p)));
+  e.addEventListener("click", ev => { ev.stopPropagation(); pick(state.picked === s.id ? null : s.id); });
+  return e;
+}
+
+function shown(s) {
+  const t = byId.get(whole(s.id));
+  if (state.off.has(t.where)) return false;
+  if (!state.find) return true;
+  const hay = id => { const x = byId.get(id); return [x.path, x.per || "", x.feature, ...x.fields, ...(partsOf.get(id) || []).map(hay)].join("\n").toLowerCase(); };
+  return hay(t.id).includes(state.find);
+}
+
+function groups() {
+  const out = new Map();
+  if (state.by === "where") for (const key of Object.keys(model.where)) if (key !== "part") out.set(model.where[key].label, []);
+  for (const s of model.stores) {
+    if (owner.has(s.id) || !shown(s)) continue;
+    const key = state.by === "feature" ? s.feature : model.where[s.where].label;
+    if (!out.has(key)) out.set(key, []);
+    out.get(key).push(s);
+  }
+  return out;
+}
+
+function render() {
+  for (const g of board.querySelectorAll(".group")) g.remove();
+  for (const [name, stores] of groups()) {
+    if (!stores.length) continue;
+    const g = el("section", "group" + (state.open.has(name) ? " open" : ""));
+    g.dataset.name = name;
+    const h = el("h2", "", name);
+    h.append(el("span", "count", String(stores.length)));
+    h.addEventListener("click", ev => { ev.stopPropagation(); state.open.has(name) ? state.open.delete(name) : state.open.add(name); render(); });
+    const body = el("div", "stores");
+    if (state.by === "where") stores.sort((a, b) => a.feature.localeCompare(b.feature));
+    for (const s of stores) body.append(storeEl(s));
+    g.append(h, body);
+    board.append(g);
+  }
+  mark();
+  requestAnimationFrame(draw);
+}
+
+// The element a store's lines end at: its own box when its group is open, else its group's name.
+function anchor(id) {
+  const t = byId.get(whole(id));
+  if (!shown(t)) return null;
+  const box = board.querySelector(`.store[data-id="${id}"]`);
+  if (!box) return null;
+  const g = box.closest(".group");
+  return g.classList.contains("open") ? box : g.querySelector("h2");
+}
+
+function related(id) {
+  const out = new Set([id]);
+  for (const r of model.relations) {
+    if (r.from === id) out.add(r.to);
+    if (r.to === id) out.add(r.from);
+  }
+  return out;
+}
+
+function pick(id) {
+  state.picked = id;
+  if (id) for (const other of related(id)) {
+    const s = byId.get(whole(other));
+    state.open.add(state.by === "feature" ? s.feature : model.where[s.where].label);
+  }
+  render();
+}
+
+function mark() {
+  board.classList.toggle("picked", !!state.picked);
+  if (!state.picked) return;
+  const rel = related(state.picked);
+  for (const e of board.querySelectorAll(".store")) {
+    e.classList.toggle("selected", e.dataset.id === state.picked);
+    e.classList.toggle("related", e.dataset.id !== state.picked && rel.has(e.dataset.id));
+    if (rel.has(e.dataset.id)) e.closest(".group").classList.add("touched");
+  }
+}
+
+function svg(tag, attrs) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+}
+
+function draw() {
+  for (const e of lines.querySelectorAll("path.link, text")) e.remove();
+  lines.setAttribute("width", board.scrollWidth);
+  lines.setAttribute("height", board.scrollHeight);
+  const origin = board.getBoundingClientRect();
+  const rect = e => { const r = e.getBoundingClientRect(); return { l: r.left - origin.left, r: r.right - origin.left, t: r.top - origin.top, b: r.bottom - origin.top, x: (r.left + r.right) / 2 - origin.left, y: (r.top + r.bottom) / 2 - origin.top }; };
+  const seen = new Set();
+  for (const r of links) {
+    const a = anchor(r.from), b = anchor(r.to);
+    if (!a || !b || a === b) continue;
+    const key = [...board.querySelectorAll("*")].indexOf(a) + ":" + [...board.querySelectorAll("*")].indexOf(b) + ":" + r.kind;
+    const both = a.classList.contains("store") && b.classList.contains("store");
+    if (!both && seen.has(key)) continue;
+    seen.add(key);
+    const p = rect(a), q = rect(b);
+    let d, mx, my;
+    // Two boxes far apart on one row would be joined straight through the boxes between them: bow the line over them.
+    const bow = Math.abs(p.y - q.y) < 12 && Math.max(q.l - p.r, p.l - q.r) > 300 ? -(p.b - p.t) : 0;
+    if (q.l >= p.r) { const c = (q.l - p.r) / 2; d = `M${p.r},${p.y} C${p.r + c},${p.y + bow} ${q.l - c},${q.y + bow} ${q.l},${q.y}`; mx = (p.r + q.l) / 2; my = (p.y + q.y) / 2 + bow * 0.75; }
+    else if (p.l >= q.r) { const c = (p.l - q.r) / 2; d = `M${p.l},${p.y} C${p.l - c},${p.y + bow} ${q.r + c},${q.y + bow} ${q.r},${q.y}`; mx = (p.l + q.r) / 2; my = (p.y + q.y) / 2 + bow * 0.75; }
+    else if (q.t >= p.b) { const c = (q.t - p.b) / 2; d = `M${p.x},${p.b} C${p.x},${p.b + c} ${q.x},${q.t - c} ${q.x},${q.t}`; mx = (p.x + q.x) / 2; my = (p.b + q.t) / 2; }
+    else { const c = (p.t - q.b) / 2; d = `M${p.x},${p.t} C${p.x},${p.t - c} ${q.x},${q.b + c} ${q.x},${q.b}`; mx = (p.x + q.x) / 2; my = (p.t + q.b) / 2; }
+    const hot = state.picked && (r.from === state.picked || r.to === state.picked);
+    const tone = state.picked ? (hot ? " hot" : " cold") : "";
+    const path = svg("path", { d, class: "link " + r.kind + tone });
+    if (r.kind === "refers") path.setAttribute("marker-end", "url(#arrow)");
+    lines.append(path);
+    if (both && r.label) {
+      const ends = r.tail || r.head ? ` (${r.tail || ""} → ${r.head || ""})` : "";
+      const rows = (r.label + ends).split("\n");
+      const text = svg("text", { x: mx, y: my - (rows.length - 1) * 6, "text-anchor": "middle", class: tone.trim() });
+      rows.forEach((row, i) => { const t = svg("tspan", { x: mx, dy: i ? 12 : 0 }); t.textContent = row; text.append(t); });
+      lines.append(text);
+    }
+  }
+}
+
+const places = document.getElementById("places");
+for (const [key, place] of Object.entries(model.where)) {
+  if (key === "part") continue;
+  const chip = el("span", "place", place.label);
+  chip.style.background = place.color;
+  chip.addEventListener("click", () => { state.off.has(key) ? state.off.delete(key) : state.off.add(key); chip.classList.toggle("off"); render(); });
+  places.append(chip);
+}
+for (const radio of document.querySelectorAll("input[name=by]")) radio.addEventListener("change", () => {
+  state.by = radio.value;
+  state.open.clear();
+  // What was picked stays picked: its groups in the new grouping open, and it is brought into view.
+  pick(state.picked);
+  if (state.picked) board.querySelector(".store.selected").scrollIntoView({ block: "center" });
+});
+document.getElementById("open").addEventListener("click", () => { for (const name of groups().keys()) state.open.add(name); render(); });
+document.getElementById("close").addEventListener("click", () => { state.open.clear(); render(); });
+document.getElementById("fields").addEventListener("change", ev => { board.classList.toggle("nofields", !ev.target.checked); requestAnimationFrame(draw); });
+document.getElementById("find").addEventListener("input", ev => { state.find = ev.target.value.trim().toLowerCase(); render(); });
+board.addEventListener("click", () => pick(null));
+// A view can be named in the address: #by=where&open=all&pick=<id of a store>
+const asked = new URLSearchParams(location.hash.slice(1));
+if (asked.get("by") === "where") { state.by = "where"; document.querySelector("input[name=by][value=where]").checked = true; }
+if (asked.get("open") === "all") for (const name of groups().keys()) state.open.add(name);
+if (byId.has(asked.get("pick"))) state.picked = asked.get("pick");
+if (state.picked) { pick(state.picked); board.querySelector(".store.selected").scrollIntoView({ block: "center" }); }
+window.addEventListener("resize", () => requestAnimationFrame(draw));
+render();
+</script>
+</body>
+</html>

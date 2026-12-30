@@ -601,7 +601,7 @@ See [SSH host design](docs/SSH.md).
 Browser:
 
 The agent in the VM can operate a web application you are logged in to, with Playwright, in a Chrome window on your host: to record how it is used by someone signed in, say.
-You name the sites. When the agent connects, a Chrome window with a profile of its own opens at the first of them, and you log in there. The login stays in that window, which has none of your everyday browser's tabs or logins, and goes with it: when you close it, when you change the sites, and when the VM stops.
+You name the sites. When the agent connects, a Chrome window with a profile of its own opens, empty; the agent goes to the site its work is at, and you log in there. The login stays in that window, which has none of your everyday browser's tabs or logins, and goes with it: when you close it, when you change the sites, and when the VM stops.
 
 ```bash
 isotty host browser add https://review.example.dev
@@ -760,6 +760,13 @@ IsoTTY stores local state under:
 ```
 
 ## Docs
+
+What IsoTTY is, as agreed between the human and the agents who work on it:
+
+* [Who can do what](docs/model/usecase.svg)
+* [The data it keeps](docs/model/data.html), to open in a browser from a clone
+
+How each part is designed:
 
 * [VM design](docs/VM.md)
 * [Sync design](docs/SYNC.md)

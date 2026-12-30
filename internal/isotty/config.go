@@ -109,67 +109,67 @@ func LoadConfig(projectPath string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	githubConfig, err := github.Kind.LoadPinned(projectPath, projectHash, homeDir)
+	githubConfig, err := github.Kind.File().LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	gitlabConfig, err := gitlab.Kind.LoadPinned(projectPath, projectHash, homeDir)
+	gitlabConfig, err := gitlab.Kind.File().LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	bitbucketConfig, err := bitbucket.Kind.LoadPinned(projectPath, projectHash, homeDir)
+	bitbucketConfig, err := bitbucket.Kind.File().LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	redmineConfig, err := redmine.LoadPinned(projectPath, projectHash, homeDir)
+	redmineConfig, err := redmine.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	gmailConfig, err := gmail.LoadPinned(projectPath, projectHash, homeDir)
+	gmailConfig, err := gmail.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	dirConfig, err := dir.LoadPinned(projectPath, projectHash, homeDir)
+	dirConfig, err := dir.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	appstoreConfig, err := appstore.LoadPinned(projectPath, projectHash, homeDir)
+	appstoreConfig, err := appstore.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	dockerConfig, err := docker.Kind.LoadPinned(projectPath, projectHash, homeDir)
+	dockerConfig, err := docker.Kind.File().LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	googleConfig, err := host.LoadGoogleProjectConfig(projectPath, projectHash, homeDir)
+	googleConfig, err := google.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	awsConfig, err := host.LoadAWSProjectConfig(projectPath, projectHash, homeDir)
+	awsConfig, err := aws.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	gasConfig, err := host.LoadGASProjectConfig(projectPath, projectHash, homeDir)
+	gasConfig, err := gas.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	dnsConfig, err := host.LoadDNSProjectConfig(projectPath, projectHash, homeDir)
+	dnsConfig, err := dns.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	childConfig, err := host.LoadChildProjectConfig(projectPath, projectHash, homeDir)
+	childConfig, err := child.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	xcodeConfig, err := host.LoadXcodeProjectConfig(projectPath, projectHash, homeDir)
+	xcodeConfig, err := xcode.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	sshConfig, err := host.LoadSSHProjectConfig(projectPath, projectHash, homeDir)
+	sshConfig, err := sshhost.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}
-	browserConfig, err := browser.LoadPinned(projectPath, projectHash, homeDir)
+	browserConfig, err := browser.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return Config{}, err
 	}

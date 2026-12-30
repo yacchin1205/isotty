@@ -66,9 +66,6 @@ history. Logging in again for the same instance replaces its token.
 `)
 	}
 	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
 		return err
 	}
 	if fs.NArg() != 0 || *url == "" {

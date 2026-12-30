@@ -15,46 +15,24 @@ the host before it comes back.
 import argparse
 import json
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 
 RELAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/redmine'
-
-UNREACHABLE = (
-    'isotty-redmine: the Redmine relay at {relay} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Retry once the host is back, and tell the human.'
-)
+NAME = 'isotty-redmine'
+HOST = 'the Redmine relay at ' + RELAY
+KEEP = 'Retry once the host is back, and tell the human.'
 
 # A read may wait this long on the host for the human's review.
 REVIEW_WAIT = 600
 
+# __ISOTTY_CLIENT__
+
 
 def api(path, params=None, raw=False):
-    url = RELAY + path
-    if params:
-        url += '?' + urllib.parse.urlencode({k: v for k, v in params.items() if v is not None})
-    try:
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=REVIEW_WAIT + 60) as res:
-            content = res.read()
-            content_type = res.headers.get_content_type()
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-redmine: ' + describe_http_error(e))
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(relay=RELAY, reason=e.reason))
+    content, content_type = fetch('GET', RELAY + path, params=params, timeout=REVIEW_WAIT + 60)
     if raw:
         return content, content_type
     return json.loads(content)
-
-
-def describe_http_error(e):
-    content = e.read()
-    if e.headers.get_content_type() == 'application/json':
-        error = json.loads(content).get('error')
-        if isinstance(error, str):
-            return error
-    return f"HTTP {e.code}: {content.decode(errors='replace').strip()}"
 
 
 def resolve_project(args):
@@ -186,8 +164,8 @@ def cmd_issue_related(args):
         seen.add(number)
         try:
             issue = api(f"/issues/{number}")['issue']
-        except SystemExit as e:
-            print(f"#{number}\t(not readable: {e})")
+        except Refused as e:
+            print(f"#{number}\t(not readable: {NAME}: {e.message})")
             continue
         print(f"#{issue['id']}\t{name_of(issue.get('status'))}\t{issue.get('subject', '')}")
         if hops >= args.hops:
@@ -297,4 +275,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

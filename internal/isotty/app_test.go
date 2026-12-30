@@ -1,6 +1,7 @@
 package isotty
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +13,25 @@ import (
 
 	vmcfg "github.com/yazawa/isotty/internal/isotty/vm"
 )
+
+// A command asked for its help prints it and does not fail, whichever
+// command it is.
+func TestHelpIsNoFailure(t *testing.T) {
+	t.Chdir(t.TempDir())
+	t.Setenv("ISOTTY_HOME", t.TempDir())
+	for _, args := range [][]string{
+		{"host", "gmail", "add", "-h"},
+		{"host", "children", "enable", "-h"},
+		{"host", "epweave", "add", "-h"},
+		{"host", "ssh", "add", "pi", "-h"},
+	} {
+		var out, usage bytes.Buffer
+		err := (&App{stdout: &out, stderr: &usage}).Run(args)
+		if err != nil || !strings.Contains(usage.String(), "Usage of host "+args[1]+" "+args[2]) {
+			t.Errorf("%v = %v, with\n%s", args, err, usage.String())
+		}
+	}
+}
 
 // The terminal's ssh carries no forward: the daemon holds those.
 func TestBuildAttachSSHArgs(t *testing.T) {
@@ -83,6 +103,11 @@ func TestGatewayHandlerServesTheOpenerAndWakes(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/open", nil))
 	if rec.Code == http.StatusNotFound {
 		t.Fatal("/open must be served")
+	}
+	rec = httptest.NewRecorder()
+	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/dir/status", nil))
+	if rec.Code != http.StatusNotFound || rec.Header().Get("Content-Type") != "application/json" || !strings.Contains(rec.Body.String(), "the host serves nothing at /dir for this project now") {
+		t.Fatalf("a service that is not served = %d %q", rec.Code, rec.Body.String())
 	}
 }
 

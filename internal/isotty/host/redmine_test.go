@@ -32,7 +32,7 @@ func TestRedmineAddSaysAllThatHoldsOfAProject(t *testing.T) {
 	}
 	approved := func() string {
 		t.Helper()
-		cfg, err := redmine.LoadPinned(project, "p", home)
+		cfg, err := redmine.File.LoadPinned(project, "p", home)
 		if err != nil {
 			t.Fatal(err)
 		}

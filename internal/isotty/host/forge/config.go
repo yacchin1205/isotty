@@ -8,12 +8,8 @@ package forge
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
-
-	"sigs.k8s.io/yaml"
 )
 
 // Access is what the human allows the VM on a repository. Each level
@@ -60,61 +56,6 @@ type Kind struct {
 // host/group/project on GitLab.
 type ProjectConfig struct {
 	Repos map[string]Access `json:"repos"`
-}
-
-func (k Kind) ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", k.Name+".yaml")
-}
-
-// LoadProjectConfig reports enabled=false when the project has no config for the forge.
-func (k Kind) LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := k.ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	cfg, err := k.ParseProjectConfig(data)
-	if err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func (k Kind) ParseProjectConfig(data []byte) (ProjectConfig, error) {
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, err
-	}
-	if err := k.validate(cfg); err != nil {
-		return ProjectConfig{}, err
-	}
-	return cfg, nil
-}
-
-func (k Kind) SaveProjectConfig(projectPath string, cfg ProjectConfig) error {
-	if err := k.validate(cfg); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal %s config: %w", k.Name, err)
-	}
-	path := k.ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create %s config directory: %w", k.Name, err)
-	}
-	return os.WriteFile(path, data, 0o644)
-}
-
-// RemoveProjectConfig is what an empty list means: no config at all.
-func (k Kind) RemoveProjectConfig(projectPath string) error {
-	if err := os.Remove(k.ProjectConfigPath(projectPath)); err != nil && !os.IsNotExist(err) {
-		return fmt.Errorf("remove %s: %w", k.ProjectConfigPath(projectPath), err)
-	}
-	return nil
 }
 
 func (k Kind) validate(c ProjectConfig) error {
@@ -177,7 +118,10 @@ func (c ProjectConfig) SortedRepos() []string {
 	return repos
 }
 
-func (c ProjectConfig) summary() string {
+// Canonical is the config itself: a map has no order to say it in.
+func (c ProjectConfig) Canonical() ProjectConfig { return c }
+
+func (c ProjectConfig) Summary() string {
 	parts := make([]string, 0, len(c.Repos))
 	for _, repo := range c.SortedRepos() {
 		parts = append(parts, repo+":"+string(c.Repos[repo]))

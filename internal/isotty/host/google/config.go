@@ -12,8 +12,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"sigs.k8s.io/yaml"
 )
 
 const scopePrefix = "https://www.googleapis.com/auth/"
@@ -64,10 +62,6 @@ func KeyDir(homeDir string) string {
 
 func KeyPath(homeDir, serviceAccount string) string {
 	return filepath.Join(KeyDir(homeDir), serviceAccount+".json")
-}
-
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", "google.yaml")
 }
 
 // ImportKey copies a service account key file into the host key directory,
@@ -132,60 +126,6 @@ func LoadKey(homeDir, serviceAccount string) (Key, error) {
 		return Key{}, fmt.Errorf("%s holds the key of %s, not %s", path, key.ClientEmail, serviceAccount)
 	}
 	return key, nil
-}
-
-// LoadProjectConfig reports enabled=false when the project has no Google config.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	cfg, err := ParseProjectConfig(data)
-	if err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func ParseProjectConfig(data []byte) (ProjectConfig, error) {
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, err
-	}
-	if err := cfg.Validate(); err != nil {
-		return ProjectConfig{}, err
-	}
-	return cfg, nil
-}
-
-func SaveProjectConfig(projectPath string, cfg ProjectConfig) error {
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal google config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create google config directory: %w", err)
-	}
-	return os.WriteFile(path, data, 0o644)
-}
-
-func RemoveProjectConfig(projectPath string) error {
-	path := ProjectConfigPath(projectPath)
-	if err := os.Remove(path); err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("Google is not enabled for this project (%s does not exist)", path)
-		}
-		return fmt.Errorf("remove %s: %w", path, err)
-	}
-	return nil
 }
 
 // Validate checks the config as it would be pinned.

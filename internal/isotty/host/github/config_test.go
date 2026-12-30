@@ -8,14 +8,14 @@ import (
 )
 
 func TestParseProjectConfig(t *testing.T) {
-	cfg, err := Kind.ParseProjectConfig([]byte("repos:\n  yacchin1205/isotty: write\n  Some-Org/lib: read\n"))
+	cfg, err := Kind.File().Parse([]byte("repos:\n  yacchin1205/isotty: write\n  Some-Org/lib: read\n"))
 	if err != nil {
 		t.Fatalf("ParseProjectConfig() error = %v", err)
 	}
 	if access, ok := cfg.Access("some-org/LIB"); !ok || access != AccessRead {
 		t.Fatalf("Access() = %q, %v; want read (case-insensitive)", access, ok)
 	}
-	if _, err := Kind.ParseProjectConfig([]byte("repos:\n  not-a-repo: write\n")); err == nil || !strings.Contains(err.Error(), "expected owner/name") {
+	if _, err := Kind.File().Parse([]byte("repos:\n  not-a-repo: write\n")); err == nil || !strings.Contains(err.Error(), "expected owner/name") {
 		t.Fatalf("ParseProjectConfig(not-a-repo) error = %v", err)
 	}
 }

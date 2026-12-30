@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -19,7 +18,6 @@ import (
 
 	"github.com/yazawa/isotty/internal/isotty/host/googleuser"
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
-	"sigs.k8s.io/yaml"
 )
 
 // Name is the file name under .isotty/ and the pin kind.
@@ -104,37 +102,13 @@ func SaltPath(homeDir, projectHash string) string {
 	return filepath.Join(homeDir, "projects", projectHash+"."+Name+"-salt")
 }
 
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", Name+".yaml")
+// File is the project's setting of this kind and its pin.
+var File = pin.File[ProjectConfig]{
+	Kind:  pin.Kind{Name: Name, Title: "Gmail", Accept: "`isotty host gmail add` or `remove`"},
+	Check: ProjectConfig.validate,
 }
 
-// LoadProjectConfig reports enabled=false when the project has no Gmail config.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	cfg, err := ParseProjectConfig(data)
-	if err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func ParseProjectConfig(data []byte) (ProjectConfig, error) {
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, err
-	}
-	if err := cfg.validate(); err != nil {
-		return ProjectConfig{}, err
-	}
-	return cfg, nil
-}
+func (c ProjectConfig) Empty() bool { return len(c.Accounts) == 0 }
 
 func (c ProjectConfig) validate() error {
 	if len(c.Accounts) == 0 {
@@ -193,7 +167,6 @@ func (c *ProjectConfig) Put(entry AccountConfig) {
 	c.Accounts = slices.DeleteFunc(c.Accounts, func(a AccountConfig) bool { return a.Account == entry.Account })
 	if len(entry.Labels) > 0 {
 		c.Accounts = append(c.Accounts, entry)
-		slices.SortFunc(c.Accounts, func(a, b AccountConfig) int { return strings.Compare(a.Account, b.Account) })
 	}
 }
 
@@ -227,7 +200,7 @@ func (c *AccountConfig) Delete(label string) bool {
 	return true
 }
 
-func (c ProjectConfig) summary() string {
+func (c ProjectConfig) Summary() string {
 	var parts []string
 	for _, account := range c.Accounts {
 		labels := slices.Clone(account.Labels)
@@ -244,90 +217,13 @@ func (c ProjectConfig) summary() string {
 	return strings.Join(parts, "; ")
 }
 
-func (c ProjectConfig) same(other ProjectConfig) bool {
-	equal := func(a, b AccountConfig) bool {
-		sorted := func(labels []string) []string { return slices.Sorted(slices.Values(labels)) }
-		return a.Account == b.Account && slices.Equal(sorted(a.Labels), sorted(b.Labels)) &&
-			slices.Equal(sorted(a.Approved), sorted(b.Approved)) && slices.Equal(sorted(a.Drafts), sorted(b.Drafts))
+// Canonical puts the accounts in order, and the labels of each.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	sorted := func(labels []string) []string { return slices.Sorted(slices.Values(labels)) }
+	accounts := make([]AccountConfig, len(c.Accounts))
+	for i, a := range c.Accounts {
+		accounts[i] = AccountConfig{Account: a.Account, Labels: sorted(a.Labels), Approved: sorted(a.Approved), Drafts: sorted(a.Drafts)}
 	}
-	byAddress := func(accounts []AccountConfig) []AccountConfig {
-		return slices.SortedFunc(slices.Values(accounts), func(a, b AccountConfig) int { return strings.Compare(a.Account, b.Account) })
-	}
-	return slices.EqualFunc(byAddress(c.Accounts), byAddress(other.Accounts), equal)
-}
-
-// VerifyPinned returns the synced config only when it matches the host pin.
-func VerifyPinned(homeDir, projectHash string, synced ProjectConfig) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	ok, err := pin.Load(homeDir, projectHash, Name, &pinned)
-	if err != nil {
-		return ProjectConfig{}, err
-	}
-	if !ok {
-		return ProjectConfig{}, errors.New("Gmail is configured in .isotty/gmail.yaml but not pinned on this host; run `isotty host gmail add` here to accept it")
-	}
-	if !pinned.same(synced) {
-		return ProjectConfig{}, fmt.Errorf(
-			".isotty/gmail.yaml (%s) differs from what is pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Review it, then run `isotty host gmail add` or `remove` to accept the change",
-			synced.summary(), pinned.summary(),
-		)
-	}
-	return synced, nil
-}
-
-// LoadPinned returns the synced project config once it has been checked
-// against the pin, or nil when the project reads no Gmail.
-func LoadPinned(projectPath, projectHash, homeDir string) (*ProjectConfig, error) {
-	synced, enabled, err := LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
-
-// LoadPin returns what this host has accepted so far, which add and remove
-// build on; the synced file may have been edited in the VM.
-func LoadPin(homeDir, projectHash string) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	if _, err := pin.Load(homeDir, projectHash, Name, &pinned); err != nil {
-		return ProjectConfig{}, err
-	}
-	return pinned, nil
-}
-
-func PinPath(homeDir, projectHash string) string {
-	return pin.Path(homeDir, projectHash, Name)
-}
-
-// Save writes the synced file and the pin together; no account is no
-// config at all.
-func Save(projectPath, projectHash, homeDir string, cfg ProjectConfig) error {
-	if len(cfg.Accounts) == 0 {
-		if err := os.Remove(ProjectConfigPath(projectPath)); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove %s: %w", ProjectConfigPath(projectPath), err)
-		}
-		return pin.Remove(homeDir, projectHash, Name)
-	}
-	if err := cfg.validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal gmail config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return err
-	}
-	return pin.Save(homeDir, projectHash, Name, cfg)
+	slices.SortFunc(accounts, func(a, b AccountConfig) int { return strings.Compare(a.Account, b.Account) })
+	return ProjectConfig{Accounts: accounts}
 }

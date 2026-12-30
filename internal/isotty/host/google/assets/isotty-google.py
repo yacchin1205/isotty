@@ -7,32 +7,21 @@ access tokens for the service account and scopes pinned in
 keeps working until it expires; after that the host must be reachable again.
 """
 import argparse
-import json
 import os
 import sys
-import urllib.error
-import urllib.request
 
 GATEWAY_HOST = '127.0.0.1:__ISOTTY_GATEWAY_PORT__'
 GATEWAY = 'http://' + GATEWAY_HOST + '/google'
 TOKEN_ENV = 'GOOGLE_OAUTH_ACCESS_TOKEN'
+NAME = 'isotty-google'
+HOST = 'the Google token gateway at ' + GATEWAY
+KEEP = 'Keep your work under /workspace, retry once the host is back, and tell the human.'
 
-UNREACHABLE = (
-    'isotty-google: the Google token gateway at {gateway} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Keep your work under /workspace, retry once the host is back, and tell the human.'
-)
+# __ISOTTY_CLIENT__
 
 
 def call(path):
-    try:
-        with urllib.request.urlopen(GATEWAY + path, timeout=60) as res:
-            return json.load(res)
-    except urllib.error.HTTPError as e:
-        # The gateway always answers errors as {"error": ...}.
-        raise SystemExit('isotty-google: ' + json.load(e)['error'])
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(gateway=GATEWAY, reason=e.reason))
+    return ask('GET', GATEWAY + path)
 
 
 def cmd_status(args):
@@ -79,4 +68,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

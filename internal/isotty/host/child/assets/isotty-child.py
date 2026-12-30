@@ -12,29 +12,19 @@ import json
 import os
 import subprocess
 import sys
-import urllib.error
-import urllib.request
 
 GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/child'
 KEY_DIR = os.path.expanduser('~/.ssh/isotty-child')
+NAME = 'isotty-child'
+HOST = 'the child VM gateway at ' + GATEWAY
+KEEP = 'Keep your work under /workspace, retry once the host is back, and tell the human.'
 
-UNREACHABLE = (
-    'isotty-child: the child VM gateway at {gateway} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Keep your work under /workspace, retry once the host is back, and tell the human.'
-)
+# __ISOTTY_CLIENT__
 
 
 def call(method, path, body=None):
-    data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(GATEWAY + path, data=data, method=method, headers={'Content-Type': 'application/json'})
-    try:
-        with urllib.request.urlopen(req, timeout=600) as res:
-            return json.load(res)
-    except urllib.error.HTTPError as e:
-        raise SystemExit('isotty-child: ' + json.load(e)['error'])
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(gateway=GATEWAY, reason=e.reason))
+    # Making a VM takes minutes.
+    return ask(method, GATEWAY + path, body=body, timeout=600)
 
 
 def key_path(name):
@@ -168,4 +158,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

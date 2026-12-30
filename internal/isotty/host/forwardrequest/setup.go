@@ -2,7 +2,6 @@ package forwardrequest
 
 import (
 	_ "embed"
-	"strconv"
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
@@ -10,7 +9,9 @@ import (
 )
 
 //go:embed assets/isotty-forward.py
-var clientScript string
+var clientFile string
+
+var clientScript = gateway.Client(clientFile)
 
 //go:embed assets/SKILL.md
 var skill string
@@ -24,7 +25,7 @@ const (
 func SetupCommand(agents []string) string {
 	parts := []string{
 		"set -euo pipefail",
-		gateway.WriteFileCommand(ClientPath, strings.ReplaceAll(clientScript, "__ISOTTY_GATEWAY_PORT__", strconv.Itoa(gateway.VMPort)), true),
+		gateway.WriteFileCommand(ClientPath, gateway.AtPort(clientScript), true),
 		"sudo chmod 755 " + ClientPath,
 	}
 	parts = append(parts, gateway.SkillCommands(runtimecfg.AgentSkillDirs(agents), SkillName, skill)...)

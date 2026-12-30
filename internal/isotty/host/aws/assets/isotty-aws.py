@@ -9,13 +9,12 @@ the host is not reachable, credentials already fetched keep working until
 they expire.
 """
 import argparse
-import json
 import os
-import sys
-import urllib.error
-import urllib.request
 
 GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/aws'
+NAME = 'isotty-aws'
+HOST = 'the AWS credentials gateway at ' + GATEWAY
+KEEP = 'Keep your work under /workspace, retry once the host is back, and tell the human.'
 ENDPOINT_ENV = 'AWS_CONTAINER_CREDENTIALS_FULL_URI'
 # Variables through which something else would answer as an AWS identity
 # before the endpoint does.
@@ -26,22 +25,11 @@ OTHER_IDENTITIES = (
     'AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE', 'AWS_WEB_IDENTITY_TOKEN_FILE', 'AWS_ROLE_ARN',
 )
 
-UNREACHABLE = (
-    'isotty-aws: the AWS credentials gateway at {gateway} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Keep your work under /workspace, retry once the host is back, and tell the human.'
-)
+# __ISOTTY_CLIENT__
 
 
 def call(path):
-    try:
-        with urllib.request.urlopen(GATEWAY + path, timeout=60) as res:
-            return json.load(res)
-    except urllib.error.HTTPError as e:
-        # The gateway always answers errors as {"error": ...}.
-        raise SystemExit('isotty-aws: ' + json.load(e)['error'])
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(gateway=GATEWAY, reason=e.reason))
+    return ask('GET', GATEWAY + path)
 
 
 def cmd_status(args):
@@ -78,4 +66,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)

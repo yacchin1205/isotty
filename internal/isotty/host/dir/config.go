@@ -7,14 +7,12 @@ package dir
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
-	"sigs.k8s.io/yaml"
 )
 
 // Name is the file name under .isotty/ and the pin kind.
@@ -83,7 +81,6 @@ func (c ProjectConfig) Find(name string) (Dir, bool) {
 func (c *ProjectConfig) Put(d Dir) {
 	c.Delete(d.Name)
 	c.Dirs = append(c.Dirs, d)
-	slices.SortFunc(c.Dirs, func(a, b Dir) int { return strings.Compare(a.Name, b.Name) })
 }
 
 // Delete reports whether the name was listed.
@@ -93,7 +90,7 @@ func (c *ProjectConfig) Delete(name string) bool {
 	return len(c.Dirs) != before
 }
 
-func (c ProjectConfig) summary() string {
+func (c ProjectConfig) Summary() string {
 	parts := make([]string, len(c.Dirs))
 	for i, d := range c.Dirs {
 		parts[i] = d.Name + "=" + d.Path
@@ -104,107 +101,15 @@ func (c ProjectConfig) summary() string {
 	return strings.Join(parts, ", ")
 }
 
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", Name+".yaml")
+// File is the project's setting of this kind and its pin.
+var File = pin.File[ProjectConfig]{
+	Kind:  pin.Kind{Name: Name, Title: "directories of the host", Accept: "`isotty host dir add` or `remove`"},
+	Check: ProjectConfig.validate,
 }
 
-// LoadProjectConfig reports enabled=false when the project names no directory.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	if err := cfg.validate(); err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
+// Canonical puts the directories in the order of their names.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	return ProjectConfig{Dirs: slices.SortedFunc(slices.Values(c.Dirs), func(a, b Dir) int { return strings.Compare(a.Name, b.Name) })}
 }
 
-// VerifyPinned returns the synced config only when it matches the host pin.
-func VerifyPinned(homeDir, projectHash string, synced ProjectConfig) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	ok, err := pin.Load(homeDir, projectHash, Name, &pinned)
-	if err != nil {
-		return ProjectConfig{}, err
-	}
-	if !ok {
-		return ProjectConfig{}, errors.New("directories are named in .isotty/dir.yaml but not pinned on this host; run `isotty host dir add` here for each to accept it")
-	}
-	// Field by field: a path is free text, and one that holds what the
-	// summary puts between two directories would read as both.
-	byName := func(dirs []Dir) []Dir {
-		return slices.SortedFunc(slices.Values(dirs), func(a, b Dir) int { return strings.Compare(a.Name, b.Name) })
-	}
-	if !slices.Equal(byName(pinned.Dirs), byName(synced.Dirs)) {
-		return ProjectConfig{}, fmt.Errorf(
-			".isotty/dir.yaml (%s) differs from the directories pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Review it, then run `isotty host dir add` or `remove` to accept the change",
-			synced.summary(), pinned.summary(),
-		)
-	}
-	return synced, nil
-}
-
-// LoadPinned returns the synced project config once it has been checked
-// against the pin, or nil when the project names no directory.
-func LoadPinned(projectPath, projectHash, homeDir string) (*ProjectConfig, error) {
-	synced, enabled, err := LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
-
-// LoadPin returns what this host has accepted so far, which add and remove
-// build on; the synced file may have been edited in the VM.
-func LoadPin(homeDir, projectHash string) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	if _, err := pin.Load(homeDir, projectHash, Name, &pinned); err != nil {
-		return ProjectConfig{}, err
-	}
-	return pinned, nil
-}
-
-func PinPath(homeDir, projectHash string) string {
-	return pin.Path(homeDir, projectHash, Name)
-}
-
-// Save writes the synced file and the pin together; an empty list is no
-// config at all.
-func Save(projectPath, projectHash, homeDir string, cfg ProjectConfig) error {
-	if len(cfg.Dirs) == 0 {
-		if err := os.Remove(ProjectConfigPath(projectPath)); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove %s: %w", ProjectConfigPath(projectPath), err)
-		}
-		return pin.Remove(homeDir, projectHash, Name)
-	}
-	if err := cfg.validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal dir config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create %s: %w", filepath.Dir(path), err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return err
-	}
-	return pin.Save(homeDir, projectHash, Name, cfg)
-}
+func (c ProjectConfig) Empty() bool { return len(c.Dirs) == 0 }

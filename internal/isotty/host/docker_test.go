@@ -27,7 +27,7 @@ func TestDockerPinsARepositoryForPullingOrPushing(t *testing.T) {
 	if out, err := run("add", "--repo", "registry.example.org/team/base"); err != nil {
 		t.Fatalf("add: %v\n%s", err, out)
 	}
-	cfg, err := docker.Kind.LoadPinned(project, "abc", home)
+	cfg, err := docker.Kind.File().LoadPinned(project, "abc", home)
 	if err != nil || cfg == nil || cfg.Repos["registry.example.org/team/base"] != docker.AccessRead {
 		t.Fatalf("pinned config = %+v, %v", cfg, err)
 	}
@@ -37,7 +37,7 @@ func TestDockerPinsARepositoryForPullingOrPushing(t *testing.T) {
 	if out, err := run("add", "--repo", "registry.example.org/team/app", "--allow", "write"); err != nil {
 		t.Fatalf("add for pushing: %v\n%s", err, out)
 	}
-	cfg, err = docker.Kind.LoadPinned(project, "abc", home)
+	cfg, err = docker.Kind.File().LoadPinned(project, "abc", home)
 	if err != nil || cfg == nil || cfg.Repos["registry.example.org/team/app"] != docker.AccessWrite || cfg.Repos["registry.example.org/team/base"] != docker.AccessRead {
 		t.Fatalf("pinned config = %+v, %v", cfg, err)
 	}
@@ -52,10 +52,19 @@ func TestDockerPinsARepositoryForPullingOrPushing(t *testing.T) {
 			t.Fatalf("%v was accepted:\n%s", args, out)
 		}
 	}
-	if out, err := run("remove", "--repo", "registry.example.org/team/base", "--repo", "registry.example.org/team/app"); err != nil || !strings.Contains(out, "No repository is pinned") {
+	// A removal that names a repository that is not pinned removes none,
+	// and says of none that it was removed.
+	out, err := run("remove", "--repo", "registry.example.org/team/base", "--repo", "registry.example.org/team/none")
+	if err == nil || !strings.Contains(err.Error(), "team/none is not pinned") || strings.Contains(out, "Removed") {
+		t.Fatalf("remove with one not pinned: %v\n%s", err, out)
+	}
+	if cfg, err := docker.Kind.File().LoadPinned(project, "abc", home); err != nil || cfg == nil || len(cfg.Repos) != 2 {
+		t.Fatalf("after a refused remove: %+v, %v", cfg, err)
+	}
+	if out, err := run("remove", "--repo", "registry.example.org/team/base", "--repo", "registry.example.org/team/app"); err != nil || !strings.Contains(out, "No repository is pinned") || !strings.Contains(out, "Run `isotty up` for the change to take effect.") {
 		t.Fatalf("remove: %v\n%s", err, out)
 	}
-	if cfg, err := docker.Kind.LoadPinned(project, "abc", home); err != nil || cfg != nil {
+	if cfg, err := docker.Kind.File().LoadPinned(project, "abc", home); err != nil || cfg != nil {
 		t.Fatalf("after remove: %+v, %v", cfg, err)
 	}
 }
@@ -79,7 +88,7 @@ func TestDockerRefusesARepositoryWhoseRegistryIsOutOfReach(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "is not reachable from this host") {
 		t.Fatalf("add with the registry gone = %v, want it refused as out of reach", err)
 	}
-	cfg, err := docker.Kind.LoadPinned(project, "abc", home)
+	cfg, err := docker.Kind.File().LoadPinned(project, "abc", home)
 	if err != nil || cfg == nil || len(cfg.Repos) != 1 {
 		t.Fatalf("pinned config = %+v, %v, want only the repository that was reachable", cfg, err)
 	}

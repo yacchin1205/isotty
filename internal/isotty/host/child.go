@@ -9,27 +9,8 @@ import (
 	"strings"
 
 	"github.com/yazawa/isotty/internal/isotty/host/child"
-	"github.com/yazawa/isotty/internal/isotty/host/pin"
 	vmcfg "github.com/yazawa/isotty/internal/isotty/vm"
 )
-
-// LoadChildProjectConfig returns the synced project config once it has
-// been checked against the pin this host recorded at `isotty host children
-// enable`, or nil when the project allows no children.
-func LoadChildProjectConfig(projectPath, projectHash, homeDir string) (*child.ProjectConfig, error) {
-	synced, enabled, err := child.LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := child.VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
 
 func runChildren(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
@@ -100,10 +81,7 @@ func runChildrenEnable(projectPath, projectHash, homeDir string, args []string, 
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	if err := child.SaveProjectConfig(projectPath, cfg); err != nil {
-		return err
-	}
-	if err := pin.Save(homeDir, projectHash, child.PinKind, cfg); err != nil {
+	if err := child.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "Enabled child VMs for this project: %s\n", cfg.Summary())
@@ -120,13 +98,11 @@ func runChildrenDisable(projectPath, projectHash, homeDir string, args []string,
 	if fs.NArg() != 0 {
 		return errors.New("host children disable does not accept arguments")
 	}
-	if err := child.RemoveProjectConfig(projectPath); err != nil {
-		return err
-	}
-	if err := pin.Remove(homeDir, projectHash, child.PinKind); err != nil {
+	if err := child.File.Disable(projectPath, projectHash, homeDir); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "Disabled child VMs for this project. Children that exist stay until `isotty stop` or `down`.")
+	fmt.Fprintln(stdout, takesEffect)
 	return nil
 }
 
@@ -139,7 +115,7 @@ func runChildrenShow(projectPath, projectHash, homeDir string, args []string, st
 	if fs.NArg() != 0 {
 		return errors.New("host children show does not accept arguments")
 	}
-	cfg, err := LoadChildProjectConfig(projectPath, projectHash, homeDir)
+	cfg, err := child.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}
@@ -148,6 +124,6 @@ func runChildrenShow(projectPath, projectHash, homeDir string, args []string, st
 		return nil
 	}
 	fmt.Fprintf(stdout, "max: %d\nmachine_types: %s\nmax_boot_disk_size: %s\nexpose: %s\n", cfg.Max, strings.Join(cfg.MachineTypes, ", "), cfg.MaxBootDiskSize, (*ports)(&cfg.Expose).String())
-	fmt.Fprintf(stdout, "pinned: %s\n", pin.Path(homeDir, projectHash, child.PinKind))
+	fmt.Fprintf(stdout, "pinned: %s\n", child.File.PinPath(homeDir, projectHash))
 	return nil
 }

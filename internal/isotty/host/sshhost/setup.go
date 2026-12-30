@@ -7,7 +7,6 @@ import (
 	_ "embed"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 
@@ -38,11 +37,11 @@ const (
 func SetupCommand(agents []string) string {
 	parts := []string{
 		"set -euo pipefail",
-		gateway.WriteFileCommand(ClientPath, render(clientScript), true),
+		gateway.WriteFileCommand(ClientPath, gateway.AtPort(clientScript), true),
 		"sudo chmod 755 " + ClientPath,
 	}
 	parts = append(parts, gateway.KeepaliveCommands()...)
-	parts = append(parts, gateway.SkillCommands(runtimecfg.AgentSkillDirs(agents), SkillName, render(skill))...)
+	parts = append(parts, gateway.SkillCommands(runtimecfg.AgentSkillDirs(agents), SkillName, gateway.AtPort(skill))...)
 	parts = append(parts,
 		`tmp=$(mktemp -d)`,
 		`tar -xzf - -C "$tmp"`,
@@ -53,10 +52,6 @@ func SetupCommand(agents []string) string {
 		`rm -rf "$tmp"`,
 	)
 	return strings.Join(parts, " && ")
-}
-
-func render(template string) string {
-	return strings.ReplaceAll(template, "__ISOTTY_GATEWAY_PORT__", strconv.Itoa(gateway.VMPort))
 }
 
 // SetupInput is the archive SetupCommand reads: each machine's private key

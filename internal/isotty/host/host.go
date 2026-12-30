@@ -71,17 +71,10 @@ func Run(projectPath, projectHash, homeDir string, args []string, stdout, stderr
 // add`, with the project's author name, or nil when the project does not
 // use ep_weave.
 func LoadEpweaveProjectConfig(projectPath, projectHash, homeDir string) (*epweave.ProjectConfig, error) {
-	synced, enabled, err := epweave.LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := epweave.VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
+	cfg, err := epweave.File.LoadPinned(projectPath, projectHash, homeDir)
+	if err != nil || cfg == nil {
 		return nil, err
 	}
 	cfg.Author = epweave.AuthorName(projectPath)
-	return &cfg, nil
+	return cfg, nil
 }

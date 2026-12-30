@@ -11,24 +11,6 @@ import (
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
 
-// LoadGoogleProjectConfig returns the synced project config once it has
-// been checked against the pin this host recorded at `isotty host google
-// enable`, or nil when the project has not enabled Google.
-func LoadGoogleProjectConfig(projectPath, projectHash, homeDir string) (*google.ProjectConfig, error) {
-	synced, enabled, err := google.LoadProjectConfig(projectPath)
-	if err != nil {
-		return nil, err
-	}
-	if !enabled {
-		return nil, nil
-	}
-	cfg, err := google.VerifyPinned(homeDir, projectHash, synced)
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
-}
-
 func runGoogle(projectPath, projectHash, homeDir string, args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		return errors.New("host google requires a subcommand: enable, disable, or show")
@@ -78,9 +60,6 @@ alone changes the scopes.
 `+googleGuide)
 	}
 	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
 		return err
 	}
 	if fs.NArg() != 0 {
@@ -122,10 +101,7 @@ alone changes the scopes.
 		fmt.Fprint(stderr, googleGuide)
 		return fmt.Errorf("no token could be issued as %s, so nothing was pinned: %w", cfg.ServiceAccount, err)
 	}
-	if err := google.SaveProjectConfig(projectPath, cfg); err != nil {
-		return err
-	}
-	if err := pin.Save(homeDir, projectHash, google.PinKind, cfg); err != nil {
+	if err := google.File.Save(projectPath, projectHash, homeDir, cfg); err != nil {
 		return err
 	}
 	fmt.Fprintf(stdout, "Enabled Google for this project as %s (%s)\n", cfg.ServiceAccount, cfg.Credential)
@@ -168,13 +144,11 @@ func runGoogleDisable(projectPath, projectHash, homeDir string, args []string, s
 	if fs.NArg() != 0 {
 		return errors.New("host google disable does not accept arguments")
 	}
-	if err := google.RemoveProjectConfig(projectPath); err != nil {
-		return err
-	}
-	if err := pin.Remove(homeDir, projectHash, google.PinKind); err != nil {
+	if err := google.File.Disable(projectPath, projectHash, homeDir); err != nil {
 		return err
 	}
 	fmt.Fprintln(stdout, "Disabled Google for this project. The imported key stays under ~/.isotty/google/.")
+	fmt.Fprintln(stdout, takesEffect)
 	return nil
 }
 
@@ -187,7 +161,7 @@ func runGoogleShow(projectPath, projectHash, homeDir string, args []string, stdo
 	if fs.NArg() != 0 {
 		return errors.New("host google show does not accept arguments")
 	}
-	cfg, err := LoadGoogleProjectConfig(projectPath, projectHash, homeDir)
+	cfg, err := google.File.LoadPinned(projectPath, projectHash, homeDir)
 	if err != nil {
 		return err
 	}
@@ -198,7 +172,7 @@ func runGoogleShow(projectPath, projectHash, homeDir string, args []string, stdo
 	fmt.Fprintf(stdout, "service_account: %s\n", cfg.ServiceAccount)
 	fmt.Fprintf(stdout, "credential: %s\n", cfg.CredentialKind())
 	fmt.Fprintf(stdout, "scopes: %s\n", strings.Join(cfg.Scopes, ", "))
-	fmt.Fprintf(stdout, "pinned: %s\n", pin.Path(homeDir, projectHash, google.PinKind))
+	fmt.Fprintf(stdout, "pinned: %s\n", google.File.PinPath(homeDir, projectHash))
 	if cfg.CredentialKind() == google.CredentialKey {
 		if _, err := google.LoadKey(homeDir, cfg.ServiceAccount); err != nil {
 			return err

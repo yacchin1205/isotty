@@ -1,6 +1,8 @@
 package epweave
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -30,19 +32,40 @@ type ProjectConfig struct {
 	Author string `json:"-"`
 }
 
-// legacyProjectConfig is the file before a project could have several
-// prefixes; it is read as the one prefix.
-type legacyProjectConfig struct {
-	Prefix   string   `json:"prefix"`
-	Prefixes []string `json:"prefixes"`
+// UnmarshalJSON also reads the file before a project could have several
+// prefixes, the synced one and its pin alike, as the one prefix.
+func (c *ProjectConfig) UnmarshalJSON(data []byte) error {
+	var file struct {
+		Prefix   string   `json:"prefix"`
+		Prefixes []string `json:"prefixes"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&file); err != nil {
+		return err
+	}
+	if file.Prefix != "" {
+		if len(file.Prefixes) > 0 {
+			return errors.New("prefix and prefixes are both set; prefixes is the current form")
+		}
+		file.Prefixes = []string{file.Prefix}
+	}
+	c.Prefixes = file.Prefixes
+	return nil
+}
+
+// Canonical puts the prefixes in order.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	c.Prefixes = slices.Sorted(slices.Values(c.Prefixes))
+	return c
+}
+
+func (c ProjectConfig) Summary() string {
+	return "prefixes " + strings.Join(c.Prefixes, ", ")
 }
 
 func HostConfigPath(homeDir string) string {
 	return filepath.Join(homeDir, "epweave.yaml")
-}
-
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", "epweave.yaml")
 }
 
 func LoadHostConfig(homeDir string) (HostConfig, error) {
@@ -67,41 +90,6 @@ func LoadHostConfig(homeDir string) (HostConfig, error) {
 	return cfg, nil
 }
 
-// LoadProjectConfig reports enabled=false when the project has no ep_weave config.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
-	}
-	cfg, err := ParseProjectConfig(data)
-	if err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func ParseProjectConfig(data []byte) (ProjectConfig, error) {
-	var file legacyProjectConfig
-	if err := yaml.UnmarshalStrict(data, &file); err != nil {
-		return ProjectConfig{}, err
-	}
-	cfg := ProjectConfig{Prefixes: file.Prefixes}
-	if file.Prefix != "" {
-		if len(file.Prefixes) > 0 {
-			return ProjectConfig{}, errors.New("prefix and prefixes are both set; prefixes is the current form")
-		}
-		cfg.Prefixes = []string{file.Prefix}
-	}
-	if err := cfg.Validate(); err != nil {
-		return ProjectConfig{}, err
-	}
-	return cfg, nil
-}
-
 // Validate requires at least one prefix, each valid and listed once.
 func (c ProjectConfig) Validate() error {
 	if len(c.Prefixes) == 0 {
@@ -118,32 +106,6 @@ func (c ProjectConfig) Validate() error {
 	return nil
 }
 
-func SaveProjectConfig(projectPath string, cfg ProjectConfig) error {
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal epweave config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create epweave config directory: %w", err)
-	}
-	return os.WriteFile(path, data, 0o644)
-}
-
-func RemoveProjectConfig(projectPath string) error {
-	path := ProjectConfigPath(projectPath)
-	if err := os.Remove(path); err != nil {
-		if os.IsNotExist(err) {
-			return fmt.Errorf("ep_weave is not enabled for this project (%s does not exist)", path)
-		}
-		return fmt.Errorf("remove %s: %w", path, err)
-	}
-	return nil
-}
-
 // TitlePrefixes are the prefixes a title written from the VM must carry one
 // of.
 func (c ProjectConfig) TitlePrefixes() []string {
@@ -152,15 +114,6 @@ func (c ProjectConfig) TitlePrefixes() []string {
 		out[i] = prefix + "/"
 	}
 	return out
-}
-
-// SamePrefixes tells whether two configs allow the same prefixes, in any
-// order.
-func (c ProjectConfig) SamePrefixes(other ProjectConfig) bool {
-	a, b := slices.Clone(c.Prefixes), slices.Clone(other.Prefixes)
-	slices.Sort(a)
-	slices.Sort(b)
-	return slices.Equal(a, b)
 }
 
 // AuthorName is the Etherpad name of a project's writes: its directory's

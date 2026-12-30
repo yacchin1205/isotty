@@ -79,23 +79,23 @@ func loadHostConfig(projectPath string, state State, homeDir string) hostConfig 
 		return err
 	})
 	load("GitHub", func() (err error) {
-		cfg.github, err = github.Kind.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		cfg.github, err = github.Kind.File().LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("GitLab", func() (err error) {
-		cfg.gitlab, err = gitlab.Kind.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		cfg.gitlab, err = gitlab.Kind.File().LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("Bitbucket", func() (err error) {
-		cfg.bitbucket, err = bitbucket.Kind.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		cfg.bitbucket, err = bitbucket.Kind.File().LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("Redmine", func() (err error) {
-		cfg.redmine, err = redmine.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		cfg.redmine, err = redmine.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("Gmail", func() (err error) {
-		pinned, err := gmail.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		pinned, err := gmail.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		if err != nil || pinned == nil {
 			return err
 		}
@@ -109,39 +109,39 @@ func loadHostConfig(projectPath string, state State, homeDir string) hostConfig 
 		return nil
 	})
 	load("Directories", func() (err error) {
-		cfg.dir, err = dir.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		cfg.dir, err = dir.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("App Store Connect", func() (err error) {
-		cfg.appstore, err = appstore.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		cfg.appstore, err = appstore.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("Docker", func() (err error) {
-		cfg.docker, err = docker.Kind.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		cfg.docker, err = docker.Kind.File().LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("Google", func() (err error) {
-		cfg.google, err = host.LoadGoogleProjectConfig(projectPath, state.ProjectHash, homeDir)
+		cfg.google, err = google.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("AWS", func() (err error) {
-		cfg.aws, err = host.LoadAWSProjectConfig(projectPath, state.ProjectHash, homeDir)
+		cfg.aws, err = aws.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("Apps Script", func() (err error) {
-		cfg.gas, err = host.LoadGASProjectConfig(projectPath, state.ProjectHash, homeDir)
+		cfg.gas, err = gas.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("DNS", func() (err error) {
-		cfg.dns, err = host.LoadDNSProjectConfig(projectPath, state.ProjectHash, homeDir)
+		cfg.dns, err = dns.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("child VMs", func() (err error) {
-		cfg.child, err = host.LoadChildProjectConfig(projectPath, state.ProjectHash, homeDir)
+		cfg.child, err = child.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("Xcode", func() (err error) {
-		cfg.xcode, err = host.LoadXcodeProjectConfig(projectPath, state.ProjectHash, homeDir)
+		cfg.xcode, err = xcode.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		if err == nil && cfg.xcode != nil {
 			if err = xcode.Available(); err != nil {
 				cfg.xcode = nil
@@ -150,11 +150,11 @@ func loadHostConfig(projectPath string, state State, homeDir string) hostConfig 
 		return err
 	})
 	load("SSH hosts", func() (err error) {
-		cfg.ssh, err = host.LoadSSHProjectConfig(projectPath, state.ProjectHash, homeDir)
+		cfg.ssh, err = sshhost.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		return err
 	})
 	load("browser", func() (err error) {
-		cfg.browser, err = browser.LoadPinned(projectPath, state.ProjectHash, homeDir)
+		cfg.browser, err = browser.File.LoadPinned(projectPath, state.ProjectHash, homeDir)
 		if err == nil && cfg.browser != nil {
 			if _, err = browser.FindChrome(); err != nil {
 				cfg.browser = nil

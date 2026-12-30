@@ -14,7 +14,7 @@ theirs.
 isotty-notes status
 isotty-notes search 'hash:"#worklog"'
 isotty-notes read '<title>' [--html]
-isotty-notes create '__ISOTTY_EPWEAVE_PREFIX__<topic>' --tags '#isotty #decision' < memo.md
+isotty-notes create '<prefix><topic>' --tags '#isotty #decision' < memo.md
 isotty-notes changes '<title>' --since <rev> [--html]
 ```
 
@@ -105,9 +105,10 @@ with a link is enough.
 
 ## Conventions in this ep_weave
 
-- Titles are hierarchical with `/`: `__ISOTTY_EPWEAVE_PREFIX__<topic>` for
-  records, `__ISOTTY_EPWEAVE_PREFIX__worklog-YYYY-MM-DD` for logs. Write
-  titles and notes in the language the humans around you use.
+- Titles are hierarchical with `/`: `<prefix><topic>` for records,
+  `<prefix>worklog-YYYY-MM-DD` for logs, where `<prefix>` is one of
+  __ISOTTY_EPWEAVE_PREFIXES__. Write titles and notes in the language the
+  humans around you use.
 - Hashtags go on the last line (`--tags`). Do not put `#word` in titles or
   body text except for intended hashtags: ep_weave indexes every `#word`, so
   write "PR 64", not "#64".

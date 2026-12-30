@@ -6,7 +6,6 @@ package sshhost
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -14,7 +13,6 @@ import (
 	"strings"
 
 	"golang.org/x/crypto/ssh"
-	"sigs.k8s.io/yaml"
 
 	"github.com/yazawa/isotty/internal/isotty/host/pin"
 )
@@ -35,94 +33,14 @@ type ProjectConfig struct {
 	Hosts map[string]Host `json:"hosts"`
 }
 
-func ProjectConfigPath(projectPath string) string {
-	return filepath.Join(projectPath, ".isotty", "ssh.yaml")
-}
-
-// LoadProjectConfig reports enabled=false when the project names no machine.
-func LoadProjectConfig(projectPath string) (ProjectConfig, bool, error) {
-	path := ProjectConfigPath(projectPath)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return ProjectConfig{}, false, nil
-		}
-		return ProjectConfig{}, false, fmt.Errorf("read %s: %w", path, err)
+// Canonical puts the host keys of each machine in order.
+func (c ProjectConfig) Canonical() ProjectConfig {
+	hosts := make(map[string]Host, len(c.Hosts))
+	for name, h := range c.Hosts {
+		h.HostKeys = slices.Sorted(slices.Values(h.HostKeys))
+		hosts[name] = h
 	}
-	cfg, err := ParseProjectConfig(data)
-	if err != nil {
-		return ProjectConfig{}, false, fmt.Errorf("parse %s: %w", path, err)
-	}
-	return cfg, true, nil
-}
-
-func ParseProjectConfig(data []byte) (ProjectConfig, error) {
-	var cfg ProjectConfig
-	if err := yaml.UnmarshalStrict(data, &cfg); err != nil {
-		return ProjectConfig{}, err
-	}
-	if err := cfg.Validate(); err != nil {
-		return ProjectConfig{}, err
-	}
-	return cfg, nil
-}
-
-// Save writes the synced file and the pin together; no machine is no
-// config at all.
-func Save(projectPath, projectHash, homeDir string, cfg ProjectConfig) error {
-	if len(cfg.Hosts) == 0 {
-		if err := os.Remove(ProjectConfigPath(projectPath)); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("remove %s: %w", ProjectConfigPath(projectPath), err)
-		}
-		return pin.Remove(homeDir, projectHash, PinKind)
-	}
-	if err := cfg.Validate(); err != nil {
-		return err
-	}
-	data, err := yaml.Marshal(cfg)
-	if err != nil {
-		return fmt.Errorf("marshal ssh config: %w", err)
-	}
-	path := ProjectConfigPath(projectPath)
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("create ssh config directory: %w", err)
-	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
-		return err
-	}
-	return pin.Save(homeDir, projectHash, PinKind, cfg)
-}
-
-// LoadPin returns what this host has accepted so far. add and remove build
-// on the pin, not on the synced file, which the VM may have edited.
-func LoadPin(homeDir, projectHash string) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	if _, err := pin.Load(homeDir, projectHash, PinKind, &pinned); err != nil {
-		return ProjectConfig{}, err
-	}
-	if pinned.Hosts == nil {
-		pinned.Hosts = map[string]Host{}
-	}
-	return pinned, nil
-}
-
-// VerifyPinned returns the synced config only when it matches the host pin.
-func VerifyPinned(homeDir, projectHash string, synced ProjectConfig) (ProjectConfig, error) {
-	var pinned ProjectConfig
-	ok, err := pin.Load(homeDir, projectHash, PinKind, &pinned)
-	if err != nil {
-		return ProjectConfig{}, err
-	}
-	if !ok {
-		return ProjectConfig{}, errors.New("SSH hosts are configured in .isotty/ssh.yaml but not pinned on this host; run `isotty host ssh add` here to accept them")
-	}
-	if !pinned.equal(synced) {
-		return ProjectConfig{}, fmt.Errorf(
-			".isotty/ssh.yaml (%s) differs from what is pinned on this host (%s); the file is synced from the VM, so something in the VM may have edited it. Remove the machines that should not be there with `isotty host ssh remove`, or add them again, to pin the file anew",
-			synced.Summary(), pinned.Summary(),
-		)
-	}
-	return synced, nil
+	return ProjectConfig{Hosts: hosts}
 }
 
 var (
@@ -170,6 +88,22 @@ func (h Host) Validate() error {
 	return nil
 }
 
+// File is the project's setting of this kind and its pin.
+var File = pin.File[ProjectConfig]{
+	Kind:  pin.Kind{Name: PinKind, Title: "SSH hosts", Accept: "`isotty host ssh add` or `remove`"},
+	Check: ProjectConfig.Validate,
+}
+
+func (c ProjectConfig) Empty() bool { return len(c.Hosts) == 0 }
+
+// Put names the machine, or says it anew.
+func (c *ProjectConfig) Put(name string, h Host) {
+	if c.Hosts == nil {
+		c.Hosts = map[string]Host{}
+	}
+	c.Hosts[name] = h
+}
+
 func (c ProjectConfig) Validate() error {
 	if len(c.Hosts) == 0 {
 		return errors.New("hosts must name at least one machine")
@@ -213,19 +147,6 @@ func (c ProjectConfig) Names() []string {
 	}
 	sort.Strings(names)
 	return names
-}
-
-func (c ProjectConfig) equal(other ProjectConfig) bool {
-	if len(c.Hosts) != len(other.Hosts) {
-		return false
-	}
-	for name, h := range c.Hosts {
-		o, ok := other.Hosts[name]
-		if !ok || h.Host != o.Host || h.Port != o.Port || h.User != o.User || !slices.Equal(h.HostKeys, o.HostKeys) {
-			return false
-		}
-	}
-	return true
 }
 
 // Summary names each machine with the account and the address.

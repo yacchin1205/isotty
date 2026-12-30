@@ -8,7 +8,7 @@ import (
 )
 
 func TestParseProjectConfig(t *testing.T) {
-	cfg, err := Kind.ParseProjectConfig([]byte("repos:\n  my-team/app: write\n  Other-Team/lib: read\n"))
+	cfg, err := Kind.File().Parse([]byte("repos:\n  my-team/app: write\n  Other-Team/lib: read\n"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -16,7 +16,7 @@ func TestParseProjectConfig(t *testing.T) {
 		t.Fatalf("Access(other-team/LIB) = %q, %v", access, ok)
 	}
 	for _, bad := range []string{"repos:\n  app: write\n", "repos:\n  team/app/extra: read\n", "repos:\n  team/app: owner\n", "repos: {}\n"} {
-		if _, err := Kind.ParseProjectConfig([]byte(bad)); err == nil {
+		if _, err := Kind.File().Parse([]byte(bad)); err == nil {
 			t.Fatalf("parsed %q", bad)
 		}
 	}

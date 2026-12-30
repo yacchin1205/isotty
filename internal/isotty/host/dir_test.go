@@ -36,7 +36,7 @@ func TestDirNamesDirectoriesOfTheHost(t *testing.T) {
 	}
 	approved := func() string {
 		t.Helper()
-		cfg, err := dir.LoadPinned(project, "p", home)
+		cfg, err := dir.File.LoadPinned(project, "p", home)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -90,7 +90,7 @@ func TestDirNamesDirectoriesOfTheHost(t *testing.T) {
 	if err := run("remove", "other"); err == nil {
 		t.Fatal("removed a name that is not there")
 	}
-	if _, err := os.Stat(dir.ProjectConfigPath(project)); !os.IsNotExist(err) {
+	if _, err := os.Stat(dir.File.Path(project)); !os.IsNotExist(err) {
 		t.Fatalf("the project file is still there: %v", err)
 	}
 	if err := run("show"); err != nil || !strings.Contains(out.String(), "No directory is named") {
@@ -103,7 +103,7 @@ func TestDirNamesDirectoriesOfTheHost(t *testing.T) {
 func TestDirDoesNotHeedAnApprovalOfEveryDirectory(t *testing.T) {
 	project, home, notes := t.TempDir(), t.TempDir(), t.TempDir()
 	old := "approve: true\ndirs:\n- name: notes\n  path: " + notes + "\n"
-	for _, path := range []string{dir.ProjectConfigPath(project), dir.PinPath(home, "p")} {
+	for _, path := range []string{dir.File.Path(project), dir.File.PinPath(home, "p")} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -111,7 +111,7 @@ func TestDirDoesNotHeedAnApprovalOfEveryDirectory(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cfg, err := dir.LoadPinned(project, "p", home)
+	cfg, err := dir.File.LoadPinned(project, "p", home)
 	if err != nil || len(cfg.Dirs) != 1 || cfg.Dirs[0].Approve {
 		t.Fatalf("pinned = %+v, %v", cfg, err)
 	}
@@ -119,7 +119,7 @@ func TestDirDoesNotHeedAnApprovalOfEveryDirectory(t *testing.T) {
 	if err := Run(project, "p", home, []string{"dir", "add", "notes", notes, "--approve"}, &out, &errOut); err != nil {
 		t.Fatal(err)
 	}
-	if data, err := os.ReadFile(dir.ProjectConfigPath(project)); err != nil || string(data) != "dirs:\n- approve: true\n  name: notes\n  path: "+notes+"\n" {
+	if data, err := os.ReadFile(dir.File.Path(project)); err != nil || string(data) != "dirs:\n- approve: true\n  name: notes\n  path: "+notes+"\n" {
 		t.Fatalf("saved: %q, %v", data, err)
 	}
 }

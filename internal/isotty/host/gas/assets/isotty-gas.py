@@ -8,35 +8,26 @@ credential never enters this VM.
 import argparse
 import json
 import sys
-import urllib.error
-import urllib.request
 
 GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/gas'
 # Apps Script lets one run last six minutes; the gateway waits seven.
 RUN_TIMEOUT = 7 * 60 + 30
+NAME = 'isotty-gas'
+HOST = 'the Apps Script gateway at ' + GATEWAY
+KEEP = 'Keep your work under /workspace, retry once the host is back, and tell the human.'
 
-UNREACHABLE = (
-    'isotty-gas: the Apps Script gateway at {gateway} is not reachable ({reason}). '
-    'The host is asleep or offline, or its isotty daemon is not running; nothing is queued. '
-    'Keep your work under /workspace, retry once the host is back, and tell the human.'
-)
+# __ISOTTY_CLIENT__
+
+
+def api_refusal(code, payload):
+    """The Apps Script API's refusal, which the gateway relays as it is."""
+    error = payload.get('error')
+    if isinstance(error, dict):
+        return f"the Apps Script API answered {code}: {error['message']}"
 
 
 def call(method, path, body=None, timeout=60):
-    data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(GATEWAY + path, data=data, method=method, headers={'Content-Type': 'application/json'})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as res:
-            return json.load(res)
-    except urllib.error.HTTPError as e:
-        error = json.load(e)['error']
-        if isinstance(error, str):
-            # The gateway's own refusal.
-            raise SystemExit('isotty-gas: ' + error)
-        # The Apps Script API's refusal, relayed as is.
-        raise SystemExit(f"isotty-gas: the Apps Script API answered {e.code}: {error['message']}")
-    except urllib.error.URLError as e:
-        raise SystemExit(UNREACHABLE.format(gateway=GATEWAY, reason=e.reason))
+    return ask(method, GATEWAY + path, body=body, timeout=timeout, describe=api_refusal)
 
 
 def cmd_status(args):
@@ -84,4 +75,4 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    run_main(main)
