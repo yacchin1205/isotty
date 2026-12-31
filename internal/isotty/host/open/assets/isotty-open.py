@@ -10,7 +10,8 @@ gateway is there while the host is reachable. Exit status and stderr carry the
 reason when nothing opened.
 
 The comments come back through the sync, as .isotty/reviews/<path>.jsonl
-under the workspace; `isotty-open reviews` reads them.
+under the workspace, and what the human wrote on a file by hand as pictures
+under .isotty/handwriting/<path>/; `isotty-open reviews` lists both.
 """
 import glob
 import hashlib
@@ -25,6 +26,7 @@ HOST = 'the opener at ' + GATEWAY + '/open'
 KEEP = 'Give the URL or path to the human instead.'
 
 REVIEWS = os.path.join('.isotty', 'reviews')
+HANDWRITING = os.path.join('.isotty', 'handwriting')
 
 # __ISOTTY_CLIENT__
 
@@ -89,53 +91,69 @@ def where(anchor):
     return 'whole file'
 
 
+def kept(root, rel):
+    """What the host keeps of one file under root, one a line."""
+    try:
+        with open(os.path.join(root, rel + '.jsonl'), encoding='utf-8') as f:
+            return [json.loads(line) for line in f if line.strip()]
+    except FileNotFoundError:
+        return []
+
+
 def cmd_reviews(args):
     show_all = '--all' in args
     paths = [a for a in args if a != '--all']
     if len(paths) > 1:
         raise SystemExit('usage: isotty-open reviews [--all] [PATH]')
     workspace = workspace_of(paths[0] if paths else os.getcwd())
-    root = os.path.join(workspace, REVIEWS)
+    roots = [os.path.join(workspace, REVIEWS), os.path.join(workspace, HANDWRITING)]
     if paths:
-        rel = os.path.relpath(os.path.abspath(paths[0]), workspace)
-        records = [os.path.join(root, rel + '.jsonl')]
+        rels = [os.path.relpath(os.path.abspath(paths[0]), workspace)]
     else:
-        records = sorted(glob.glob(os.path.join(root, '**', '*.jsonl'), recursive=True))
-    shown = hidden = 0
-    for record in records:
-        rel = os.path.relpath(record, root)[:-len('.jsonl')]
-        try:
-            with open(record, encoding='utf-8') as f:
-                comments = [json.loads(line) for line in f if line.strip()]
-        except FileNotFoundError:
+        # A directory may be named like a list: the pictures of a file
+        # whose own name ends so.
+        rels = sorted({
+            os.path.relpath(record, root)[:-len('.jsonl')]
+            for root in roots
+            for record in glob.glob(os.path.join(root, '**', '*.jsonl'), recursive=True)
+            if os.path.isfile(record)
+        })
+    shown = hidden = pictures = 0
+    for rel in rels:
+        comments = [c for c in kept(roots[0], rel) if show_all or not c.get('resolved')]
+        hidden += len(kept(roots[0], rel)) - len(comments)
+        written = kept(roots[1], rel)
+        if not comments and not written:
             continue
+        print(rel)
         current = file_sha256(os.path.join(workspace, rel))
-        printed_file = False
-        for comment in comments:
-            if comment.get('resolved') and not show_all:
-                hidden += 1
-                continue
-            if not printed_file:
-                print(rel)
-                printed_file = True
-            shown += 1
-            anchor = comment.get('anchor', {})
-            notes = []
-            if comment.get('resolved'):
-                notes.append('resolved')
+
+        def notes_of(one):
+            notes = ['resolved'] if one.get('resolved') else []
             if current is None:
                 notes.append('file is gone')
-            elif comment.get('file_sha256') != current:
+            elif one.get('file_sha256') != current:
                 notes.append('file changed since')
+            return '  [' + '; '.join(notes) + ']' if notes else ''
+
+        for comment in comments:
+            shown += 1
+            anchor = comment.get('anchor', {})
             head = f"  {where(anchor)}  {comment.get('at', '')}"
             if anchor.get('quote'):
                 head += '  "' + anchor['quote'] + '"'
-            if notes:
-                head += '  [' + '; '.join(notes) + ']'
-            print(head)
+            print(head + notes_of(comment))
             for line in comment.get('body', '').split('\n'):
                 print('    ' + line)
+        # What the human wrote by hand is a picture: a part of the file as
+        # they saw it, with their writing on it, to be read as an image.
+        for one in written:
+            pictures += 1
+            print(f"  written by hand  {one.get('at', '')}" + notes_of(one))
+            print('    ' + os.path.join(roots[1], rel, one['id'] + '.jpg'))
     summary = f'{shown} comment{"s" if shown != 1 else ""}'
+    if pictures:
+        summary += f'; {pictures} picture{"s" if pictures != 1 else ""} written by hand'
     if hidden:
         summary += f'; {hidden} resolved not shown (--all shows them)'
     print(summary, file=sys.stderr)

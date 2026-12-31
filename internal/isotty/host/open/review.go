@@ -109,61 +109,63 @@ func unit(values []float64) bool {
 	return true
 }
 
-// reviewsPath is the file holding the comments on rel, a real path under
-// the real project directory. The host alone makes what is on the way to
-// it, so a symlink there is the VM's, planted to have the host write
-// somewhere else; the path is refused rather than resolved, since there is
-// nowhere else the comments belong.
-func reviewsPath(project, rel string) (string, error) {
+// hostMade is the file the host keeps what the human said in, kept a slash
+// path under the project: a real path under the real project directory.
+// The host alone makes what is on the way to it, so a symlink there is the
+// VM's, planted to have the host write somewhere else; the path is refused
+// rather than resolved, since there is nowhere else what the human said
+// belongs.
+func hostMade(project, kept string) (string, error) {
 	at := project
-	steps := strings.Split(path.Join(reviewsDir, rel)+".jsonl", "/")
+	steps := strings.Split(kept, "/")
 	for i, step := range steps {
 		at = filepath.Join(at, step)
 		info, err := os.Lstat(at)
 		if errors.Is(err, fs.ErrNotExist) {
-			// What is not there yet, writeComments makes, as the host's own.
-			return filepath.Join(project, filepath.FromSlash(reviewsDir), filepath.FromSlash(rel)+".jsonl"), nil
+			// What is not there yet, the host makes, as its own.
+			return filepath.Join(project, filepath.FromSlash(kept)), nil
 		}
 		if err != nil {
 			return "", err
 		}
 		if last := i == len(steps)-1; last && !info.Mode().IsRegular() || !last && !info.Mode().IsDir() {
-			return "", fmt.Errorf("%s was not made by the host; the comments are kept only in what it made", at)
+			return "", fmt.Errorf("%s was not made by the host; what the human said is kept only in what it made", at)
 		}
 	}
 	return at, nil
 }
 
-// readComments returns the comments in the file, none when there is no file.
-func readComments(path string) ([]Comment, error) {
+// readLines returns what the file keeps, one a line, none when there is
+// no file.
+func readLines[T any](path string) ([]T, error) {
 	file, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []Comment{}, nil
+		return []T{}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
-	comments := []Comment{}
+	kept := []T{}
 	scanner := bufio.NewScanner(file)
 	scanner.Buffer(nil, 1<<20)
 	for scanner.Scan() {
 		if len(scanner.Bytes()) == 0 {
 			continue
 		}
-		var comment Comment
-		if err := json.Unmarshal(scanner.Bytes(), &comment); err != nil {
+		var one T
+		if err := json.Unmarshal(scanner.Bytes(), &one); err != nil {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
-		comments = append(comments, comment)
+		kept = append(kept, one)
 	}
-	return comments, scanner.Err()
+	return kept, scanner.Err()
 }
 
-// writeComments replaces the file with the comments, one per line, in one
+// writeLines replaces the file with what is to be kept, one a line, in one
 // step; an empty list removes the file.
-func writeComments(path string, comments []Comment) error {
-	if len(comments) == 0 {
+func writeLines[T any](path string, kept []T) error {
+	if len(kept) == 0 {
 		err := os.Remove(path)
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -177,8 +179,8 @@ func writeComments(path string, comments []Comment) error {
 	var out bytes.Buffer
 	encoder := json.NewEncoder(&out)
 	encoder.SetEscapeHTML(false)
-	for _, comment := range comments {
-		if err := encoder.Encode(comment); err != nil {
+	for _, one := range kept {
+		if err := encoder.Encode(one); err != nil {
 			return err
 		}
 	}
@@ -245,12 +247,12 @@ func (f *Files) reviews(w http.ResponseWriter, r *http.Request) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	path, err := reviewsPath(project, rel)
+	kept, err := hostMade(project, path.Join(reviewsDir, rel)+".jsonl")
 	if err != nil {
 		gateway.WriteError(w, http.StatusForbidden, err.Error())
 		return
 	}
-	comments, err := readComments(path)
+	comments, err := readLines[Comment](kept)
 	if err != nil {
 		gateway.WriteError(w, http.StatusInternalServerError, "reading the comments failed: "+err.Error())
 		return
@@ -330,7 +332,7 @@ func (f *Files) reviews(w http.ResponseWriter, r *http.Request) {
 		}
 		answer = comments[at]
 	}
-	if err := writeComments(path, comments); err != nil {
+	if err := writeLines(kept, comments); err != nil {
 		gateway.WriteError(w, http.StatusInternalServerError, "writing the comments failed: "+err.Error())
 		return
 	}

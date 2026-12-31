@@ -52,6 +52,14 @@ place is then of the file as it was. Act on the comments, say in your report wha
 you did about each, and leave marking them resolved to the human. Do not
 edit the files under `.isotty/reviews/`.
 
+The human can also write on the file by hand, on a tablet: a circle round
+a figure, an arrow, a correction. The listing has that as
+`written by hand`, with the path of a picture under
+`/workspace/.isotty/handwriting/`: a part of the file as the human saw
+it, with what they wrote on it. Read the picture as an image, find in the
+file what it shows, and act on it as on a comment. Do not edit or remove
+those files either: the human removes a picture in the viewer.
+
 When it refuses, or the host is not reachable, put the URL or the path in
 your report for the human to open. Every open is recorded in the audit log
 the human reads.
