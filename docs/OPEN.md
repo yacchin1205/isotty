@@ -46,17 +46,23 @@ instead of being shown. Served over `http`, the browser renders what it
 can and offers the rest as a download, which is the posture every URL open
 already has.
 
-What opens is the viewer, a page of the file server's own, with the file
-in it and a place for the human to comment on it (next section). The file
-is put on the page as what it is: a Markdown file converted on the host,
+What opens is the viewer, a page of the file server's own, in which the
+human reads the file and comments on it (next section). The viewer is
+[annone](https://github.com/yacchin1205/annone), a viewer made for an
+agent to show a file to a human, which isotty takes in as it is published
+and does not keep a copy of (see [The viewer's code](#the-viewers-code)).
+The page holds nothing of the file: it tells the viewer which file to
+read from the server and how to show it, and the viewer puts it on the
+page in the browser as what it is. A Markdown file is shown as a page,
 since that is what a report the agent writes most often is, with raw HTML
 in the source left out and nothing that needs a script, such as a diagram
 or formula block, rendered; an image as an image; any other text, HTML
 included, line by line as text; a Jupyter notebook as its cells with what
 they printed and drew, since a notebook is read for its outputs as much as
-for its code; a PDF page by page (see [PDF](#pdf)); what is none of
-those, a binary, is not put on the page but linked, for the browser to
-show as it can. A path a Markdown file
+for its code; a PDF page by page (see [PDF](#pdf)); a video or a sound in
+a player; what is none of those, a binary, is not shown, and is commented
+on as a whole. How a file is shown is the server's to say, by its name
+and, for a text, by what it holds. A path a Markdown file
 names leads to the neighbour under the same prefix, resolved and checked
 like any other: an image to the file itself, a link to its page. A link
 opens in a window of its own, so that the page keeps the place read and a
@@ -72,26 +78,29 @@ comments still beside it, and a change of scale keeps what was in the
 middle of the view there. A spot or an area is kept in fractions of the
 image, so a comment is on the same place at any scale.
 
-What the VM wrote is shown inert. The viewer is the server's code, so its
-own script runs, under a `Content-Security-Policy` of `default-src 'none'`
-with `script-src`, `style-src`, `img-src`, `connect-src`, `font-src`,
-`media-src` and `frame-src` set to `'self'`: it loads nothing but what
+What the VM wrote is shown inert. The viewer and the script that gives it
+the file are the server's code, so they run, under a
+`Content-Security-Policy` of `default-src 'none'` with `script-src`,
+`style-src`, `connect-src`, `font-src`, `media-src` and `frame-src` set to
+`'self'` and `img-src` to `'self' data:`: the page loads nothing but what
 this server holds and reaches no other site, and no inline script runs.
-What the VM wrote enters that page only as text nodes, as an `<img>`, as a
-frame, as the converter's output, or as PDF.js's drawing of a PDF. The file itself, under `raw/`,
+What the VM wrote enters that page only as what the viewer makes of the
+file it reads: text, an `<img>`, a player, a Markdown page made element
+by element, a notebook's cells, or PDF.js's drawing of a PDF. An image a
+notebook holds is put on the page from the file itself, as `data:`, which
+loads nothing; an HTML output, a data frame's table most often, is put in
+a frame that runs no script and is under the page's policy as well, so
+the styles such an output brings are not applied and it shows as a plain
+table. What needs a script does not run there: a widget is shown as not
+shown, and an interactive plot's HTML shows only what it holds without
+one. The file itself, under `raw/`,
 carries a policy of `sandbox`, so a script in an HTML or SVG file does not
 run and the document has no origin to read the server with, and of
 `default-src 'none'` with the same `'self'` sources;
 `X-Content-Type-Options: nosniff` keeps a file what its name says. No
 `Cross-Origin-Resource-Policy` is sent: the sandbox leaves such a page
 with an opaque origin, and the policy would count the page's own images as
-foreign. A notebook's image and HTML outputs, a data frame's table most
-often, are served on their own under `out/` the same way, an image for an
-`<img>` and HTML for a frame. The HTML keeps the server's origin, so that
-the viewer can size the frame to the table: with no script running in it,
-the origin gives it nothing to read with. What needs a script does not run
-there: a widget is shown by its text, and an interactive plot's HTML shows
-only what it holds without one. The file server listens on a loopback port
+foreign. The file server listens on a loopback port
 of its own that is not forwarded into the VM, answers only requests
 addressed to that port, and puts a random prefix in its paths; it lives as
 long as the daemon's connection to the VM. The VM cannot open that server
@@ -113,10 +122,10 @@ server's URL.
 
 Telling an agent where in a file something is wrong is tedious in words;
 in the viewer the human points at it. A line or a range of a text, a
-paragraph, heading or list item of a Markdown page (each carries the
-source lines it came from), a spot or an area of an image or of a PDF's
-page, a cell of a
-notebook, a line or a block of it or one of its outputs, or the file as a
+paragraph, heading or list item of a Markdown page (each is the source
+lines it came from), a spot or an area of an image or of a PDF's page, a
+moment of a video or a sound, in a cell of a notebook lines of its code
+or one of its outputs, by its lines where it is text, or the file as a
 whole takes a comment, which the human can later edit, mark resolved or
 delete.
 
@@ -128,8 +137,8 @@ selection copies from it is not the source.
 
 A button of a Markdown page shows its source in its place, line by line as
 a text, for a part of it to be selected and copied as Markdown, and shows
-the page again. Both are in what the server sends and carry the same
-lines, so the place read is kept and a comment made in one is marked in
+the page again. Both are made of the same file and are the same lines,
+so the place read is kept and a comment made in one is marked in
 the other. What is selected over several lines of a text, here, in a text
 file or in a notebook's code, is copied as those lines: the browser's own
 copy of a table's rows leaves the empty ones out, which in Markdown runs
@@ -142,23 +151,22 @@ The comments are kept beside the project, one file per reviewed file:
 ```
 
 ```json
-{"id":"1d07…","at":"2026-11-08T13:52:59Z","anchor":{"lines":[2,3],"quote":"line <two>"},"body":"…","file_sha256":"sha256:…","resolved":false}
+{"id":"1d07…","at":"2026-11-08T13:52:59Z","anchor":{"lines":[2,3]},"body":"…","file_sha256":"sha256:…","resolved":false}
 ```
 
-The anchor is `lines` with the text at the first of them quoted, `point`
-or `rect` in fractions of the image's size, the same with the `page` of a
-PDF, counted from 1, and a `rect` with the text in it quoted, `cell` with the cell's
-`cell_id` and its `lines` or an `output`, or empty for the whole file. A
-cell is named by its id too, since the agent edits a notebook by cell and
-a cell moves when one is added before it.
-It names the place as the file was then; `file_sha256` says whether the
-file has changed since, and the quote finds the place again when it has.
+The anchor is as the viewer says a place: `lines`, `point` or `rect` in
+fractions of the image's size, the same with the `page` of a PDF, counted
+from 1, and a `rect` with the text in it as `quote`, `time` in seconds,
+`cell` with `part`, which is `source` with `lines` of the cell's code or
+`output` with the `output`, counted from 1, and `lines` of it where it is
+text, or empty for the whole file. It names the place as the file was
+then; `file_sha256` says whether the file has changed since.
 
 `.isotty/` is synced, so the comments reach the VM as files and no channel
 of their own is needed; they reach it with the next sync.
 `isotty-open reviews [--all] [<path>]` in the VM lists them by file and
-place, says when the file changed since and where the quoted text is
-now, and leaves resolved ones out unless asked. The host writes these
+place, says when the file changed since, and leaves resolved ones out
+unless asked. The host writes these
 files, through the viewer; the agent's skill tells it to read them and
 leave them alone, so that the two never edit the same file and the sync
 has nothing to reconcile. The directory is in the workspace, so this is
@@ -167,7 +175,9 @@ that edits a file there edits what the viewer shows and what it reads
 back as the human's words. Whether the directory is committed is the
 project's business, as with the rest of `.isotty/`.
 
-The viewer talks to the file server under its token (`reviews/<path>`),
+The viewer tells the page what the human did, and keeps nothing itself:
+the page has the server keep it and gives the viewer the comments as they
+are kept then. It talks to the file server under its token (`reviews/<path>`),
 which pages of other sites in that browser do not know, and only about
 files the server would show, located the same way. The comments file is
 reached without following a symlink: the host made every directory on the
@@ -190,7 +200,7 @@ A comment on an area quotes the text PDF.js finds in it. The PDF is most
 often made from a source the agent wrote, LaTeX or Markdown, and the
 quote is what finds the place there, and again when the PDF has been
 made anew and the page and the area have moved. A drag is a comment, so
-the PDF's text is not selected to copy; the PDF itself is a link away.
+the PDF's text is not selected to copy.
 
 Every page has its place at its size when the PDF opens, so that a
 comment's mark has where to go, and a page is drawn when it comes near
@@ -225,14 +235,20 @@ often, gives its text for a quote; such a text is drawn with a font of
 the human's machine, which for Japanese a Mac has and a bare Linux may
 not.
 
-PDF.js is not kept in the repository. The pdfjs package names a release
-and the integrity npm publishes for it, and `go generate` fetches that
-release, checks it, and puts the files the viewer needs where the build
-embeds them; a build without them fails. A new release is taken by
-changing the two, and the viewer's tests in a real browser, which draw a
-PDF, comment on areas of it in English and in Japanese and fail on any
-complaint of the browser's, a policy violation included, say whether it
-still works. They run in CI with Chrome, without its sandbox, which the
+## The viewer's code
+
+Neither the viewer nor PDF.js is kept in the repository. The annone and
+pdfjs packages each name a release and the integrity npm publishes for
+it, and `go generate` fetches that release, checks it, and puts the files
+the page needs where the build embeds them; a build without them fails.
+The viewer names the release of PDF.js it is written for, and the pdfjs
+package names the same. A new release of either is taken by changing its
+two values. How the viewer shows a file and takes a comment is tested
+where it is made; isotty's tests in a real browser say whether its page
+still works with it: they show a file of each kind under the page's
+policy, a PDF with Japanese text among them, have a comment kept, changed
+and removed, and fail on any complaint of the browser's, a policy
+violation included. They run in CI with Chrome, without its sandbox, which the
 runner's Ubuntu keeps from its user namespaces; the browser opens no page
 but the test's own.
 

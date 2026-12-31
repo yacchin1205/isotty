@@ -22,8 +22,8 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Fetch PDF.js for the viewer
-        run: go generate ./internal/isotty/host/open/pdfjs/
+      - name: Fetch the annone viewer and PDF.js
+        run: go generate ./internal/isotty/host/open/pdfjs/ ./internal/isotty/host/open/annone/
 
       - name: Run tests
         run: go test ./...

@@ -31,8 +31,9 @@ is shown as text.
 
 In the viewer the human can comment on a line or a range of a text, on a
 paragraph, heading or list item of a Markdown page, on a spot or an area
-of an image or of a PDF's page, on a moment of a video or a sound, on a notebook's cell, a
-line of it or one of its outputs, or on the file as a whole. The comments reach this VM through
+of an image or of a PDF's page, on a moment of a video or a sound, in a
+notebook's cell on lines of its code or on one of its outputs, by its
+lines where it is text, or on the file as a whole. The comments reach this VM through
 the sync, as `/workspace/.isotty/reviews/<path>.jsonl`. After you showed
 a file, and before you report, read them:
 
@@ -42,13 +43,12 @@ isotty-open reviews docs/report.md
 ```
 
 Each comment names its place as the file was when it was written:
-`L12-14` with the text that was there, `(31%, 62%)` on an image,
-`page 3 area (40%, 20%) 30%x5%` on a PDF with the text in the area, which
-finds the place in the source you made the PDF from,
-`cell 3 (id 1a2b) L2` or `cell 3 (id 1a2b) output 1` in a notebook, its
-lines counted in the cell. When the
-file has changed since, the listing says so, and where the quoted text
-and the cell are now; take that as the place. Act on the comments, say in your report what
+`L12-14`, `(31%, 62%)` on an image, `page 3 area (40%, 20%) 30%x5%` on a
+PDF with the text in the area, which finds the place in the source you
+made the PDF from, `cell 3 L2`, `cell 3 output 1 L4-5` or
+`cell 3 output 2` in a notebook, the lines counted in the cell's code or
+in that output. When the file has changed since, the listing says so: the
+place is then of the file as it was. Act on the comments, say in your report what
 you did about each, and leave marking them resolved to the human. Do not
 edit the files under `.isotty/reviews/`.
 

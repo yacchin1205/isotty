@@ -10,7 +10,6 @@ require (
 	github.com/ikawaha/kagome-dict/ipa v1.2.6
 	github.com/ikawaha/kagome/v2 v2.11.1
 	github.com/spf13/viper v1.19.0
-	github.com/yuin/goldmark v1.8.7
 	github.com/zricethezav/gitleaks/v8 v8.30.1
 	golang.org/x/crypto v0.35.0
 	golang.org/x/sys v0.44.0

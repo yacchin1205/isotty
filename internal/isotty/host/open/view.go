@@ -8,35 +8,35 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/yazawa/isotty/internal/isotty/host/open/annone"
 	"github.com/yazawa/isotty/internal/isotty/host/open/pdfjs"
 )
 
-//go:embed assets/viewer.css
-var viewerStyle []byte
+//go:embed assets/page.css
+var pageStyle []byte
 
-//go:embed assets/viewer.js
-var viewerScript []byte
+//go:embed assets/page.js
+var pageScript []byte
 
 // viewerPolicy is sent with the viewer page. The page is the server's own
-// code, so its script runs and it talks back to the server; what the VM
-// wrote is in it only as text, as an image, as rendered Markdown or as a
-// notebook's output in a frame that runs no script, and the page loads
-// nothing from anywhere else.
+// code, the annone viewer and the script that gives it the file and keeps
+// the comments, so its script runs and it talks back to the server. What
+// the VM wrote is in it only as what the viewer makes of the file it
+// reads: text, an image, a Markdown page, a notebook's cells with an
+// output in a frame that runs no script. The page loads nothing from
+// anywhere else; an image a notebook holds in itself is of the file.
 //
 // A PDF is drawn by PDF.js, which is the server's too and runs under the
 // same policy: its worker is a script of the server's, it runs no script
 // the PDF holds, and the policy lets it neither evaluate code nor compile
 // WebAssembly.
-const viewerPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; font-src 'self'; media-src 'self'; frame-src 'self'"
-
-// textLimit is the largest file put on a page as text or as a Markdown page.
-const textLimit = 8 << 20
+const viewerPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; media-src 'self'; frame-src 'self'"
 
 // kind is how the viewer shows a file, which decides what a comment can
 // point at: lines of a text, a block of a Markdown page, a spot on an
@@ -75,10 +75,25 @@ func mediaElement(rel string) string {
 	return ""
 }
 
+func isMarkdown(rel string) bool {
+	switch strings.ToLower(path.Ext(rel)) {
+	case ".md", ".markdown":
+		return true
+	}
+	return false
+}
+
+func escapePath(rel string) string {
+	segments := strings.Split(rel, "/")
+	for i, segment := range segments {
+		segments[i] = url.PathEscape(segment)
+	}
+	return strings.Join(segments, "/")
+}
+
 // classify decides how the file is shown. A text is what is valid UTF-8
-// without NUL bytes, judged on its first kilobytes; a text or a Markdown
-// file too large to put on a page is shown as a whole.
-func classify(rel string, file io.ReadSeeker, size int64) (kind, error) {
+// without NUL bytes, judged on its first kilobytes.
+func classify(rel string, file io.ReadSeeker) (kind, error) {
 	switch {
 	case isImage(rel):
 		return kindImage, nil
@@ -86,10 +101,8 @@ func classify(rel string, file io.ReadSeeker, size int64) (kind, error) {
 		return kindMedia, nil
 	case strings.ToLower(path.Ext(rel)) == ".pdf":
 		return kindPDF, nil
-	case isNotebook(rel) && size <= notebookLimit:
+	case strings.EqualFold(path.Ext(rel), ".ipynb"):
 		return kindNotebook, nil
-	case size > textLimit:
-		return kindOther, nil
 	case isMarkdown(rel):
 		return kindMarkdown, nil
 	}
@@ -115,9 +128,8 @@ func classify(rel string, file io.ReadSeeker, size int64) (kind, error) {
 	return kindText, nil
 }
 
-// view answers the browser with the page for a file: the file's content,
-// shown as what it is, inside the server's own page that lets the human
-// comment on it.
+// view answers the browser with the page for a file: the viewer, told
+// which file to read and how to show it.
 func (f *Files) view(w http.ResponseWriter, r *http.Request) {
 	if r.Host != f.listener.Addr().String() {
 		http.NotFound(w, r)
@@ -139,91 +151,30 @@ func (f *Files) view(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	shown, err := classify(rel, file, info.Size())
+	shown, err := classify(rel, file)
 	if err != nil {
 		http.Error(w, "reading the file failed", http.StatusInternalServerError)
 		return
 	}
 	prefix := "/" + f.token + "/"
-	var content []byte
-	switch shown {
-	case kindMarkdown:
-		source, err := io.ReadAll(file)
-		var page []byte
-		if err == nil {
-			page, err = renderMarkdown(source, prefix, rel)
-		}
-		if err != nil {
-			http.Error(w, "rendering the file failed", http.StatusInternalServerError)
-			return
-		}
-		// The source is on the page too, hidden until the human asks for it:
-		// what they select to copy from the rendered page is not Markdown.
-		content = slices.Concat([]byte(`<div id="page">`), page, []byte(`</div><div id="source" hidden>`), renderLines(string(source), ""), []byte(`</div>`))
-	case kindNotebook:
-		nb, err := readNotebook(file)
-		if err == nil {
-			content, err = renderNotebook(nb, prefix, rel)
-		}
-		if err != nil {
-			http.Error(w, "rendering the notebook failed: "+err.Error(), http.StatusInternalServerError)
-			return
-		}
-	case kindText:
-		source, err := io.ReadAll(file)
-		if err != nil {
-			http.Error(w, "reading the file failed", http.StatusInternalServerError)
-			return
-		}
-		content = renderText(source)
-	case kindImage:
-		content = []byte(`<div class="canvas"><img id="image" src="` + prefix + "raw/" + escapePath(rel) + `" alt=""></div>`)
-	case kindPDF:
-		content = []byte(`<div id="pdf" data-pdfjs="` + prefix + `pdfjs/"><p class="other">Drawing the PDF… If it does not appear, <a href="` + prefix + "raw/" + escapePath(rel) + `" target="_blank" rel="noopener">open the file itself</a>.</p></div>`)
-	case kindMedia:
-		element, raw := mediaElement(rel), prefix+"raw/"+escapePath(rel)
-		content = []byte(`<` + element + ` id="media" controls preload="metadata" src="` + raw + `"></` + element + `><p class="other">If it does not play here, <a href="` + raw + `" target="_blank" rel="noopener">open the file itself</a>.</p>`)
-	default:
-		content = []byte(`<p class="other">This file is not shown here. <a href="` + prefix + "raw/" + escapePath(rel) + `" target="_blank" rel="noopener">Open the file itself</a>, and comment on it as a whole.</p>`)
-	}
 	w.Header().Set("Content-Security-Policy", viewerPolicy)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, `<!doctype html>
-<html><head><meta charset="utf-8"><title>%s</title><link rel="stylesheet" href="%sviewer.css"></head>
-<body data-kind="%s" data-reviews="%sreviews/%s" data-raw="%sraw/%s">
-<header><span class="path">%s</span><span id="status"></span></header>
-<main><article id="content" class="%s">
-`, html.EscapeString(path.Base(rel)), prefix, shown, prefix, escapePath(rel), prefix, escapePath(rel), html.EscapeString(rel), shown)
-	w.Write(content)
-	fmt.Fprintf(w, `</article><aside id="comments"><h2>Comments</h2><ol id="list"></ol></aside></main>
-<script src="%sviewer.js"></script></body></html>
-`, prefix)
+<html><head><meta charset="utf-8"><title>%s</title><link rel="stylesheet" href="%sviewer.css"><link rel="stylesheet" href="%spage.css"></head>
+<body data-name="%s" data-kind="%s" data-raw="%sraw/%s" data-reviews="%sreviews/%s" data-files="%s" data-pdfjs="%spdfjs/">
+<div id="place"></div><p id="notice" role="status"></p>
+<script type="module" src="%spage.js"></script></body></html>
+`, html.EscapeString(path.Base(rel)), prefix, prefix, html.EscapeString(rel), shown, prefix, escapePath(rel), prefix, escapePath(rel), prefix, prefix, prefix)
 }
 
-// renderText puts the file on the page line by line, each line numbered so
-// that it can be pointed at.
-func renderText(source []byte) []byte {
-	return renderLines(string(source), "L")
-}
-
-// renderLines puts a text on the page line by line; each row's id is
-// idPrefix and the line's number, or no id when idPrefix is empty, for a
-// page that holds several texts.
-func renderLines(source, idPrefix string) []byte {
-	var out bytes.Buffer
-	out.WriteString(`<table class="text">`)
-	lines := strings.Split(strings.TrimSuffix(source, "\n"), "\n")
-	for i, line := range lines {
-		id := ""
-		if idPrefix != "" {
-			id = fmt.Sprintf(` id="%s%d"`, idPrefix, i+1)
-		}
-		fmt.Fprintf(&out, `<tr%s><td class="n" data-line="%d">%d</td><td class="c">%s</td></tr>`, id, i+1, i+1, html.EscapeString(line))
-		out.WriteByte('\n')
+// viewer serves the annone viewer from what the build embedded.
+func (f *Files) viewer(contentType, name string) http.HandlerFunc {
+	body, err := annone.Files.ReadFile("dist/" + name)
+	if err != nil {
+		panic(err)
 	}
-	out.WriteString("</table>")
-	return out.Bytes()
+	return f.asset(contentType, body)
 }
 
 func (f *Files) asset(contentType string, body []byte) http.HandlerFunc {
