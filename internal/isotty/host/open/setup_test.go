@@ -33,8 +33,8 @@ func TestSetupCommand(t *testing.T) {
 }
 
 // `isotty-open reviews` in the VM reads the comments the sync carried over,
-// names the place of each, tells when the file changed since and where the
-// quoted text is now, and leaves resolved ones out unless asked.
+// names the place of each, tells when the file changed since, and leaves
+// resolved ones out unless asked.
 func TestClientListsTheReviewsOfTheWorkspace(t *testing.T) {
 	if _, err := exec.LookPath("python3"); err != nil {
 		t.Skip("python3 not available")
@@ -44,10 +44,14 @@ func TestClientListsTheReviewsOfTheWorkspace(t *testing.T) {
 		"docs/report.md": "# Report\n\nIntro.\n\nAll good.\n",
 		"figs/plot.png":  "png",
 		"paper.pdf":      "pdf",
-		".isotty/reviews/docs/report.md.jsonl": `{"id":"a1","at":"2026-11-08T10:00:00Z","anchor":{"lines":[3,3],"quote":"All good."},"body":"Is it, though?\nShow the numbers.","file_sha256":"sha256:old","resolved":false}` + "\n" +
+		".isotty/reviews/docs/report.md.jsonl": `{"id":"a1","at":"2026-11-08T10:00:00Z","anchor":{"lines":[3,3]},"body":"Is it, though?\nShow the numbers.","file_sha256":"sha256:old","resolved":false}` + "\n" +
 			`{"id":"a2","at":"2026-11-08T10:01:00Z","anchor":{},"body":"Nice report.","file_sha256":"sha256:old","resolved":true}` + "\n",
 		".isotty/reviews/paper.pdf.jsonl":     `{"id":"c1","at":"2026-11-08T10:03:00Z","anchor":{"page":3,"rect":[0.4,0.2,0.3,0.05],"quote":"the main result"},"body":"Cite the source.","file_sha256":"sha256:y","resolved":false}` + "\n",
 		".isotty/reviews/figs/plot.png.jsonl": `{"id":"b1","at":"2026-11-08T10:02:00Z","anchor":{"point":[0.25,0.5]},"body":"What is this spike?","file_sha256":"sha256:x","resolved":false}` + "\n",
+		"work.ipynb":                          "{}",
+		".isotty/reviews/work.ipynb.jsonl": `{"id":"d1","at":"2026-11-08T10:04:00Z","anchor":{"cell":3,"part":"source","lines":[2,2]},"body":"Why 2?","file_sha256":"sha256:z","resolved":false}` + "\n" +
+			`{"id":"d2","at":"2026-11-08T10:05:00Z","anchor":{"cell":3,"part":"output","output":1,"lines":[4,5]},"body":"Not what I expected.","file_sha256":"sha256:z","resolved":false}` + "\n" +
+			`{"id":"d3","at":"2026-11-08T10:06:00Z","anchor":{"cell":3,"part":"output","output":2},"body":"Label the axes.","file_sha256":"sha256:z","resolved":false}` + "\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(workspace, name)), 0o755); err != nil {
 			t.Fatal(err)
@@ -72,13 +76,17 @@ func TestClientListsTheReviewsOfTheWorkspace(t *testing.T) {
 	out := run()
 	for _, want := range []string{
 		"docs/report.md\n",
-		`  L3  2026-11-08T10:00:00Z  "All good."  [file changed since; quoted text now at L5]`,
+		"  L3  2026-11-08T10:00:00Z  [file changed since]\n",
 		"    Is it, though?\n    Show the numbers.\n",
 		"figs/plot.png\n",
 		"  (25%, 50%)  2026-11-08T10:02:00Z  [file changed since]\n    What is this spike?\n",
 		"paper.pdf\n",
 		`  page 3 area (40%, 20%) 30%x5%  2026-11-08T10:03:00Z  "the main result"  [file changed since]` + "\n    Cite the source.\n",
-		"3 comments; 1 resolved not shown (--all shows them)",
+		"work.ipynb\n",
+		"  cell 3 L2  2026-11-08T10:04:00Z  [file changed since]\n    Why 2?\n",
+		"  cell 3 output 1 L4-5  2026-11-08T10:05:00Z  [file changed since]\n    Not what I expected.\n",
+		"  cell 3 output 2  2026-11-08T10:06:00Z  [file changed since]\n    Label the axes.\n",
+		"6 comments; 1 resolved not shown (--all shows them)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("reviews lacks %q:\n%s", want, out)

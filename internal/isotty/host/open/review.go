@@ -28,8 +28,7 @@ const reviewsDir = ".isotty/reviews"
 
 // Comment is one remark the human made on a file in the viewer. The lines
 // or the spot it refers to are those of the file as it was then: the hash
-// says whether the file has changed since, and the quoted line lets the
-// agent find the place again when it has.
+// says whether the file has changed since.
 type Comment struct {
 	ID         string    `json:"id"`
 	At         time.Time `json:"at"`
@@ -39,17 +38,17 @@ type Comment struct {
 	Resolved   bool      `json:"resolved"`
 }
 
-// Anchor is where in the file a comment sits: lines of a text or of a
-// Markdown page's source, with the text at the first of them quoted; a
-// point or a rectangle on an image, in fractions of its size, or on a page
-// of a PDF, counted from 1, with the text under a rectangle quoted; a moment of
-// a video or a sound, in seconds; a cell of a notebook, counted from 1 and
-// with its id when it has one, and in it lines of its source or one of its
-// outputs, counted from 1; or nothing, for the file as a whole.
+// Anchor is where in the file a comment sits, as the annone viewer says
+// it: lines of a text or of a Markdown page's source; a point or a
+// rectangle on an image, in fractions of its size, or on a page of a PDF,
+// counted from 1, with the text under a rectangle quoted; a moment of a
+// video or a sound, in seconds; in a cell of a notebook, counted from 1,
+// lines of its source, or one of its outputs, counted from 1, and lines of
+// it where it is text; or nothing, for the file as a whole.
 type Anchor struct {
 	Page   *int      `json:"page,omitempty"`
 	Cell   *int      `json:"cell,omitempty"`
-	CellID string    `json:"cell_id,omitempty"`
+	Part   string    `json:"part,omitempty"`
 	Output *int      `json:"output,omitempty"`
 	Lines  []int     `json:"lines,omitempty"`
 	Quote  string    `json:"quote,omitempty"`
@@ -58,12 +57,13 @@ type Anchor struct {
 	Time   *float64  `json:"time,omitempty"`
 }
 
-var errAnchor = errors.New("an anchor is two lines with the first quoted, a point or a rectangle in fractions of the image or of a PDF's page, a moment in seconds, a notebook's cell with its lines or one of its outputs, or nothing")
+var errAnchor = errors.New("an anchor is two lines, a point or a rectangle in fractions of the image or of a PDF's page, a moment in seconds, lines of a notebook cell's source or one of its outputs, or nothing")
 
 func (a Anchor) valid() error {
+	lines := len(a.Lines) == 2 && a.Lines[0] >= 1 && a.Lines[1] >= a.Lines[0]
 	if a.Page != nil {
 		switch {
-		case *a.Page < 1 || a.Cell != nil || a.CellID != "" || a.Output != nil || a.Lines != nil || a.Time != nil:
+		case *a.Page < 1 || a.Cell != nil || a.Part != "" || a.Output != nil || a.Lines != nil || a.Time != nil:
 			return errAnchor
 		case len(a.Point) == 2 && a.Rect == nil && a.Quote == "" && unit(a.Point):
 		case len(a.Rect) == 4 && a.Point == nil && unit(a.Rect):
@@ -72,25 +72,28 @@ func (a Anchor) valid() error {
 		}
 		return nil
 	}
-	if a.Cell != nil || a.CellID != "" || a.Output != nil {
-		if a.Cell == nil || *a.Cell < 1 || a.Point != nil || a.Rect != nil || a.Time != nil {
-			return errAnchor
-		}
+	if a.Quote != "" || (a.Cell == nil) != (a.Part == "") {
+		return errAnchor
+	}
+	if a.Cell != nil {
 		switch {
-		case a.Output != nil && *a.Output >= 1 && a.Lines == nil && a.Quote == "":
-		case a.Output == nil && len(a.Lines) == 2 && a.Lines[0] >= 1 && a.Lines[1] >= a.Lines[0]:
-		case a.Output == nil && a.Lines == nil && a.Quote == "":
+		case *a.Cell < 1 || a.Point != nil || a.Rect != nil || a.Time != nil:
+			return errAnchor
+		case a.Part == "source" && a.Output == nil && lines:
+		case a.Part == "output" && a.Output != nil && *a.Output >= 1 && (a.Lines == nil || lines):
 		default:
 			return errAnchor
 		}
 		return nil
 	}
 	switch {
-	case len(a.Lines) == 2 && a.Lines[0] >= 1 && a.Lines[1] >= a.Lines[0] && a.Point == nil && a.Rect == nil && a.Time == nil:
-	case len(a.Point) == 2 && a.Lines == nil && a.Quote == "" && a.Rect == nil && a.Time == nil && unit(a.Point):
-	case len(a.Rect) == 4 && a.Lines == nil && a.Quote == "" && a.Point == nil && a.Time == nil && unit(a.Rect):
-	case a.Time != nil && *a.Time >= 0 && a.Lines == nil && a.Quote == "" && a.Point == nil && a.Rect == nil:
-	case a.Lines == nil && a.Quote == "" && a.Point == nil && a.Rect == nil && a.Time == nil:
+	case a.Output != nil:
+		return errAnchor
+	case lines && a.Point == nil && a.Rect == nil && a.Time == nil:
+	case len(a.Point) == 2 && a.Lines == nil && a.Rect == nil && a.Time == nil && unit(a.Point):
+	case len(a.Rect) == 4 && a.Lines == nil && a.Point == nil && a.Time == nil && unit(a.Rect):
+	case a.Time != nil && *a.Time >= 0 && a.Lines == nil && a.Point == nil && a.Rect == nil:
+	case a.Lines == nil && a.Point == nil && a.Rect == nil && a.Time == nil:
 	default:
 		return errAnchor
 	}

@@ -1,7 +1,6 @@
 package open
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -207,11 +207,11 @@ func TestHandlerServesWorkspaceFilesToTheHostBrowser(t *testing.T) {
 		}
 	}
 
-	// What opens is the viewer, the server's own page, with the file in it
-	// as an image fetched from the server.
+	// What opens is the viewer, the server's own page, told to show the
+	// file as an image fetched from the server.
 	resp := get(t, opened[0], "")
 	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `<img id="image" src="/`+files.token+`/raw/figs/plot.png"`) || !strings.Contains(string(body), `data-kind="image"`) {
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), `data-raw="/`+files.token+`/raw/figs/plot.png"`) || !strings.Contains(string(body), `data-kind="image"`) {
 		t.Fatalf("the viewer page: %d\n%s", resp.StatusCode, body)
 	}
 	if policy := resp.Header.Get("Content-Security-Policy"); strings.Contains(policy, "sandbox") || !strings.Contains(policy, "script-src 'self'") || !strings.Contains(policy, "default-src 'none'") {
@@ -320,138 +320,120 @@ func TestHandlerReportsASyncFailure(t *testing.T) {
 	}
 }
 
-func TestViewerShowsAMarkdownFileAsAPageWithItsLines(t *testing.T) {
+// The page is the server's own: it holds nothing of the file, and tells
+// the viewer which file to read, how to show it, and where the comments
+// on it and the files it names are.
+func TestThePageTellsTheViewerWhichFileAndHowToShowIt(t *testing.T) {
 	project := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(project, "docs"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	source := "# Report\n\n![plot](../figs/plot.png) and <https://example.com/> and [more](more.md#top) and [root](/README.md) and [top](#report) and https://example.com/bare\n\n<script>fetch('/')</script>\n\n- one\n- two\n  more\n\n| a | b |\n|---|---|\n| 1 | 2 |\n"
-	if err := os.WriteFile(filepath.Join(project, "docs", "report.md"), []byte(source), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	files := newFiles(t, project, func() error { return nil })
-
-	// The page is the server's own: the source's HTML is left out, every
-	// top-level block and list item says which source lines it came from,
-	// an image the file names is fetched from the server as a file and a
-	// link leads to the page of its target, in a window of its own unless
-	// it leads to a place in this page.
-	resp := get(t, files.url("docs/report.md"), "")
-	body, _ := io.ReadAll(resp.Body)
-	page := string(body)
-	if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
-		t.Fatalf("served %d %s", resp.StatusCode, resp.Header.Get("Content-Type"))
-	}
-	token := files.token
-	for _, want := range []string{
-		"<title>report.md</title>",
-		`<div class="block" data-lines="1-1"><h1>Report</h1>`,
-		`<div class="block" data-lines="3-3"><p><img src="/` + token + `/raw/figs/plot.png" alt="plot">`,
-		`<a href="https://example.com/" target="_blank" rel="noopener">`,
-		`<a href="/` + token + `/view/docs/more.md#top" target="_blank" rel="noopener">`,
-		`<a href="/` + token + `/view/README.md" target="_blank" rel="noopener">`,
-		`<a href="#report">top</a>`,
-		`<a href="https://example.com/bare" target="_blank" rel="noopener">`,
-		`<div class="block" data-lines="7-9"><ul>`,
-		`<li data-lines="7-7">one</li>`,
-		`<li data-lines="8-9">two`,
-		`<div class="block" data-lines="11-13"><table>`,
-		`data-reviews="/` + token + `/reviews/docs/report.md"`,
-		`data-raw="/` + token + `/raw/docs/report.md"`,
-	} {
-		if !strings.Contains(page, want) {
-			t.Fatalf("page lacks %s:\n%s", want, page)
-		}
-	}
-	if strings.Contains(page, "<script>fetch") || strings.Contains(page, "sandbox") || !strings.Contains(page, `<script src="/`+token+`/viewer.js">`) {
-		t.Fatalf("the page is not the server's own with the source's script left out:\n%s", page)
-	}
-	if resp := get(t, files.url("docs/README.MD"), ""); resp.StatusCode != http.StatusNotFound {
-		t.Fatalf("a missing file is still missing: %d", resp.StatusCode)
-	}
-}
-
-// A text is shown line by line, with its lines numbered so that one can be
-// pointed at, and escaped so that it stays text; what is not text is not
-// put on the page, only linked, for a comment on the whole of it.
-func TestViewerShowsTextByTheLineAndTheRestAsAWhole(t *testing.T) {
-	project := t.TempDir()
 	for name, content := range map[string]string{
-		"notes.txt":  "first <b>line</b>\nsecond\n\nfourth\n",
-		"fix.patch":  "--- a\n+++ b\n@@ -1 +1 @@\n-x\n+y\n",
-		"data.bin":   "PK\x00\x01\x02",
-		"report.pdf": "%PDF-1.4\n\x00binary",
-		"funny.txt":  "caf\xc3",
-		"short.html": "<p>hi</p>",
+		"docs/report.md": "# Report\n\n<script>fetch('/')</script>\n",
+		"notes.txt":      "first <b>line</b>\nsecond\n",
+		"fix.patch":      "--- a\n+++ b\n@@ -1 +1 @@\n-x\n+y\n",
+		"short.html":     "<p>hi</p>",
+		"work.ipynb":     `{"nbformat": 4, "cells": []}`,
+		"figure.PNG":     "\x89PNG\r\n\x1a\n",
+		"report.pdf":     "%PDF-1.4\n\x00binary",
+		"demo.mp4":       "\x00\x00\x00\x18ftypmp42",
+		"talk.MP3":       "ID3",
+		"data.bin":       "PK\x00\x01\x02",
+		"funny.txt":      "caf\xc3",
 	} {
 		if err := os.WriteFile(filepath.Join(project, name), []byte(content), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	files := newFiles(t, project, func() error { return nil })
-	page := func(rel string) string {
+	token := files.token
+	for rel, kind := range map[string]string{
+		"docs/report.md": "markdown",
+		"notes.txt":      "text",
+		"fix.patch":      "text",
+		// HTML the VM wrote is text here, not a document.
+		"short.html": "text",
+		"work.ipynb": "notebook",
+		"figure.PNG": "image",
+		"report.pdf": "pdf",
+		"demo.mp4":   "media",
+		"talk.MP3":   "media",
+		// What is not text is shown as a whole, whatever its name says.
+		"data.bin":  "other",
+		"funny.txt": "other",
+	} {
 		resp := get(t, files.url(rel), "")
 		body, _ := io.ReadAll(resp.Body)
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s: %d", rel, resp.StatusCode)
+		page := string(body)
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") || resp.Header.Get("Content-Security-Policy") != viewerPolicy {
+			t.Fatalf("%s: served %d %s under %q", rel, resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Security-Policy"))
 		}
-		return string(body)
-	}
-	notes := page("notes.txt")
-	for _, want := range []string{`data-kind="text"`, `<tr id="L1"><td class="n" data-line="1">1</td><td class="c">first &lt;b&gt;line&lt;/b&gt;</td></tr>`, `<tr id="L3"><td class="n" data-line="3">3</td><td class="c"></td></tr>`, `<tr id="L4"`} {
-		if !strings.Contains(notes, want) {
-			t.Fatalf("notes.txt lacks %s:\n%s", want, notes)
+		for _, want := range []string{
+			"<title>" + path.Base(rel) + "</title>",
+			`data-name="` + rel + `"`,
+			`data-kind="` + kind + `"`,
+			`data-raw="/` + token + `/raw/` + rel + `"`,
+			`data-reviews="/` + token + `/reviews/` + rel + `"`,
+			`data-files="/` + token + `/"`,
+			`data-pdfjs="/` + token + `/pdfjs/"`,
+			`<script type="module" src="/` + token + `/page.js">`,
+		} {
+			if !strings.Contains(page, want) {
+				t.Fatalf("the page of %s lacks %s:\n%s", rel, want, page)
+			}
 		}
-	}
-	if strings.Contains(notes, `id="L5"`) {
-		t.Fatalf("the final newline became a line:\n%s", notes)
-	}
-	if patch := page("fix.patch"); !strings.Contains(patch, `data-kind="text"`) || !strings.Contains(patch, `<td class="c">+y</td>`) {
-		t.Fatalf("fix.patch:\n%s", patch)
-	}
-	// HTML the VM wrote is text here, not a document.
-	if html := page("short.html"); !strings.Contains(html, `data-kind="text"`) || !strings.Contains(html, "&lt;p&gt;hi&lt;/p&gt;") {
-		t.Fatalf("short.html:\n%s", html)
-	}
-	// Too large for a page, whatever its name says.
-	for _, name := range []string{"huge.txt", "huge.md"} {
-		if err := os.WriteFile(filepath.Join(project, name), bytes.Repeat([]byte("a\n"), textLimit/2+1), 0o644); err != nil {
-			t.Fatal(err)
+		if strings.Contains(page, "fetch(") || strings.Contains(page, "first") {
+			t.Fatalf("the page of %s holds what the file does:\n%s", rel, page)
 		}
 	}
-	// A PDF is drawn by PDF.js, which the page imports from the server.
-	if pdf := page("report.pdf"); !strings.Contains(pdf, `data-kind="pdf"`) || !strings.Contains(pdf, `data-pdfjs="/`+files.token+`/pdfjs/"`) {
-		t.Fatalf("report.pdf:\n%s", pdf)
-	}
-	for _, rel := range []string{"data.bin", "funny.txt", "huge.txt", "huge.md"} {
-		if other := page(rel); !strings.Contains(other, `data-kind="other"`) || !strings.Contains(other, `href="/`+files.token+`/raw/`+rel+`"`) {
-			t.Fatalf("%s:\n%s", rel, other)
+	// What the page loads is the server's own.
+	for name, contentType := range map[string]string{"page.js": "text/javascript", "page.css": "text/css", "annone.js": "text/javascript", "viewer.css": "text/css"} {
+		resp := get(t, "http://"+files.listener.Addr().String()+"/"+token+"/"+name, "")
+		body, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), contentType) || len(body) == 0 {
+			t.Fatalf("%s: served %d %s, %d bytes", name, resp.StatusCode, resp.Header.Get("Content-Type"), len(body))
 		}
+	}
+	if resp := get(t, files.url("docs/README.MD"), ""); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("a missing file is still missing: %d", resp.StatusCode)
 	}
 }
 
-// A video or a sound is shown as a player, with the file itself a link
-// away for one the browser cannot play, and a comment on it is at a moment.
-func TestViewerPlaysVideoAndSound(t *testing.T) {
+// A comment on a notebook names the cell and, in it, lines of the source
+// or one output, with lines of it where it is text.
+func TestReviewsOnANotebookNameTheCell(t *testing.T) {
 	project := t.TempDir()
-	for _, name := range []string{"demo.mp4", "talk.MP3"} {
-		if err := os.WriteFile(filepath.Join(project, name), []byte("\x00\x00\x00\x18ftypmp42"), 0o644); err != nil {
-			t.Fatal(err)
-		}
+	if err := os.WriteFile(filepath.Join(project, "sales.ipynb"), []byte(`{"nbformat": 4, "cells": []}`), 0o644); err != nil {
+		t.Fatal(err)
 	}
 	files := newFiles(t, project, func() error { return nil })
-	for rel, element := range map[string]string{"demo.mp4": "video", "talk.MP3": "audio"} {
-		resp := get(t, files.url(rel), "")
-		body, _ := io.ReadAll(resp.Body)
-		raw := "/" + files.token + "/raw/" + rel
-		for _, want := range []string{`data-kind="media"`, `<` + element + ` id="media" controls preload="metadata" src="` + raw + `">`, `href="` + raw + `"`} {
-			if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), want) {
-				t.Fatalf("%s lacks %s: %d\n%s", rel, want, resp.StatusCode, body)
-			}
+	for _, anchor := range []string{
+		`{"cell":2,"part":"source","lines":[1,2]}`,
+		`{"cell":2,"part":"output","output":2}`,
+		`{"cell":2,"part":"output","output":1,"lines":[1,1]}`,
+	} {
+		if status, answer := review(t, files, http.MethodPost, "sales.ipynb", `{"anchor":`+anchor+`,"body":"x"}`); status != http.StatusOK || !strings.Contains(answer, anchor) {
+			t.Fatalf("%s: %d %s", anchor, status, answer)
 		}
 	}
-	if status, answer := review(t, files, http.MethodPost, "demo.mp4", `{"anchor":{"time":83.4},"body":"The menu flickers here."}`); status != http.StatusOK || !strings.Contains(answer, `"time":83.4`) {
-		t.Fatalf("comment at a moment = %d %s", status, answer)
+	for _, anchor := range []string{
+		`{"cell":0,"part":"source","lines":[1,1]}`,
+		`{"cell":1}`,
+		`{"cell":2,"lines":[1,2]}`,
+		`{"part":"source","lines":[1,2]}`,
+		`{"output":1}`,
+		`{"cell":2,"part":"source"}`,
+		`{"cell":2,"part":"source","output":1,"lines":[1,1]}`,
+		`{"cell":2,"part":"output"}`,
+		`{"cell":2,"part":"output","output":0}`,
+		`{"cell":2,"part":"cell","lines":[1,1]}`,
+		`{"cell":2,"part":"source","lines":[1,1],"quote":"x"}`,
+		`{"cell":2,"part":"output","output":1,"point":[0.5,0.5]}`,
+		`{"cell":2,"cell_id":"load","part":"source","lines":[1,1]}`,
+	} {
+		if status, answer := review(t, files, http.MethodPost, "sales.ipynb", `{"anchor":`+anchor+`,"body":"x"}`); status != http.StatusBadRequest {
+			t.Fatalf("%s: %d %s", anchor, status, answer)
+		}
 	}
 }
 
@@ -488,7 +470,7 @@ func TestReviewsAreKeptBesideTheProjectForTheVM(t *testing.T) {
 	}
 	files := newFiles(t, project, func() error { return nil })
 
-	status, answer := review(t, files, http.MethodPost, "docs/report.md", `{"anchor":{"lines":[3,3],"quote":"All good."},"body":"Is it, though?"}`)
+	status, answer := review(t, files, http.MethodPost, "docs/report.md", `{"anchor":{"lines":[3,3]},"body":"Is it, though?"}`)
 	if status != http.StatusOK {
 		t.Fatalf("post = %d %s", status, answer)
 	}
@@ -500,7 +482,7 @@ func TestReviewsAreKeptBesideTheProjectForTheVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"id":"` + made.ID + `"`, `"lines":[3,3]`, `"quote":"All good."`, `"body":"Is it, though?"`, `"file_sha256":"sha256:`, `"resolved":false`} {
+	for _, want := range []string{`"id":"` + made.ID + `"`, `"lines":[3,3]`, `"body":"Is it, though?"`, `"file_sha256":"sha256:`, `"resolved":false`} {
 		if !strings.Contains(string(kept), want) {
 			t.Fatalf("the kept comment lacks %s:\n%s", want, kept)
 		}

@@ -4,7 +4,7 @@ project_name: isotty
 
 before:
   hooks:
-    - go generate ./internal/isotty/host/open/pdfjs/
+    - go generate ./internal/isotty/host/open/pdfjs/ ./internal/isotty/host/open/annone/
     - go test ./...
 
 builds:
