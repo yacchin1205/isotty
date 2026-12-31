@@ -37,7 +37,10 @@ so the file is on the human's machine already: the gateway flushes the sync
 session, maps the path onto the project directory, and opens an `http` URL
 under which the host daemon serves the host's copy. No server runs in the
 VM and nothing leaves the machine, which is why the agent is told to show
-figures and reports this way rather than through a service.
+figures and reports this way rather than through a service. What does
+leave it is a picture the human has passed to a device of theirs to write
+on by hand, which is their doing and not the agent's (see
+[Writing by hand](#writing-by-hand)).
 
 The file is served, not handed to the desktop opener: a `file:` URL would
 be a double-click, and the VM chooses the file's name, content and mode,
@@ -185,6 +188,69 @@ way to it, so a link there is the VM's, and a path through one is refused
 rather than written somewhere else. The comments are the
 human's words and are not in the audit log, which records what the VM did.
 
+## Writing by hand
+
+A circle round a figure, an arrow, a correction in the margin say what a
+comment in words does not. The viewer has a button for writing on the
+file by hand, on a device suited to it, a tablet with a pen: it shows a
+code, the device reads it and opens a page, the human says in the viewer
+that the device is theirs, and the device is handed a picture of a part
+of the file: an image whole, the page of a PDF they are at, of a text a
+sheet's worth from where the window begins. What they write on it comes
+back to the viewer as a picture.
+
+The pictures are kept beside the project as the comments are, the
+pictures as files, since a picture is what the agent reads:
+
+```text
+<project>/.isotty/handwriting/<path>.jsonl
+<project>/.isotty/handwriting/<path>/<id>.jpg
+```
+
+```json
+{"id":"1d07…","at":"2026-12-31T13:52:59Z","file_sha256":"sha256:…"}
+```
+
+`file_sha256` is of the file the page showed, which the picture is of,
+not of the file when the picture came back: writing takes minutes, and
+the agent may have changed the file meanwhile.
+
+They are in a directory of their own: beside the comments, the list of
+one file would have the name of the comments of another, a file named
+`<path>.handwriting`. A picture is a JPEG image, which is what the device
+sends; anything else is refused, since the agent is told it reads an
+image. The picture is written before the list names it and removed after
+the list stops naming it, so what the list names is there.
+`isotty-open reviews` lists them with the comments, each as the path of
+its picture, and the agent's skill tells it to read the picture and, as
+with the comments, to leave the files alone. They are reached without
+following a symlink, as the comments are, and are not in the audit log.
+
+Between the viewer and the device the pictures pass through the review
+tool of [annone](https://github.com/yacchin1205/annone) at
+`annone.opeco.link`, which is the one place the viewer page reaches
+beyond the file server, and the page's policy names it. What is so of it:
+
+* nothing is asked of it until the human chooses to write by hand. Then
+  the page asks it to pair, with identifiers made at random and nothing
+  of the file: that the page was there is known to it from then
+* a picture is made and sent only after the human has said in the viewer
+  that the device that read the code is theirs. Without the three things
+  the human does, the button, the code read, the device accepted, no
+  picture leaves the machine, and the VM can do none of them
+* the pictures are encrypted in the page and on the device, with keys
+  that are in the two pages' memory alone. The review tool keeps the
+  encrypted form for minutes and has no key to it: its
+  [privacy policy](https://annone.opeco.link/privacy) says what it keeps
+* the code is good for seconds and for one device, so one who sees it on
+  a shared screen has to read it then, and is seen in the viewer before
+  anything is handed over
+
+There is no setting that turns it off. [opeco](OPECO.md) has one because
+it acts without the human: it is installed, pairs, and sends from the VM.
+Writing by hand is the human's own act each time, and a switch for it
+would keep the human from what they chose to do, not the agent.
+
 ## PDF
 
 A PDF is what an agent hands over when the report is a paper, a slide
@@ -247,8 +313,9 @@ two values. How the viewer shows a file and takes a comment is tested
 where it is made; isotty's tests in a real browser say whether its page
 still works with it: they show a file of each kind under the page's
 policy, a PDF with Japanese text among them, have a comment kept, changed
-and removed, and fail on any complaint of the browser's, a policy
-violation included. They run in CI with Chrome, without its sandbox, which the
+and removed, have a picture written on by hand through a review tool that
+stands in for annone's, and fail on any complaint of the browser's, a
+policy violation included. They run in CI with Chrome, without its sandbox, which the
 runner's Ubuntu keeps from its user namespaces; the browser opens no page
 but the test's own.
 

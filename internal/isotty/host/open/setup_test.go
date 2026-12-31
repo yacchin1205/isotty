@@ -52,6 +52,15 @@ func TestClientListsTheReviewsOfTheWorkspace(t *testing.T) {
 		".isotty/reviews/work.ipynb.jsonl": `{"id":"d1","at":"2026-11-08T10:04:00Z","anchor":{"cell":3,"part":"source","lines":[2,2]},"body":"Why 2?","file_sha256":"sha256:z","resolved":false}` + "\n" +
 			`{"id":"d2","at":"2026-11-08T10:05:00Z","anchor":{"cell":3,"part":"output","output":1,"lines":[4,5]},"body":"Not what I expected.","file_sha256":"sha256:z","resolved":false}` + "\n" +
 			`{"id":"d3","at":"2026-11-08T10:06:00Z","anchor":{"cell":3,"part":"output","output":2},"body":"Label the axes.","file_sha256":"sha256:z","resolved":false}` + "\n",
+		// What the human wrote by hand: on a file they also commented on,
+		// and on one they did not.
+		".isotty/handwriting/figs/plot.png.jsonl":  `{"id":"e1","at":"2026-11-08T10:07:00Z","file_sha256":"sha256:x"}` + "\n",
+		".isotty/handwriting/figs/plot.png/e1.jpg": "jpeg",
+		"sketch.md": "# Sketch\n",
+		".isotty/handwriting/sketch.md.jsonl": `{"id":"f1","at":"2026-11-08T10:08:00Z","file_sha256":"sha256:a3fc5b2be80ba5b0fd4b9d0f9a3d8d5c3d3a4b5b0f3b0a2f8c7f1c0a5b0a0000"}` + "\n" +
+			`{"id":"f2","at":"2026-11-08T10:09:00Z","file_sha256":"sha256:w"}` + "\n",
+		".isotty/handwriting/sketch.md/f1.jpg": "jpeg",
+		".isotty/handwriting/sketch.md/f2.jpg": "jpeg",
 	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(workspace, name)), 0o755); err != nil {
 			t.Fatal(err)
@@ -86,7 +95,11 @@ func TestClientListsTheReviewsOfTheWorkspace(t *testing.T) {
 		"  cell 3 L2  2026-11-08T10:04:00Z  [file changed since]\n    Why 2?\n",
 		"  cell 3 output 1 L4-5  2026-11-08T10:05:00Z  [file changed since]\n    Not what I expected.\n",
 		"  cell 3 output 2  2026-11-08T10:06:00Z  [file changed since]\n    Label the axes.\n",
-		"6 comments; 1 resolved not shown (--all shows them)",
+		// What was written by hand is listed with its file, as the picture
+		// to read.
+		"  written by hand  2026-11-08T10:07:00Z  [file changed since]\n    " + filepath.Join(workspace, ".isotty", "handwriting", "figs", "plot.png", "e1.jpg") + "\n",
+		"sketch.md\n  written by hand  2026-11-08T10:08:00Z  [file changed since]\n    " + filepath.Join(workspace, ".isotty", "handwriting", "sketch.md", "f1.jpg") + "\n",
+		"6 comments; 3 pictures written by hand; 1 resolved not shown (--all shows them)",
 	} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("reviews lacks %q:\n%s", want, out)

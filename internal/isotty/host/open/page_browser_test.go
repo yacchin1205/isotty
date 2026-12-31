@@ -131,7 +131,7 @@ func TestWhatTheHumanSaysInThePageIsKeptForTheVM(t *testing.T) {
 	}
 	keptComments := func() []Comment {
 		t.Helper()
-		comments, err := readComments(filepath.Join(project, reviewsDir, "notes.txt.jsonl"))
+		comments, err := readLines[Comment](filepath.Join(project, reviewsDir, "notes.txt.jsonl"))
 		if err != nil {
 			t.Fatal(err)
 		}

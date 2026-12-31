@@ -36,7 +36,14 @@ var pageScript []byte
 // same policy: its worker is a script of the server's, it runs no script
 // the PDF holds, and the policy lets it neither evaluate code nor compile
 // WebAssembly.
-const viewerPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; media-src 'self'; frame-src 'self'"
+//
+// The one place the page reaches beyond the server is the review tool,
+// when the human chooses to write on the file by hand: the viewer passes
+// a picture of a part of the file through it to their device, sealed, and
+// takes back what they wrote.
+func (f *Files) viewerPolicy() string {
+	return "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' " + strings.TrimSuffix(f.reviewTool, "/") + "; font-src 'self'; media-src 'self'; frame-src 'self'"
+}
 
 // kind is how the viewer shows a file, which decides what a comment can
 // point at: lines of a text, a block of a Markdown page, a spot on an
@@ -157,15 +164,15 @@ func (f *Files) view(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	prefix := "/" + f.token + "/"
-	w.Header().Set("Content-Security-Policy", viewerPolicy)
+	w.Header().Set("Content-Security-Policy", f.viewerPolicy())
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, `<!doctype html>
 <html><head><meta charset="utf-8"><title>%s</title><link rel="stylesheet" href="%sviewer.css"><link rel="stylesheet" href="%spage.css"></head>
-<body data-name="%s" data-kind="%s" data-raw="%sraw/%s" data-reviews="%sreviews/%s" data-files="%s" data-pdfjs="%spdfjs/">
+<body data-name="%s" data-kind="%s" data-raw="%sraw/%s" data-reviews="%sreviews/%s" data-handwriting="%shandwriting/%s" data-review-tool="%s" data-files="%s" data-pdfjs="%spdfjs/">
 <div id="place"></div><p id="notice" role="status"></p>
 <script type="module" src="%spage.js"></script></body></html>
-`, html.EscapeString(path.Base(rel)), prefix, prefix, html.EscapeString(rel), shown, prefix, escapePath(rel), prefix, escapePath(rel), prefix, prefix, prefix)
+`, html.EscapeString(path.Base(rel)), prefix, prefix, html.EscapeString(rel), shown, prefix, escapePath(rel), prefix, escapePath(rel), prefix, escapePath(rel), html.EscapeString(f.reviewTool), prefix, prefix, prefix)
 }
 
 // viewer serves the annone viewer from what the build embedded.

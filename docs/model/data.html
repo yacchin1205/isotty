@@ -1325,6 +1325,38 @@
     "output: integer [0..1]"
    ],
    "feature": "Comments"
+  },
+  {
+   "id": "handwritings",
+   "path": ".isotty/handwriting/<path of a file of the project>.jsonl",
+   "where": "synced",
+   "per": "one per file written on by hand",
+   "fields": [
+    "Handwriting [1..*], one a line"
+   ],
+   "feature": "Handwriting"
+  },
+  {
+   "id": "handwriting",
+   "path": "Handwriting",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "id: string",
+    "at: time",
+    "file_sha256: the digest of the file when written on"
+   ],
+   "feature": "Handwriting"
+  },
+  {
+   "id": "handwriting_picture",
+   "path": ".isotty/handwriting/<path of a file of the project>/<id of a Handwriting>.jpg",
+   "where": "synced",
+   "per": "one per Handwriting",
+   "fields": [
+    "a part of the file as the human saw it, with what they wrote on it by hand, as a JPEG image"
+   ],
+   "feature": "Handwriting"
   }
  ],
  "relations": [
@@ -1679,6 +1711,22 @@
    "label": "",
    "tail": "",
    "head": ""
+  },
+  {
+   "from": "handwritings",
+   "to": "handwriting",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "handwriting_picture",
+   "to": "handwriting",
+   "kind": "refers",
+   "label": "is the picture of",
+   "tail": "1",
+   "head": "1"
   }
  ]
 }</script>

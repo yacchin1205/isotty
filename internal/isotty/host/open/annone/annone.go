@@ -7,7 +7,7 @@ package annone
 
 import "embed"
 
-//go:generate go run ../npmfetch annone 2026.12.1 sha512-yIy2i8D9uHL7UKdSWX9NbS9phmy6UdibpC94UriNpoJyf0xEOKx+GOATmmB+S33qh1deTJHCK+RdQXyKtBCShw== LICENSE dist/annone.js viewer.css
+//go:generate go run ../npmfetch annone 2026.12.2 sha512-6QeJyuOMRr4S4Vo0nnAeQrtgDs0UEUZosxNhVvvqsteW+tqTXk1lBZPPIsEdpXPlKgEtQCjUqRgLsbLZJEjQQg== LICENSE dist/annone.js viewer.css
 
 // Files is the viewer as the page loads it: dist/annone.js the viewer
 // with what it is built on, viewer.css its style, and the license.

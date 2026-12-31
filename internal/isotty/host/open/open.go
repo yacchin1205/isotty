@@ -51,7 +51,10 @@ type Files struct {
 
 	listener net.Listener
 	token    string
-	// mu serializes changes to the comments.
+	// reviewTool is where the viewer page finds the review tool, with its
+	// slash: annone's own unless a test stands one in.
+	reviewTool string
+	// mu serializes changes to the comments and to the handwriting.
 	mu sync.Mutex
 }
 
@@ -67,6 +70,9 @@ func (f *Files) Serve() error {
 		return err
 	}
 	f.listener, f.token = listener, hex.EncodeToString(raw)
+	if f.reviewTool == "" {
+		f.reviewTool = reviewTool
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /"+f.token+"/raw/{path...}", f.serve)
 	mux.HandleFunc("GET /"+f.token+"/view/{path...}", f.view)
@@ -77,6 +83,9 @@ func (f *Files) Serve() error {
 	mux.HandleFunc("GET /"+f.token+"/pdfjs/{path...}", f.pdfjs)
 	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete} {
 		mux.HandleFunc(method+" /"+f.token+"/reviews/{path...}", f.reviews)
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+		mux.HandleFunc(method+" /"+f.token+"/handwriting/{path...}", f.handwriting)
 	}
 	go func() { _ = http.Serve(listener, mux) }()
 	return nil

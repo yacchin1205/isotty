@@ -365,7 +365,10 @@ func TestThePageTellsTheViewerWhichFileAndHowToShowIt(t *testing.T) {
 		resp := get(t, files.url(rel), "")
 		body, _ := io.ReadAll(resp.Body)
 		page := string(body)
-		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") || resp.Header.Get("Content-Security-Policy") != viewerPolicy {
+		// The page loads from the server alone, and reaches beyond it only
+		// to the review tool, for the human to write by hand.
+		const policy = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://annone.opeco.link; font-src 'self'; media-src 'self'; frame-src 'self'"
+		if resp.StatusCode != http.StatusOK || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") || resp.Header.Get("Content-Security-Policy") != policy {
 			t.Fatalf("%s: served %d %s under %q", rel, resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Security-Policy"))
 		}
 		for _, want := range []string{
