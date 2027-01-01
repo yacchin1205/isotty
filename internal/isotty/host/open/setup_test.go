@@ -26,6 +26,15 @@ func TestSetupCommand(t *testing.T) {
 	if strings.Contains(SetupCommand(nil), "SKILL.md") {
 		t.Fatal("SetupCommand() should not install the skill without an agent")
 	}
+	// The skill says of the viewer what annone says of itself.
+	for _, want := range []string{"> A file viewer where a person can point at a place in a file", "| `pdf` |"} {
+		if !strings.Contains(skill, want) {
+			t.Fatalf("the skill lacks %q:\n%s", want, skill)
+		}
+	}
+	if strings.Contains(skill, "{{") {
+		t.Fatalf("the skill has a place left unfilled:\n%s", skill)
+	}
 	rendered := gateway.AtPort(clientScript)
 	if !strings.Contains(rendered, "http://127.0.0.1:61001") || strings.Contains(rendered, "__ISOTTY_") {
 		t.Fatalf("rendered client script not substituted:\n%s", rendered)

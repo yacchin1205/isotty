@@ -336,6 +336,7 @@ func TestThePageTellsTheViewerWhichFileAndHowToShowIt(t *testing.T) {
 		"work.ipynb":     `{"nbformat": 4, "cells": []}`,
 		"figure.PNG":     "\x89PNG\r\n\x1a\n",
 		"report.pdf":     "%PDF-1.4\n\x00binary",
+		"bracket.STL":    "solid bracket\nendsolid bracket\n",
 		"demo.mp4":       "\x00\x00\x00\x18ftypmp42",
 		"talk.MP3":       "ID3",
 		"data.bin":       "PK\x00\x01\x02",
@@ -356,8 +357,10 @@ func TestThePageTellsTheViewerWhichFileAndHowToShowIt(t *testing.T) {
 		"work.ipynb": "notebook",
 		"figure.PNG": "image",
 		"report.pdf": "pdf",
-		"demo.mp4":   "media",
-		"talk.MP3":   "media",
+		// An STL written as text is a model all the same.
+		"bracket.STL": "model",
+		"demo.mp4":    "media",
+		"talk.MP3":    "media",
 		// What is not text is shown as a whole, whatever its name says.
 		"data.bin":  "other",
 		"funny.txt": "other",

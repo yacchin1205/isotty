@@ -77,6 +77,7 @@ func TestThePageShowsEachKindOfFileUnderItsPolicy(t *testing.T) {
 	write("work.ipynb", notebook)
 	write("data.bin", []byte{0, 1, 2})
 	writePDF(t, filepath.Join(project, "paper.pdf"), 1, "Hello", "日本語")
+	write("pyramid.stl", []byte(pyramidSTL))
 	files := newFiles(t, project, func() error { return nil })
 	ctx, said, stop := startBrowser(t)
 	defer stop()
@@ -89,6 +90,8 @@ func TestThePageShowsEachKindOfFileUnderItsPolicy(t *testing.T) {
 		{"docs/figs/figure.png", `document.querySelector('img[alt="docs/figs/figure.png"]')?.naturalWidth`, `40`},
 		{"work.ipynb", `document.querySelector('.output img')?.naturalWidth`, `40`},
 		{"paper.pdf", `document.querySelectorAll('.canvas.drawn').length`, `1`},
+		// The model is drawn, with its axes named beside it.
+		{"pyramid.stl", `[...document.querySelectorAll('.model-view .axis')].map((name) => name.textContent).join('')`, `"XYZ"`},
 		{"data.bin", `document.querySelector('[aria-label="New comment"] .where')`, `"Comment on the whole file"`},
 	} {
 		value := `(() => { const seen = ` + shown.seen + `; return JSON.stringify(seen instanceof Element ? seen.textContent : seen) ?? 'nothing'; })()`
@@ -234,7 +237,9 @@ func startBrowser(t *testing.T) (ctx context.Context, said func() []string, stop
 	// What the browser prints, for a browser that does not start.
 	var output bytes.Buffer
 	var outputMu sync.Mutex
-	allocator, cancel := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(chrome), chromedp.WindowSize(1000, 1200), chromedp.NoSandbox, chromedp.CombinedOutput(lockedWriter{&outputMu, &output}))...)
+	// A machine that runs the tests has no graphics card, and a browser
+	// draws a 3D model without one only when it is told to.
+	allocator, cancel := chromedp.NewExecAllocator(context.Background(), append(chromedp.DefaultExecAllocatorOptions[:], chromedp.ExecPath(chrome), chromedp.WindowSize(1000, 1200), chromedp.NoSandbox, chromedp.Flag("enable-unsafe-swiftshader", true), chromedp.CombinedOutput(lockedWriter{&outputMu, &output}))...)
 	t.Cleanup(cancel)
 	ctx, cancel = chromedp.NewContext(allocator)
 	t.Cleanup(cancel)
@@ -294,3 +299,50 @@ func (w lockedWriter) Write(p []byte) (int, error) {
 	defer w.mu.Unlock()
 	return w.buf.Write(p)
 }
+
+// A pyramid on a square, as an STL written as text.
+const pyramidSTL = `solid pyramid
+facet normal 0 0 -1
+outer loop
+vertex 0 0 0
+vertex 10 10 0
+vertex 10 0 0
+endloop
+endfacet
+facet normal 0 0 -1
+outer loop
+vertex 0 0 0
+vertex 0 10 0
+vertex 10 10 0
+endloop
+endfacet
+facet normal 0 -1 1
+outer loop
+vertex 0 0 0
+vertex 10 0 0
+vertex 5 5 8
+endloop
+endfacet
+facet normal 1 0 1
+outer loop
+vertex 10 0 0
+vertex 10 10 0
+vertex 5 5 8
+endloop
+endfacet
+facet normal 0 1 1
+outer loop
+vertex 10 10 0
+vertex 0 10 0
+vertex 5 5 8
+endloop
+endfacet
+facet normal -1 0 1
+outer loop
+vertex 0 10 0
+vertex 0 0 0
+vertex 5 5 8
+endloop
+endfacet
+endsolid pyramid
+`
