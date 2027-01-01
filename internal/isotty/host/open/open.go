@@ -78,6 +78,7 @@ func (f *Files) Serve() error {
 	mux.HandleFunc("GET /"+f.token+"/view/{path...}", f.view)
 	mux.HandleFunc("GET /"+f.token+"/viewer.css", f.viewer("text/css; charset=utf-8", "viewer.css"))
 	mux.HandleFunc("GET /"+f.token+"/annone.js", f.viewer("text/javascript; charset=utf-8", "dist/annone.js"))
+	mux.HandleFunc("GET /"+f.token+"/model.js", f.viewer("text/javascript; charset=utf-8", "dist/model.js"))
 	mux.HandleFunc("GET /"+f.token+"/page.css", f.asset("text/css; charset=utf-8", pageStyle))
 	mux.HandleFunc("GET /"+f.token+"/page.js", f.asset("text/javascript; charset=utf-8", pageScript))
 	mux.HandleFunc("GET /"+f.token+"/pdfjs/{path...}", f.pdfjs)

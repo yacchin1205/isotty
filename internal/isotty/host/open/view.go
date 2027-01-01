@@ -58,6 +58,7 @@ const (
 	kindMedia    kind = "media"
 	kindNotebook kind = "notebook"
 	kindPDF      kind = "pdf"
+	kindModel    kind = "model"
 	kindOther    kind = "other"
 )
 
@@ -110,6 +111,8 @@ func classify(rel string, file io.ReadSeeker) (kind, error) {
 		return kindPDF, nil
 	case strings.EqualFold(path.Ext(rel), ".ipynb"):
 		return kindNotebook, nil
+	case strings.EqualFold(path.Ext(rel), ".stl"):
+		return kindModel, nil
 	case isMarkdown(rel):
 		return kindMarkdown, nil
 	}
