@@ -2,7 +2,7 @@
 // and comments on it. It is not kept in the repository: `go generate`
 // fetches the version named below from npm, checks it against its
 // integrity, and puts the files the viewer page needs under dist/, which
-// is embedded. A build without it fails here. See docs/OPEN.md.
+// is embedded. A build without it fails here.
 package annone
 
 import "embed"

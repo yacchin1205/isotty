@@ -2,8 +2,7 @@
 // not kept in the repository: `go generate` fetches the version named
 // below from npm, checks it against its integrity, and puts the files the
 // viewer needs under dist/, which is embedded. A build without it fails
-// here, so no isotty is made without the viewer's PDF support. See
-// docs/OPEN.md.
+// here, so no isotty is made without the viewer's PDF support.
 package pdfjs
 
 import "embed"

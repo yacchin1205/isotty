@@ -648,8 +648,6 @@ Open:
 
 The agent can open a URL in your browser: `isotty-open <url>` in the VM shows it on the host while the VM runs, and the shell `isotty attach` opens has `BROWSER` set to it, so a click in Codex or `gh` does the same. `http` and `https` only; every open is in the audit log. `isotty-open <path>` with a file under `/workspace` shows your synced copy of it in the browser, a Markdown report as a page with its figures, so what the agent wrote reaches you without a server and without leaving your machine. Click a line, a paragraph or a spot of an image there, or drag over an area of a PDF's page, to leave a comment: it lands in `.isotty/reviews/` and the sync carries it to the agent, which reads it with `isotty-open reviews`. You can also write on the file by hand, on a tablet with a pen: the viewer shows a code for the tablet to read, and what you write comes back as a picture under `.isotty/handwriting/`, which the agent reads the same way. The picture passes between your browser and the tablet through `annone.opeco.link`, encrypted so that the service cannot read it, and only once you have chosen to write by hand and said that the tablet is yours.
 
-See [Open design](docs/OPEN.md).
-
 Private container images:
 
 `isotty host docker add --repo registry.example.org/team/base` lets the VM pull images of that repository with `isotty-docker pull registry.example.org/team/base:1.2`, and with `--allow write` push to it with `isotty-docker push`. The host's Docker talks to the registry, with its own login and from its own network, so the VM holds no registry credential and a registry behind a VPN is in reach; nothing stays in the host's Docker afterwards unless `~/.isotty/docker.yaml` says pushed images may, and every push is in the audit log.
@@ -789,7 +787,6 @@ How each part is designed:
 * [SSH host design](docs/SSH.md)
 * [Browser design](docs/BROWSER.md)
 * [External command design](docs/EXTCOMMAND.md)
-* [Open design](docs/OPEN.md)
 * [Docker design](docs/DOCKER.md)
 * [opeco design](docs/OPECO.md)
 * [Wake design](docs/WAKE.md)
