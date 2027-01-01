@@ -143,6 +143,7 @@ func (f *Files) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Security-Policy", contentSecurityPolicy)
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-cache")
 	http.ServeContent(w, r, path.Base(rel), info.ModTime(), file)
 }
 
