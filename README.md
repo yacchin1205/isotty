@@ -134,7 +134,7 @@ It also archives the VM's audit log into `.isotty/audit/`, sealed the same way; 
 
 ```bash
 isotty status
-isotty list                               # every isotty VM, with the project it belongs to
+isotty list                               # every isotty VM, with the project it belongs to, and the children of each
 isotty daemon status                      # what the host serves each project, and what went wrong
 isotty audit logs
 isotty audit logs -f
@@ -502,7 +502,7 @@ The agent in the VM can create disposable VMs next to it, for a test server with
 A child takes SSH from its parent only, with a key that exists only there, and is deleted when the parent stops or goes down.
 
 ```bash
-isotty host children enable
+isotty host children add --machine-type e2-standard-8
 isotty up
 ```
 
@@ -521,6 +521,38 @@ isotty-child delete web
 ```
 
 See [Child VM design](docs/CHILD.md).
+
+DOK tasks:
+
+The agent in the VM can run a command on a GPU of [Sakura's Koukaryoku DOK](https://www.sakura.ad.jp/koukaryoku-dok/), for LLM inference or training, within the plans, the number of tasks at once and the time limit you agree to.
+The host runs the task with your API key, hands it its input by a URL that expires, and brings back its output and the files it left; a task that waits or runs is cancelled when its VM stops, goes down or powers itself off.
+
+The host runs the tasks with an API key of Sakura Cloud and hands them their input through a bucket of Sakura's object storage. `login` asks for the two keys, tries them, and keeps them on the host in `~/.isotty/dok.yaml`:
+
+```bash
+isotty host children login --dok-bucket my-bucket        # asks for the API key and the bucket's key; --help says how to make them
+isotty host children add --dok-plan h100-80gb            # one H100, one task at a time, 30 minutes
+isotty host children add --dok-plan v100-32gb --max 2 --time-limit 2h
+isotty up
+```
+
+The project setting is stored with the child VMs', in:
+
+```text
+./.isotty/children.yaml
+```
+
+Inside the VM, with the client of the child VMs:
+
+```bash
+isotty-child run eval --plan h100-80gb --image pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime --input ./eval -- python3 eval.py
+isotty-child list
+isotty-child logs eval
+isotty-child fetch eval ./results
+isotty-child delete eval
+```
+
+See [Child VM design](docs/CHILD.md#dok-tasks).
 
 Xcode:
 

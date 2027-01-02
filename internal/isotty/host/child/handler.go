@@ -65,11 +65,14 @@ var GCP Cloud = gcpCloud{}
 // Relay creates, starts, stops and deletes children of one parent within
 // the agreement.
 type Relay struct {
-	cfg         ProjectConfig
+	cfg         VMs
 	cloud       Cloud
 	parent      vmcfg.GCPConnection
 	projectHash string
 	defaults    Defaults
+	// taken tells of a DOK task of that name, with which a child VM
+	// shares its names; it answers false for a project without DOK tasks.
+	taken func(name string) (bool, error)
 	// mu keeps the count the agreement bounds from being checked by two
 	// creates at once.
 	mu sync.Mutex
@@ -83,8 +86,8 @@ type Defaults struct {
 	ImageProject string
 }
 
-func NewRelay(cfg ProjectConfig, cloud Cloud, parent vmcfg.GCPConnection, projectHash string, defaults Defaults) *Relay {
-	return &Relay{cfg: cfg, cloud: cloud, parent: parent, projectHash: projectHash, defaults: defaults}
+func NewRelay(cfg VMs, cloud Cloud, parent vmcfg.GCPConnection, projectHash string, defaults Defaults, taken func(name string) (bool, error)) *Relay {
+	return &Relay{cfg: cfg, cloud: cloud, parent: parent, projectHash: projectHash, defaults: defaults, taken: taken}
 }
 
 // Handler serves the VM; the host gateway mounts it under /child.
@@ -189,6 +192,15 @@ func (r *Relay) create(req Request) (map[string]any, Event, error) {
 	if err := r.cfg.Allows(req, len(existing)); err != nil {
 		event.Result = "refused"
 		return nil, event, &RefusedError{err}
+	}
+	taken, err := r.taken(req.Name)
+	if err != nil {
+		event.Result = err.Error()
+		return nil, event, err
+	}
+	if taken {
+		event.Result = "refused"
+		return nil, event, &RefusedError{fmt.Errorf("a DOK task named %s exists already", req.Name)}
 	}
 	publicKey, privateKey, err := newKeyPair(req.Name)
 	if err != nil {

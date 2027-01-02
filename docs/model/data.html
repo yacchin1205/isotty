@@ -999,10 +999,52 @@
    "where": "synced",
    "per": "one per project",
    "fields": [
+    "vms: VMs [0..1]",
+    "dok: DokTasks [0..1]",
+    "of the kinds, one at least",
+    "max, machine_types, max_boot_disk_size, expose:\nread from an older file as vms"
+   ],
+   "feature": "Child VMs"
+  },
+  {
+   "id": "children_vms",
+   "path": "VMs",
+   "where": "part",
+   "per": null,
+   "fields": [
     "max: integer, 1 or more",
     "machine_types: string [1..*]",
     "max_boot_disk_size: <n>GB",
     "expose: port [*]"
+   ],
+   "feature": "Child VMs"
+  },
+  {
+   "id": "children_dok",
+   "path": "DokTasks",
+   "where": "part",
+   "per": null,
+   "fields": [
+    "max: integer, 1 or more",
+    "plans: string [1..*]",
+    "max_time_limit: duration, 10m or more"
+   ],
+   "feature": "Child VMs"
+  },
+  {
+   "id": "dok_login",
+   "path": "~/.isotty/dok.yaml",
+   "where": "host",
+   "per": "one per host",
+   "fields": [
+    "zone: string",
+    "access_token: string",
+    "access_token_secret: string",
+    "endpoint: string",
+    "region: string",
+    "bucket: string",
+    "access_key_id: string",
+    "secret_access_key: string"
    ],
    "feature": "Child VMs"
   },
@@ -1713,6 +1755,22 @@
   {
    "from": "wakes",
    "to": "wake",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "children",
+   "to": "children_vms",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "children",
+   "to": "children_dok",
    "kind": "part",
    "label": "",
    "tail": "",

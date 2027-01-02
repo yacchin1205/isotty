@@ -7,9 +7,9 @@ const PinKind = "children"
 
 // File is the project's setting of this kind and its pin.
 var File = pin.File[ProjectConfig]{
-	Kind:  pin.Kind{Name: PinKind, Title: "child VMs", Accept: "`isotty host children enable` again"},
+	Kind:  pin.Kind{Name: PinKind, Title: "children", Accept: "`isotty host children add` again"},
 	Check: ProjectConfig.Validate,
 }
 
-// Empty is never so: the kind is on with its limits, or it has no file.
-func (c ProjectConfig) Empty() bool { return false }
+// Empty is a setting that names no kind of child.
+func (c ProjectConfig) Empty() bool { return c.VMs == nil && c.Dok == nil }

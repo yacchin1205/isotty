@@ -135,6 +135,25 @@ type hold struct {
 	// driven is the browser relay of the connection. It outlives a
 	// reload, since its window holds the human's login.
 	driven *browser.Relay
+	// dokCancelled says the VM's tasks on DOK were cancelled since it was
+	// last seen running. Only run's goroutine reads and writes it.
+	dokCancelled bool
+}
+
+// cancelDokTasks cancels the tasks of a VM that is not running, once for
+// each time it stops: a VM that powered itself off for want of agent work
+// tells no one, and its tasks would hold their GPUs to their time limits.
+func (h *hold) cancelDokTasks(state State) {
+	if h.dokCancelled {
+		return
+	}
+	conn := vmcfg.GCPConnection{ProjectID: state.GCPProjectID, Zone: state.Zone, InstanceName: state.InstanceName}
+	// The VM takes no record now.
+	if err := h.d.a.cancelDokTasks(conn, false); err != nil {
+		h.d.log(state.ProjectPath, "cancel DOK tasks: %v", err)
+		return
+	}
+	h.dokCancelled = true
 }
 
 func (a *App) serveDaemon(homeDir string) error {
@@ -305,12 +324,14 @@ func (h *hold) run(ctx context.Context) {
 		if err != nil || status != vmcfg.GCPStatusRunning {
 			if err == nil {
 				h.set(func(s *holdStatus) { s.Gateway = "waiting for the VM to run" })
+				h.cancelDokTasks(state)
 			}
 			if !h.wait(ctx, daemonPoll) {
 				return
 			}
 			continue
 		}
+		h.dokCancelled = false
 		if err := h.connect(ctx, state); err != nil {
 			h.set(func(s *holdStatus) { s.Gateway = "dropped"; s.LastError = err.Error() })
 		}
