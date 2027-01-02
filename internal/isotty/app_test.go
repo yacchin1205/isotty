@@ -21,7 +21,7 @@ func TestHelpIsNoFailure(t *testing.T) {
 	t.Setenv("ISOTTY_HOME", t.TempDir())
 	for _, args := range [][]string{
 		{"host", "gmail", "add", "-h"},
-		{"host", "children", "enable", "-h"},
+		{"host", "children", "add", "-h"},
 		{"host", "epweave", "add", "-h"},
 		{"host", "ssh", "add", "pi", "-h"},
 	} {

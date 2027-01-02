@@ -61,27 +61,37 @@ Project config, synced with the rest of `.isotty/`:
 ```
 
 ```yaml
-max: 2
-machine_types:
-  - e2-standard-8
-  - n2-highmem-4
-max_boot_disk_size: 200GB
-expose:
-  - 80
-  - 443
+vms:
+  max: 2
+  machine_types:
+    - e2-standard-8
+    - n2-highmem-4
+  max_boot_disk_size: 200GB
+  expose:
+    - 80
+    - 443
 ```
 
 ```bash
-isotty host children enable
-isotty host children enable --machine-type e2-standard-8 --machine-type n2-highmem-4 --max 2 --boot-disk-size 200GB --expose 80 --expose 443
+isotty host children add --machine-type e2-standard-8
+isotty host children add --machine-type n2-highmem-4 --max 2 --boot-disk-size 200GB --expose 8080
+isotty host children remove --machine-type n2-highmem-4 --expose 8080
 isotty host children show
-isotty host children disable
+isotty host children clear
 ```
 
-`enable` writes the whole agreement; running it again replaces it. Without
-flags a child may be what the project's own VM is, its machine type and
-disk size from `vm.yaml` or the defaults, one at a time, with 80 and 443
-open. A child
+The setting is what the agent may have children of, and the human adds to
+it as to the repositories or the directories the agent may use: `add`
+names machine types a child VM may have, and `remove` takes them away.
+The limits stand beside them: how many at once, how large a boot disk,
+which ports open. The first machine types come with one child at a time,
+a disk as large as the project's own VM has and the ports 80 and 443,
+unless `add` says otherwise; a later `add` changes a limit it names and
+leaves the others. `clear` ends the setting: the last machine type does
+not go by `remove`. A file from before the setting had a part for each
+kind, with the fields of the child VMs at its top, is read as it is.
+
+A child
 starts from the image and disk size a VM without `vm.yaml` gets, unless the
 request names others. The image is part of the ask, not of the agreement:
 gcloud resolves `image_project` with the host's login, so any image the
@@ -91,7 +101,7 @@ image carries its licence fee on top of the machine type.
 ### Pin
 
 `.isotty/` is synced two-way with `/workspace`, so an agent in the VM could
-rewrite `children.yaml` and widen it. `isotty host children enable`
+rewrite `children.yaml` and widen it. `isotty host children add`
 therefore also records the accepted agreement on the host:
 
 ```text
@@ -164,4 +174,4 @@ the parent.
   the only ones open at all besides SSH from the parent
 * the agreement bounds the count and the shape, not the image
 * children are found by label, so `stop` and `down` delete them even after
-  `isotty host children disable`
+  `isotty host children clear`

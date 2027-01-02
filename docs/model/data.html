@@ -999,6 +999,18 @@
    "where": "synced",
    "per": "one per project",
    "fields": [
+    "vms: VMs [0..1]",
+    "of the kinds, one at least",
+    "max, machine_types, max_boot_disk_size, expose:\nread from an older file as vms"
+   ],
+   "feature": "Child VMs"
+  },
+  {
+   "id": "children_vms",
+   "path": "VMs",
+   "where": "part",
+   "per": null,
+   "fields": [
     "max: integer, 1 or more",
     "machine_types: string [1..*]",
     "max_boot_disk_size: <n>GB",
@@ -1713,6 +1725,14 @@
   {
    "from": "wakes",
    "to": "wake",
+   "kind": "part",
+   "label": "",
+   "tail": "",
+   "head": ""
+  },
+  {
+   "from": "children",
+   "to": "children_vms",
    "kind": "part",
    "label": "",
    "tail": "",

@@ -502,7 +502,7 @@ The agent in the VM can create disposable VMs next to it, for a test server with
 A child takes SSH from its parent only, with a key that exists only there, and is deleted when the parent stops or goes down.
 
 ```bash
-isotty host children enable
+isotty host children add --machine-type e2-standard-8
 isotty up
 ```
 

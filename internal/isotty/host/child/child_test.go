@@ -20,8 +20,8 @@ import (
 	vmcfg "github.com/yazawa/isotty/internal/isotty/vm"
 )
 
-func testConfig() ProjectConfig {
-	return ProjectConfig{Max: 2, MachineTypes: []string{"e2-standard-8", "n2-highmem-4"}, MaxBootDiskSize: "200GB", Expose: []int{80, 443}}
+func testConfig() VMs {
+	return VMs{Max: 2, MachineTypes: []string{"e2-standard-8", "n2-highmem-4"}, MaxBootDiskSize: "200GB", Expose: []int{80, 443}}
 }
 
 var testParent = vmcfg.GCPConnection{ProjectID: "demo-project", Zone: "us-central1-f", InstanceName: "isotty-abc123"}
@@ -114,15 +114,24 @@ func doJSON(t *testing.T, method, url string, body any) (int, map[string]any) {
 	return resp.StatusCode, payload
 }
 
+// The setting is read with the child VMs as one of its parts, and so is a
+// file from before it had parts, whose fields at the top are theirs.
 func TestParseProjectConfig(t *testing.T) {
-	cfg, err := File.Parse([]byte("max: 2\nmachine_types: [e2-standard-8, n2-highmem-4]\nmax_boot_disk_size: 200GB\nexpose: [80, 443]\n"))
-	if err != nil || !reflect.DeepEqual(cfg, testConfig()) {
-		t.Fatalf("File.Parse() = %+v, %v", cfg, err)
+	for _, file := range []string{
+		"vms:\n  max: 2\n  machine_types: [e2-standard-8, n2-highmem-4]\n  max_boot_disk_size: 200GB\n  expose: [80, 443]\n",
+		"max: 2\nmachine_types: [e2-standard-8, n2-highmem-4]\nmax_boot_disk_size: 200GB\nexpose: [80, 443]\n",
+	} {
+		cfg, err := File.Parse([]byte(file))
+		if err != nil || !reflect.DeepEqual(*cfg.VMs, testConfig()) {
+			t.Fatalf("File.Parse(%q) = %+v, %v", file, cfg, err)
+		}
 	}
 	if _, err := File.Parse([]byte("max: 1\nmachine_types: [e2-standard-4]\nmax_boot_disk_size: 50GB\n")); err != nil {
 		t.Fatalf("no expose should be fine: %v", err)
 	}
 	for _, bad := range []string{
+		"{}\n",
+		"vms:\n  max: 1\n  machine_types: [e2-standard-4]\n  max_boot_disk_size: 50GB\nmax: 1\n",
 		"max: 0\nmachine_types: [e2-standard-4]\nmax_boot_disk_size: 50GB\n",
 		"max: 1\nmachine_types: []\nmax_boot_disk_size: 50GB\n",
 		"max: 1\nmachine_types: [E2]\nmax_boot_disk_size: 50GB\n",
@@ -167,21 +176,34 @@ func TestAllows(t *testing.T) {
 
 func TestVerifyPinned(t *testing.T) {
 	homeDir := t.TempDir()
-	if _, err := File.Verify(homeDir, "abc", testConfig()); err == nil || !strings.Contains(err.Error(), "not pinned") {
+	if _, err := File.Verify(homeDir, "abc", ProjectConfig{VMs: &VMs{}}); err == nil || !strings.Contains(err.Error(), "not pinned") {
 		t.Fatalf("File.Verify() without pin = %v", err)
 	}
-	if err := pin.Save(homeDir, "abc", PinKind, testConfig()); err != nil {
+	of := func(vms VMs) ProjectConfig { return ProjectConfig{VMs: &vms} }
+	if err := pin.Save(homeDir, "abc", PinKind, of(testConfig())); err != nil {
 		t.Fatal(err)
 	}
 	reordered := testConfig()
 	reordered.MachineTypes = []string{"n2-highmem-4", "e2-standard-8"}
-	if _, err := File.Verify(homeDir, "abc", reordered); err != nil {
+	if _, err := File.Verify(homeDir, "abc", of(reordered)); err != nil {
 		t.Fatalf("File.Verify(reordered) = %v", err)
 	}
 	widened := testConfig()
 	widened.Max = 10
-	if _, err := File.Verify(homeDir, "abc", widened); err == nil || !strings.Contains(err.Error(), "differs") {
+	if _, err := File.Verify(homeDir, "abc", of(widened)); err == nil || !strings.Contains(err.Error(), "differs") {
 		t.Fatalf("File.Verify(widened) = %v", err)
+	}
+	// A pin kept from before the setting had parts still stands for the
+	// same agreement.
+	former := "max: 2\nmachine_types: [e2-standard-8, n2-highmem-4]\nmax_boot_disk_size: 200GB\nexpose: [80, 443]\n"
+	if err := os.WriteFile(File.PinPath(homeDir, "abc"), []byte(former), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := File.Verify(homeDir, "abc", of(testConfig())); err != nil {
+		t.Fatalf("File.Verify() against a pin of the former form = %v", err)
+	}
+	if _, err := File.Verify(homeDir, "abc", of(widened)); err == nil {
+		t.Fatal("a pin of the former form let a wider file through")
 	}
 }
 

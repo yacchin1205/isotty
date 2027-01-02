@@ -65,7 +65,7 @@ var GCP Cloud = gcpCloud{}
 // Relay creates, starts, stops and deletes children of one parent within
 // the agreement.
 type Relay struct {
-	cfg         ProjectConfig
+	cfg         VMs
 	cloud       Cloud
 	parent      vmcfg.GCPConnection
 	projectHash string
@@ -83,7 +83,7 @@ type Defaults struct {
 	ImageProject string
 }
 
-func NewRelay(cfg ProjectConfig, cloud Cloud, parent vmcfg.GCPConnection, projectHash string, defaults Defaults) *Relay {
+func NewRelay(cfg VMs, cloud Cloud, parent vmcfg.GCPConnection, projectHash string, defaults Defaults) *Relay {
 	return &Relay{cfg: cfg, cloud: cloud, parent: parent, projectHash: projectHash, defaults: defaults}
 }
 

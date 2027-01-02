@@ -216,8 +216,9 @@ func (a *App) printUsage() {
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host dns add --provider route53 --name <record name>... [--profile <name>] [--hosted-zone <id>]")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host dns remove --name <record name>")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host dns show")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host children enable [--machine-type <type>]... [--max <n>] [--boot-disk-size <size>] [--expose <port>]...")
-	fmt.Fprintln(a.stdout, "  isotty [--debug] host children disable")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host children add --machine-type <type>... [--max <n>] [--boot-disk-size <size>] [--expose <port>]...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host children remove [--machine-type <type>]... [--expose <port>]...")
+	fmt.Fprintln(a.stdout, "  isotty [--debug] host children clear")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host children show")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host xcode enable --allow build|test|install|archive|upload... --destination simulator|macos|device... [--device <udid>]... [--team <id>]...")
 	fmt.Fprintln(a.stdout, "  isotty [--debug] host xcode disable")
@@ -955,8 +956,8 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 		mux.Handle("/dns/", http.StripPrefix("/dns", handler))
 		services = append(services, "DNS")
 	}
-	if childCfg != nil {
-		mux.Handle("/child/", http.StripPrefix("/child", a.childHandler(*childCfg, conn, projectHash, record)))
+	if childCfg != nil && childCfg.VMs != nil {
+		mux.Handle("/child/", http.StripPrefix("/child", a.childHandler(*childCfg.VMs, conn, projectHash, record)))
 		services = append(services, "child VMs")
 	}
 	if xcodeCfg != nil {
@@ -1050,7 +1051,7 @@ func (a *App) gatewayHandler(conn vmcfg.GCPConnection, projectHash string, files
 
 // childHandler creates and deletes child VMs of the attached VM with the
 // host's gcloud login, recording every one in the VM event log.
-func (a *App) childHandler(cfg child.ProjectConfig, conn vmcfg.GCPConnection, projectHash string, record func(runtimecfg.VMEventRecord) error) http.Handler {
+func (a *App) childHandler(cfg child.VMs, conn vmcfg.GCPConnection, projectHash string, record func(runtimecfg.VMEventRecord) error) http.Handler {
 	defaults := child.Defaults{BootDiskSize: vmcfg.DefaultChildDiskSize, ImageFamily: vmcfg.DefaultChildImageFamily, ImageProject: vmcfg.DefaultChildImageProject}
 	relay := child.NewRelay(cfg, child.GCP, conn, projectHash, defaults)
 	return child.Handler(relay, func(event child.Event) error {

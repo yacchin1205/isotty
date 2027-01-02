@@ -52,7 +52,7 @@ isotty-child delete web
 - As many children, of the machine types, with the disk and the open ports
   that `isotty-child status` lists. Anything else is refused by the gateway
   before any credential is used; if the task needs it, ask the human to
-  change the pin with `isotty host children enable`.
+  change the pin with `isotty host children add`.
 - The host records every create, start, stop and delete, with the machine
   type, image, open ports and external IP. What runs on the child is not recorded; say
   in your report what you set up there.
