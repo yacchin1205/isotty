@@ -1542,6 +1542,9 @@ func attachShellCommand(workspacePath string, shell attachShell) string {
 // child already gone; they live only as long as the VM runs, and nothing
 // about them is kept. With record, each deletion goes into the VM event log.
 func (a *App) deleteChildren(conn vmcfg.GCPConnection, record bool) error {
+	if err := a.cancelDokTasks(conn, record); err != nil {
+		return fmt.Errorf("cancel DOK tasks: %w", err)
+	}
 	children, err := vmcfg.ListChildInstances(conn)
 	if err != nil {
 		return fmt.Errorf("list child VMs: %w", err)
@@ -1567,6 +1570,49 @@ func (a *App) deleteChildren(conn vmcfg.GCPConnection, record bool) error {
 		return fmt.Errorf("delete child VM firewall rules: %w", err)
 	}
 	return nil
+}
+
+// dokBackends are DOK and the bucket as the host's file names them. Tests
+// replace them.
+var dokBackends = func(cfg dok.HostConfig) (dok.API, dok.Store) {
+	return dok.NewClient(cfg), dok.NewStorage(cfg)
+}
+
+// cancelDokTasks cancels the tasks the VM has waiting or running on DOK,
+// and removes their inputs: no GPU goes on for a parent that is not
+// there. Whether the project is still agreed to run tasks is not asked: a
+// task from before the agreement was withdrawn holds its GPU all the
+// same. A host without the file of DOK's key has none to cancel.
+func (a *App) cancelDokTasks(conn vmcfg.GCPConnection, record bool) error {
+	homeDir, err := isottyHome()
+	if err != nil {
+		return err
+	}
+	if _, err := os.Stat(dok.HostConfigPath(homeDir)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	hostCfg, err := dok.LoadHostConfig(homeDir)
+	if err != nil {
+		return err
+	}
+	api, store := dokBackends(hostCfg)
+	events, cancelErr := dok.NewRelay(dok.Tasks{}, api, store, conn.InstanceName, hashOf(conn), nil).CancelAll()
+	for _, e := range events {
+		a.phase("Cancelling DOK task %s (%s): %s", e.Name, e.Task, e.Result)
+		if !record {
+			continue
+		}
+		event, err := runtimecfg.NewDokVMEvent(hashOf(conn), e.Operation, e.Name, e.Task, "", e.Result)
+		if err != nil {
+			return errors.Join(cancelErr, err)
+		}
+		if err := runtimecfg.RecordVMEvent(a.auditTarget(conn), event, a.debug); err != nil {
+			return errors.Join(cancelErr, fmt.Errorf("record dok-cancel event: %w", err))
+		}
+	}
+	return cancelErr
 }
 
 // hashOf is the project hash an instance name carries.
