@@ -18,6 +18,7 @@ import re
 import shlex
 import subprocess
 import sys
+import time
 
 GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/wake'
 NAME = 'isotty-wake'
@@ -264,6 +265,10 @@ def type_into(state, prompt):
     if pane is None:
         raise SystemExit(f"isotty-wake: the agent of {state['session']} runs outside tmux")
     subprocess.run(['tmux', 'send-keys', '-t', pane, '-l', '--', prompt], check=True)
+    # Not at once: Codex takes characters that come in a burst for a paste,
+    # and an Enter within 120 ms of them for a line break of it, which
+    # leaves the prompt in its input box and the turn not begun.
+    time.sleep(1)
     subprocess.run(['tmux', 'send-keys', '-t', pane, 'Enter'], check=True)
     return pane
 
