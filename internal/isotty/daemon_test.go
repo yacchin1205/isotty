@@ -72,6 +72,50 @@ func TestDaemonControl(t *testing.T) {
 	}
 }
 
+// A daemon that takes a project up for a wake, after its binary was
+// replaced on disk, goes on serving: it does not stop itself as the older
+// daemon. A command of the human's then replaces it.
+func TestADaemonDoesNotReplaceItself(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ISOTTY_HOME", home)
+	var out bytes.Buffer
+	serving := &App{stdout: &out, stderr: &out}
+	served := make(chan error, 1)
+	go func() { served <- serving.serveDaemon(home) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if _, err := daemonStatus(home); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the daemon did not answer:\n%s", out.String())
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	digest := executableDigest
+	executableDigest = func() (string, error) { return "the binary an upgrade put in its place", nil }
+	t.Cleanup(func() { executableDigest = digest })
+
+	if err := serving.handToDaemon(home, "woken"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := daemonStatus(home); err != nil {
+		t.Fatalf("the daemon stopped itself: %v\n%s", err, out.String())
+	}
+
+	if err := (&App{stdout: &out, stderr: &out}).replaceOlderDaemon(home); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a command of another binary did not replace the daemon")
+	}
+}
+
 // The gateway's ssh ends when its forward cannot bind; it holds no terminal.
 func TestDaemonSSHArgs(t *testing.T) {
 	args := strings.Join(daemonSSHArgs(vmcfg.GCPConnection{InstanceName: "isotty-abc", Zone: "z", ProjectID: "p", SSHConfigPath: "/c"}, "-R", "127.0.0.1:61001:127.0.0.1:5000"), " ")

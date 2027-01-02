@@ -63,6 +63,9 @@ type App struct {
 	stdout io.Writer
 	stderr io.Writer
 	debug  bool
+	// daemon is true in the process that serves the daemon, whose `up`
+	// for a wake is the daemon's own.
+	daemon bool
 }
 
 func NewApp() *App {
@@ -352,10 +355,7 @@ func (a *App) runUp(args []string) error {
 		return err
 	}
 	if err := a.runPhase("Handing the project to the isotty daemon", func() error {
-		if err := a.ensureDaemon(homeDir); err != nil {
-			return err
-		}
-		return reloadProject(homeDir, state.ProjectHash)
+		return a.handToDaemon(homeDir, state.ProjectHash)
 	}); err != nil {
 		return err
 	}
