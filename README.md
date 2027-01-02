@@ -116,6 +116,8 @@ isotty schedule status    # each wake's next time and its last try
 isotty schedule disable
 ```
 
+A wake needs your logins on the host: gcloud to start the VM, and `aws login` where the project's agents act on AWS. When one is expected to end before a wake, the daemon shows a notification on a Mac twelve hours before the wake, and `isotty schedule status` says it under the wake. A login does not tell when it ends, so you say how long one lasts in `~/.isotty/login.yaml` on the host, `gcloud: 24h` and `aws: 12h` unless you do; `0` is a login that does not end.
+
 See [Wake design](docs/WAKE.md).
 
 Destroy the environment:

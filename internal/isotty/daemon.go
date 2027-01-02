@@ -175,6 +175,7 @@ func (a *App) serveDaemon(homeDir string) error {
 		}
 	}()
 	go d.serveWakes()
+	go d.serveLoginNotices()
 	for {
 		if err := d.syncHolds(); err != nil {
 			d.log("", "list projects: %v", err)

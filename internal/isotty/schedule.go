@@ -83,6 +83,11 @@ func (a *App) scheduleStatus(homeDir string) error {
 		}
 		if len(requests) == 0 {
 			fmt.Fprintln(a.stdout, "  no wakes")
+			continue
+		}
+		logins, err := wakeLogins(homeDir, consent.ProjectHash)
+		if err != nil {
+			return err
 		}
 		for _, r := range requests {
 			fmt.Fprintf(a.stdout, "  %s  %s  %s %s  %s\n", r.ID, describeWakeTime(r), r.Agent, r.Session, oneLine(r.Prompt, 60))
@@ -92,6 +97,11 @@ func (a *App) scheduleStatus(homeDir string) error {
 					state, failed = "last failed", true
 				}
 				fmt.Fprintf(a.stdout, "      %s %s: %s\n", state, r.Last.At.Local().Format("01/02 15:04"), oneLine(r.Last.Text, 200))
+			}
+			for _, l := range logins {
+				if !r.GivenUp && r.At.After(time.Now()) && l.Ends().Before(r.At) {
+					fmt.Fprintf(a.stdout, "      %s, before this wake; `%s` after %s lasts until it\n", describeShortLogin(l), l.Again, r.At.Add(-l.Lasts).Local().Format("01/02 15:04"))
+				}
 			}
 		}
 	}
