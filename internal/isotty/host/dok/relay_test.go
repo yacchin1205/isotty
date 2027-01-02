@@ -1,16 +1,24 @@
 package dok
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 )
 
 // fakeDOK keeps tasks as DOK does: by id, with their tags. A cancelled
@@ -394,5 +402,129 @@ func TestAStoppingParentCancelsItsTasks(t *testing.T) {
 	}
 	if len(dok.tasks) != 4 {
 		t.Fatalf("records were removed: %v", dok.tasks)
+	}
+}
+
+// The agent's way through a task with the client in its VM: it runs a
+// command with a directory of input, sees the task wait and end, reads its
+// output, brings what it left into a directory, and deletes it. This
+// project has no child VMs.
+func TestTheClientRunsATaskAndBringsBackWhatItLeft(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	fake, store := newFakeDOK(), &fakeStore{files: map[string]string{}}
+	relay := NewRelay(Tasks{Max: 1, Plans: []string{"h100-80gb"}, MaxTimeLimit: "30m"}, fake, store, "isotty-abc", "abc", nil)
+	relay.settle, relay.poll = time.Second, time.Millisecond
+	mux := http.NewServeMux()
+	mux.Handle("/dok/", http.StripPrefix("/dok", Handler(relay, func(Event) error { return nil })))
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		gateway.WriteError(w, http.StatusNotFound, "the host serves nothing at "+r.URL.Path+" for this project now")
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	home := t.TempDir()
+	script := filepath.Join(home, "isotty-child")
+	// The client is the child VMs' too, and is kept with them.
+	source, err := os.ReadFile("../child/assets/isotty-child.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(script, []byte(strings.ReplaceAll(gateway.Client(string(source)), "http://127.0.0.1:__ISOTTY_GATEWAY_PORT__", server.URL)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	client := func(args ...string) (string, int) {
+		cmd := exec.Command("python3", append([]string{script}, args...)...)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, err := cmd.CombinedOutput()
+		var exit *exec.ExitError
+		if errors.As(err, &exit) {
+			return string(out), exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return string(out), 0
+	}
+
+	if out, code := client("status"); code != 0 || !strings.Contains(out, "up to 1 task(s) waiting or running, on the plan(s) h100-80gb") || strings.Contains(out, "child VM") {
+		t.Fatalf("status = %q, %d", out, code)
+	}
+	input := filepath.Join(home, "input")
+	if err := os.MkdirAll(filepath.Join(input, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{"eval.py": "print('hi')\n", "data/prompts.txt": "one\ntwo\n"} {
+		if err := os.WriteFile(filepath.Join(input, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, code := client("run", "eval", "--plan", "h100-80gb", "--image", "pytorch/pytorch:2.5", "--time-limit", "20m", "--input", input, "--", "python3", "eval.py", "--out", "/opt/artifact")
+	if code != 0 || !strings.Contains(out, "eval\twaiting\th100-80gb\tpytorch/pytorch:2.5\texit -\t-\t-") {
+		t.Fatalf("run = %q, %d", out, code)
+	}
+	// What was put in the bucket is the directory's contents, packed.
+	packed, err := gzip.NewReader(strings.NewReader(store.files["isotty/isotty-abc/eval.tgz"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for reader := tar.NewReader(packed); ; {
+		header, err := reader.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		names = append(names, header.Name)
+	}
+	if !slices.Equal(names, []string{"data/", "data/prompts.txt", "eval.py"}) {
+		t.Fatalf("the input holds %v", names)
+	}
+
+	if out, code := client("run", "again", "--plan", "h100-80gb", "--image", "i", "--", "true"); code != 1 || !strings.Contains(out, "may have 1 DOK task(s) waiting or running and has 1") {
+		t.Fatalf("a second task = %q, %d", out, code)
+	}
+	if out, code := client("logs", "eval"); code != 1 || !strings.Contains(out, "eval has no output: it is waiting") {
+		t.Fatalf("logs of a waiting task = %q, %d", out, code)
+	}
+
+	// The task ends, having left two files in its artifact directory.
+	var artifact bytes.Buffer
+	zipped := gzip.NewWriter(&artifact)
+	writer := tar.NewWriter(zipped)
+	for name, content := range map[string]string{"answers.jsonl": "{}\n", "timing.txt": "95 s\n"} {
+		if err := writer.WriteHeader(&tar.Header{Name: name, Mode: 0o644, Size: int64(len(content))}); err != nil {
+			t.Fatal(err)
+		}
+		writer.Write([]byte(content))
+	}
+	writer.Close()
+	zipped.Close()
+	fake.ends("t1", "done", 0, "loaded the model\n95 s\n")
+	fake.artifacts["a-t1"] = artifact.String()
+
+	if out, code := client("list"); code != 0 || !strings.Contains(out, "eval\tdone\th100-80gb\tpytorch/pytorch:2.5\texit 0\t12s\tartifact") {
+		t.Fatalf("list = %q, %d", out, code)
+	}
+	if out, code := client("logs", "eval"); code != 0 || out != "loaded the model\n95 s\n" {
+		t.Fatalf("logs = %q, %d", out, code)
+	}
+	results := filepath.Join(home, "results")
+	if out, code := client("fetch", "eval", results); code != 0 || !strings.Contains(out, "2 file(s) of eval in "+results) {
+		t.Fatalf("fetch = %q, %d", out, code)
+	}
+	if got, err := os.ReadFile(filepath.Join(results, "timing.txt")); err != nil || string(got) != "95 s\n" {
+		t.Fatalf("fetched %q %v", got, err)
+	}
+	if out, code := client("ssh", "eval"); code != 1 || !strings.Contains(out, "eval is a DOK task, which cannot be entered") {
+		t.Fatalf("ssh = %q, %d", out, code)
+	}
+	if out, code := client("delete", "eval"); code != 0 || !strings.Contains(out, "deleted DOK task t1") || len(fake.tasks) != 0 || len(store.files) != 0 {
+		t.Fatalf("delete = %q, %d; tasks %v, files %v", out, code, fake.tasks, store.files)
+	}
+	// What was fetched stays after the task is gone.
+	if _, err := os.Stat(filepath.Join(results, "answers.jsonl")); err != nil {
+		t.Fatal(err)
 	}
 }

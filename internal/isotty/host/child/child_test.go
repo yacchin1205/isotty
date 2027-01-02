@@ -378,26 +378,8 @@ func TestClientScript(t *testing.T) {
 		t.Skip("python3 is not installed")
 	}
 	cloud := &fakeCloud{}
-	gateway, _ := newTestGateway(t, cloud)
-	home := t.TempDir()
-	script := filepath.Join(home, "isotty-child")
-	if err := os.WriteFile(script, []byte(strings.ReplaceAll(clientScript, "http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/child", gateway.URL)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	run := func(args ...string) (string, int) {
-		cmd := exec.Command("python3", append([]string{script}, args...)...)
-		cmd.Env = append(os.Environ(), "HOME="+home)
-		out, err := cmd.CombinedOutput()
-		code := 0
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) {
-			code = exitErr.ExitCode()
-		} else if err != nil {
-			t.Fatal(err)
-		}
-		return string(out), code
-	}
-	if out, code := run("status"); code != 0 || !strings.Contains(out, "up to 2 child VM(s) of type e2-standard-8, n2-highmem-4") {
+	run, home := clientOf(t, cloud, nil)
+	if out, code := run("status"); code != 0 || !strings.Contains(out, "up to 2 child VM(s) of type e2-standard-8, n2-highmem-4") || strings.Contains(out, "DOK") {
 		t.Fatalf("status = %q, %d", out, code)
 	}
 	if out, code := run("create", "web", "--machine-type", "e2-standard-8", "--expose", "80", "--expose", "443"); code != 0 || !strings.Contains(out, "web\tRUNNING\te2-standard-8\t10.128.0.9\t203.0.113.9\t80,443") {
@@ -438,6 +420,88 @@ func TestClientScript(t *testing.T) {
 	}
 	if _, err := os.Stat(key); !os.IsNotExist(err) {
 		t.Fatal("the key must go with the child")
+	}
+}
+
+// clientOf is the client in a VM whose host serves child VMs, and DOK
+// tasks when dok is given, as the gateway does: each under its own path,
+// and a path it does not serve answered in the gateway's words.
+func clientOf(t *testing.T, cloud *fakeCloud, dok http.Handler) (run func(args ...string) (string, int), home string) {
+	t.Helper()
+	relay := NewRelay(testConfig(), cloud, testParent, "abc123", Defaults{BootDiskSize: "50GB", ImageFamily: "ubuntu-2404-lts-amd64", ImageProject: "ubuntu-os-cloud"}, func(string) (bool, error) { return false, nil })
+	mux := http.NewServeMux()
+	mux.Handle("/child/", http.StripPrefix("/child", Handler(relay, func(Event) error { return nil })))
+	if dok != nil {
+		mux.Handle("/dok/", http.StripPrefix("/dok", dok))
+	}
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		gateway.WriteError(w, http.StatusNotFound, "the host serves nothing at "+r.URL.Path+" for this project now")
+	})
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	home = t.TempDir()
+	script := filepath.Join(home, "isotty-child")
+	if err := os.WriteFile(script, []byte(strings.ReplaceAll(clientScript, "http://127.0.0.1:__ISOTTY_GATEWAY_PORT__", server.URL)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return func(args ...string) (string, int) {
+		cmd := exec.Command("python3", append([]string{script}, args...)...)
+		cmd.Env = append(os.Environ(), "HOME="+home)
+		out, err := cmd.CombinedOutput()
+		code := 0
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			code = exitErr.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return string(out), code
+	}, home
+}
+
+// A child VM and a DOK task are listed together and deleted by the same
+// command, and a command that is for the other kind says so, with what
+// does its work for this one.
+func TestClientTellsTheTwoKindsApart(t *testing.T) {
+	if _, err := exec.LookPath("python3"); err != nil {
+		t.Skip("python3 is not installed")
+	}
+	dok := http.NewServeMux()
+	dok.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
+		gateway.WriteJSON(w, http.StatusOK, map[string]any{"agreement": map[string]any{"max": 1, "plans": []string{"h100-80gb"}, "max_time_limit": "30m"}, "parent": "isotty-abc123", "max_input": 32 << 20})
+	})
+	dok.HandleFunc("GET /list", func(w http.ResponseWriter, _ *http.Request) {
+		gateway.WriteJSON(w, http.StatusOK, map[string]any{"tasks": []map[string]any{{"name": "eval", "task": "t1", "status": "done", "plan": "h100-80gb", "image": "pytorch/pytorch:2.5",
+			"exit_code": 0, "execution_seconds": 95, "artifact": true}}})
+	})
+	cloud := &fakeCloud{}
+	run, _ := clientOf(t, cloud, dok)
+	if out, code := run("create", "web", "--machine-type", "e2-standard-8"); code != 0 {
+		t.Fatalf("create = %q, %d", out, code)
+	}
+	out, code := run("list")
+	if code != 0 || !strings.Contains(out, "web\tRUNNING\te2-standard-8") || !strings.Contains(out, "eval\tdone\th100-80gb\tpytorch/pytorch:2.5\texit 0\t95s\tartifact") {
+		t.Fatalf("list = %q, %d", out, code)
+	}
+	if out, code := run("status"); code != 0 || !strings.Contains(out, "up to 2 child VM(s)") || !strings.Contains(out, "up to 1 task(s) waiting or running, on the plan(s) h100-80gb") || !strings.Contains(out, "input of up to 32 MiB") {
+		t.Fatalf("status = %q, %d", out, code)
+	}
+	for _, command := range []string{"ssh", "stop", "start"} {
+		if out, code := run(command, "eval"); code != 1 || !strings.Contains(out, "eval is a DOK task, which cannot be entered, stopped or started") {
+			t.Errorf("%s of a task = %q, %d", command, out, code)
+		}
+	}
+	if out, code := run("ssh", "eval"); !strings.Contains(out, "`isotty-child logs eval` and `isotty-child fetch eval <dir>` read what it left") {
+		t.Errorf("ssh of a task = %q, %d", out, code)
+	}
+	if out, code := run("ssh", "none"); code != 1 || !strings.Contains(out, "no child named none") {
+		t.Errorf("ssh of no child = %q, %d", out, code)
+	}
+	if out, code := run("delete", "web"); code != 0 || !strings.Contains(out, "deleted isotty-abc123-web") {
+		t.Fatalf("delete of a VM = %q, %d", out, code)
+	}
+	if out, code := run("delete", "none"); code != 1 || !strings.Contains(out, "no child named none") {
+		t.Fatalf("delete of no child = %q, %d", out, code)
 	}
 }
 
