@@ -143,6 +143,7 @@ func (a *App) serveDaemon(homeDir string) error {
 		return err
 	}
 	defer lock.Close()
+	a.daemon = true
 	socket := daemonSocketPath(homeDir)
 	if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -909,6 +910,22 @@ func reloadProject(homeDir, projectHash string) error {
 	return nil
 }
 
+// handToDaemon has the daemon read the project again, and starts the
+// daemon first when none runs or the one that runs is of another binary.
+func (a *App) handToDaemon(homeDir, projectHash string) error {
+	// Not the daemon's own up for a wake: a binary changed on disk since
+	// the daemon started, by an upgrade, would have it stop itself as the
+	// older one, and the start that follows would never come, since the
+	// process to make it is the one stopped. Every project's wakes and
+	// services would end until the human ran a command.
+	if !a.daemon {
+		if err := a.ensureDaemon(homeDir); err != nil {
+			return err
+		}
+	}
+	return reloadProject(homeDir, projectHash)
+}
+
 // ensureDaemon starts the daemon when it is not running: on a Mac as the
 // launchd agent, which starts it at login from then on; elsewhere as a
 // process of its own, as mutagen's commands start mutagen's daemon.
@@ -967,8 +984,8 @@ func (a *App) replaceOlderDaemon(homeDir string) error {
 	return a.stopDaemon(homeDir)
 }
 
-// executableDigest names the binary this process runs.
-func executableDigest() (string, error) {
+// executableDigest names the binary this process runs. Tests replace it.
+var executableDigest = func() (string, error) {
 	path, err := os.Executable()
 	if err != nil {
 		return "", err
