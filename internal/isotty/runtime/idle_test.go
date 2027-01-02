@@ -36,6 +36,8 @@ func newIdleVM(t *testing.T, seconds int) *idleVM {
 		"__ISOTTY_IDLE_LAST_WORK__", vm.lastWork,
 		"__ISOTTY_IDLE_NOTICE__", filepath.Join(dir, "idle-notice.json"),
 		"__ISOTTY_IDLE_UNREAD__", filepath.Join(dir, "idle-opeco-unread.json"),
+		"__ISOTTY_NOTES__", filepath.Join(dir, "isotty-notes"),
+		"__ISOTTY_IDLE_PADS__", filepath.Join(dir, "idle-pads.json"),
 		"__ISOTTY_WAKE__", filepath.Join(dir, "bin", "isotty-wake"),
 		"__ISOTTY_EVENTS__", vm.events,
 		// Booted long ago: a runner may have booted minutes before the test.
@@ -291,7 +293,7 @@ func TestIdleHooks(t *testing.T) {
 			t.Errorf("%s hooks: %s", agent, hooks)
 		}
 	}
-	command := IdleStopCommand([]string{"claude"}, 30*time.Minute, 5*time.Minute, "/usr/local/bin/isotty-opeco-session", "/var/lib/isotty/opeco", "/usr/local/bin/isotty-wake")
+	command := IdleStopCommand([]string{"claude"}, 30*time.Minute, 5*time.Minute, "/usr/local/bin/isotty-opeco-session", "/var/lib/isotty/opeco", "/usr/local/bin/isotty-wake", "/usr/local/bin/isotty-notes")
 	for _, w := range []string{"enable --now isotty-idle.timer", "hooks \"$HOME\"/.claude/settings.json", "'" + IdleClientPath + " hook claude'"} {
 		if !strings.Contains(command, w) {
 			t.Errorf("command lacks %s", w)
@@ -489,6 +491,61 @@ func TestASessionWithoutWorkIsToldOfOpecoResponses(t *testing.T) {
 	log, err := os.ReadFile(vm.events)
 	if err != nil || strings.Count(string(log), `"type":"opeco-unread"`) != 2 {
 		t.Fatalf("event log: %s %v", log, err)
+	}
+}
+
+// The pads others wrote on while no agent had work are told to the session
+// that last had some, with what reads each, once, and that turn is work.
+// The state the host answered is what it is asked with next; while the
+// host does not answer, no session is told and the power-off goes on.
+func TestASessionWithoutWorkIsToldOfPadsOthersWroteOn(t *testing.T) {
+	vm := newIdleVM(t, 1800)
+	dir := filepath.Dir(vm.script)
+	answer, asked := filepath.Join(dir, "answer"), filepath.Join(dir, "asked")
+	if err := os.WriteFile(filepath.Join(dir, "isotty-notes"), []byte("#!/bin/sh\n[ \"$1\" = news ] || exit 2\ncat >> "+asked+"\necho >> "+asked+"\n[ -f "+answer+" ] || { echo 'the host is not reachable' >&2; exit 1; }\ncat "+answer+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	answers := func(content string) {
+		t.Helper()
+		if err := os.WriteFile(answer, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, session := range []string{"s1", "s2"} {
+		vm.hook("claude", event("UserPromptSubmit", session, nil))
+		vm.hook("claude", event("Stop", session, nil))
+		vm.age(time.Minute)
+	}
+	answers(`{"state": {"through": "t1", "revs": {"p": 4}}, "news": []}`)
+	vm.check()
+	if said := vm.saidTo(); said != "" {
+		t.Fatalf("told of nothing: %q", said)
+	}
+
+	answers(`{"state": {"through": "t2", "revs": {"p": 9}}, "news": [{"pad_id": "p", "title": "isotty/the human's board", "since": 4, "revisions": 9}]}`)
+	vm.age(time.Hour)
+	vm.check()
+	if vm.poweredOff() {
+		t.Fatal("powered off as it told a session of the pads")
+	}
+	want := `s2 isotty: others wrote on the pads of this project while no agent had work. Read what they added and act on what is for you: isotty-notes changes 'isotty/the human'"'"'s board' --since 4` + "\n"
+	if said := vm.saidTo(); said != want {
+		t.Fatalf("said %q", said)
+	}
+
+	if err := os.Remove(answer); err != nil {
+		t.Fatal(err)
+	}
+	vm.check()
+	if said := vm.saidTo(); said != want {
+		t.Fatalf("said %q", said)
+	}
+	if !vm.poweredOff() {
+		t.Fatal("a host that did not answer held the power-off up")
+	}
+	got, err := os.ReadFile(asked)
+	if err != nil || string(got) != "null\n"+`{"through": "t1", "revs": {"p": 4}}`+"\n"+`{"through": "t2", "revs": {"p": 9}}`+"\n" {
+		t.Fatalf("asked with %q %v", got, err)
 	}
 }
 

@@ -23,6 +23,7 @@ const (
 	idleLastWork    = "/var/lib/isotty/idle-last-work.json"
 	idleNotice      = "/var/lib/isotty/idle-notice.json"
 	idleUnread      = "/var/lib/isotty/idle-opeco-unread.json"
+	idlePads        = "/var/lib/isotty/idle-pads.json"
 	idleServicePath = "/etc/systemd/system/isotty-idle.service"
 	idleTimerPath   = "/etc/systemd/system/isotty-idle.timer"
 )
@@ -57,15 +58,16 @@ WantedBy=timers.target
 // are told (0 not at all), and each agent's hooks that tell isotty-idle
 // when a session has work. Writing the time counts as work, so the VM does
 // not power off right after an up. wakeClient types the notice into an
-// agent's pane.
-func IdleStopCommand(agents []string, after, notice time.Duration, opecoSession, opecoDir, wakeClient string) string {
+// agent's pane, and notesClient, where the project has one, tells of the
+// pads others wrote on.
+func IdleStopCommand(agents []string, after, notice time.Duration, opecoSession, opecoDir, wakeClient, notesClient string) string {
 	config, err := json.Marshal(map[string]int{"seconds": int(after.Seconds()), "notice_seconds": int(notice.Seconds())})
 	if err != nil {
 		panic(err)
 	}
 	parts := append([]string{"set -euo pipefail"}, gateway.MergeScriptCommands()...)
 	parts = append(parts,
-		gateway.WriteFileCommand(IdleClientPath, renderIdleClient(idleClient, opecoSession, opecoDir, wakeClient), true), "sudo chmod 755 "+IdleClientPath,
+		gateway.WriteFileCommand(IdleClientPath, renderIdleClient(idleClient, opecoSession, opecoDir, wakeClient, notesClient), true), "sudo chmod 755 "+IdleClientPath,
 		fmt.Sprintf(`sudo install -d -m 755 -o "$(id -un)" -g "$(id -gn)" %s`, IdleStateDir),
 		"sudo mkdir -p /etc/isotty",
 		gateway.WriteFileCommand(IdleConfigPath, string(config)+"\n", true),
@@ -128,8 +130,10 @@ func idleHooks(agent string) (string, []byte) {
 	return file, data
 }
 
-func renderIdleClient(template, opecoSession, opecoDir, wakeClient string) string {
+func renderIdleClient(template, opecoSession, opecoDir, wakeClient, notesClient string) string {
 	return strings.NewReplacer(
+		"__ISOTTY_NOTES__", notesClient,
+		"__ISOTTY_IDLE_PADS__", idlePads,
 		"__ISOTTY_IDLE_STATE__", IdleStateDir,
 		"__ISOTTY_IDLE_CONFIG__", IdleConfigPath,
 		"__ISOTTY_IDLE_LAST_WORK__", idleLastWork,

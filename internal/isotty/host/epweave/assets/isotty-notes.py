@@ -6,6 +6,7 @@ the host is awake and online. Writes are not queued: a failed write did not
 happen.
 """
 import argparse
+import json
 import sys
 
 GATEWAY = 'http://127.0.0.1:__ISOTTY_GATEWAY_PORT__/epweave'
@@ -61,6 +62,10 @@ def cmd_changes(args):
         print('\n'.join(result['added_lines']))
 
 
+def cmd_news(args):
+    print(json.dumps(call('POST', '/news', body={'state': json.load(sys.stdin)})))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='command', required=True)
@@ -83,6 +88,8 @@ def main():
     p.add_argument('--since', type=int, required=True)
     p.add_argument('--html', action='store_true', help='print the full diff HTML instead of the added lines')
     p.set_defaults(func=cmd_changes)
+    p = sub.add_parser('news', help='for isotty-idle: the pads others wrote on since the state given as JSON on stdin, and the state to ask with next')
+    p.set_defaults(func=cmd_news)
     args = parser.parse_args()
     args.func(args)
 

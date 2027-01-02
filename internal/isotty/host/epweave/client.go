@@ -39,6 +39,8 @@ type Client struct {
 type SearchDoc struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
+	// Indexed is when the pad was last edited, as ep_weave's index keeps it.
+	Indexed time.Time `json:"indexed"`
 }
 
 func NewClient(cfg HostConfig) *Client {

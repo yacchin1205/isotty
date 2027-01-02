@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/yazawa/isotty/internal/isotty/host/gateway"
 )
@@ -115,6 +116,21 @@ func Handler(notes *Notes, onWrite func(WriteEvent) error) http.Handler {
 			return
 		}
 		result, err := notes.Changes(title, since, asHTML)
+		if err != nil {
+			writeNotesError(w, err)
+			return
+		}
+		gateway.WriteJSON(w, http.StatusOK, result)
+	})
+
+	mux.HandleFunc("POST /news", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			State *NewsState `json:"state"`
+		}
+		if !decodeBody(w, r, &req) {
+			return
+		}
+		result, err := notes.News(req.State, time.Now())
 		if err != nil {
 			writeNotesError(w, err)
 			return

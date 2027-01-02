@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -56,6 +57,28 @@ type fakePad struct {
 	revisions int
 	// history[rev] is the html after that revision, so getHTML with rev works.
 	history []string
+	// writers[rev] is the author of that revision where a test named one,
+	// and edited the time of the last edit where a test set one.
+	writers map[int]string
+	edited  time.Time
+}
+
+// written is an edit by author at the time given, as the tests of News
+// need them told apart.
+func (f *fakeEtherpad) written(padID, html, author string, at time.Time) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	pad, exists := f.pads[padID]
+	if !exists {
+		pad = &fakePad{history: []string{""}}
+		f.pads[padID] = pad
+	}
+	pad.set(html)
+	if pad.writers == nil {
+		pad.writers = map[int]string{}
+	}
+	pad.writers[pad.revisions] = author
+	pad.edited = at
 }
 
 // plainText mimics getText: block ends become line breaks, tags disappear.
@@ -122,7 +145,11 @@ func (f *fakeEtherpad) handler(t *testing.T) http.Handler {
 			if !matchesTitleQuery(query, title) {
 				continue
 			}
-			docs = append(docs, map[string]string{"id": id, "title": title})
+			doc := map[string]string{"id": id, "title": title}
+			if !pad.edited.IsZero() {
+				doc["indexed"] = pad.edited.UTC().Format("2006-01-02T15:04:05.000Z")
+			}
+			docs = append(docs, doc)
 		}
 		if docs == nil {
 			docs = []map[string]string{}
@@ -262,7 +289,18 @@ func (f *fakeEtherpad) handler(t *testing.T) http.Handler {
 			}
 			ok(map[string]int{"revisions": pad.revisions})
 		case "createDiffHTML":
-			ok(map[string]any{"html": "<span>diff</span>", "authors": []string{"a.human"}})
+			authors := []string{"a.human"}
+			if exists && pad.writers != nil {
+				start, _ := strconv.Atoi(r.FormValue("startRev"))
+				end, _ := strconv.Atoi(r.FormValue("endRev"))
+				authors = []string{}
+				for rev := start + 1; rev <= end; rev++ {
+					if !slices.Contains(authors, pad.writers[rev]) {
+						authors = append(authors, pad.writers[rev])
+					}
+				}
+			}
+			ok(map[string]any{"html": "<span>diff</span>", "authors": authors})
 		case "getAuthorName":
 			ok("Human")
 		default:
@@ -476,5 +514,68 @@ func TestNotesReachEpweaveWhenAsked(t *testing.T) {
 	defer gateway.Close()
 	if status, payload := doJSON(t, http.MethodGet, gateway.URL+"/status", nil); status != http.StatusBadGateway || !strings.Contains(payload["error"].(string), "obtain ep_weave token") {
 		t.Fatalf("status of an unreachable ep_weave = %d, %v", status, payload)
+	}
+}
+
+// news asks the gateway what others wrote, with the state the last answer
+// gave, and returns the titles told of with the revision each is new since.
+func news(t *testing.T, gatewayURL string, state *any) []string {
+	t.Helper()
+	status, payload := doJSON(t, "POST", gatewayURL+"/news", map[string]any{"state": *state})
+	if status != http.StatusOK {
+		t.Fatalf("news: %d %v", status, payload)
+	}
+	*state = payload["state"]
+	told := []string{}
+	for _, item := range payload["news"].([]any) {
+		pad := item.(map[string]any)
+		told = append(told, fmt.Sprintf("%s since %v", pad["title"], pad["since"]))
+	}
+	slices.Sort(told)
+	return told
+}
+
+func padHTML(lines ...string) string {
+	return "<!DOCTYPE HTML><html><body>" + lineHTML(lines) + "</body></html>"
+}
+
+// A pad under the project's prefixes that another wrote on, and then left
+// for five minutes, is news once. What the project's own author wrote, a
+// pad still being written on and a pad of another prefix are not.
+func TestGatewayTellsOfPadsOthersWroteOn(t *testing.T) {
+	gateway, etherpad, _, _ := newTestGateway(t)
+	const self = "a.isotty-abc"
+	long := time.Now().Add(-time.Hour)
+	etherpad.written("board", padHTML("isotty/board", "first"), "a.human", long)
+	etherpad.written("other", padHTML("elsewhere/notes", "first"), "a.human", long)
+
+	var state any
+	if told := news(t, gateway.URL, &state); len(told) != 0 {
+		t.Fatalf("asked for the first time, what is there is not news: %v", told)
+	}
+
+	ago := func(d time.Duration) time.Time { return time.Now().Add(-d) }
+	etherpad.written("board", padHTML("isotty/board", "first", "from the human"), "a.human", ago(6*time.Minute))
+	etherpad.written("other", padHTML("elsewhere/notes", "first", "more"), "a.human", ago(6*time.Minute))
+	if told := news(t, gateway.URL, &state); !slices.Equal(told, []string{"isotty/board since 1"}) {
+		t.Fatalf("told %v", told)
+	}
+	if told := news(t, gateway.URL, &state); len(told) != 0 {
+		t.Fatalf("told a second time: %v", told)
+	}
+
+	etherpad.written("board", padHTML("isotty/board", "first", "from the human", "the agent's answer"), self, ago(5*time.Minute+50*time.Second))
+	if told := news(t, gateway.URL, &state); len(told) != 0 {
+		t.Fatalf("told the project of its own writing: %v", told)
+	}
+
+	etherpad.written("board", padHTML("isotty/board", "first", "from the human", "the agent's answer", "the human aga"), "a.human", ago(time.Minute))
+	if told := news(t, gateway.URL, &state); len(told) != 0 {
+		t.Fatalf("told of a pad still written on: %v", told)
+	}
+	etherpad.written("board", padHTML("isotty/board", "first", "from the human", "the agent's answer", "the human again"), "a.human", ago(5*time.Minute+time.Second))
+	etherpad.written("new", padHTML("common/made by a human", "hello"), "a.human", ago(5*time.Minute+10*time.Second))
+	if told := news(t, gateway.URL, &state); !slices.Equal(told, []string{"common/made by a human since 0", "isotty/board since 3"}) {
+		t.Fatalf("told %v", told)
 	}
 }

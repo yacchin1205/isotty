@@ -343,7 +343,7 @@ func upSteps() []upStep {
 				if err != nil {
 					return err
 				}
-				return e.vm("idle", runtimecfg.IdleStopCommand(e.cfg.Runtime.Agents, idle.Stop(), idle.Notice(), opeco.SessionClientPath, opeco.SessionDir, wake.ClientPath))
+				return e.vm("idle", runtimecfg.IdleStopCommand(e.cfg.Runtime.Agents, idle.Stop(), idle.Notice(), opeco.SessionClientPath, opeco.SessionDir, wake.ClientPath, epweave.ClientPath))
 			}},
 		{label: "Installing wake client", first: true, tag: "wake", kind: kindStep, base: []string{".client .wake"}, each: []string{".skill a .wake"},
 			cond: agentsCond(), rerun: true,
