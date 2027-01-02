@@ -94,6 +94,10 @@
    "color": "#f6e3d3",
    "label": "kept by Google Cloud with the instance"
   },
+  "sakura": {
+   "color": "#f9dfe6",
+   "label": "kept by Sakura's cloud, with a DOK task or in the bucket"
+  },
   "part": {
    "color": "#ffffff",
    "label": "a part of the store that holds it"
@@ -1094,6 +1098,28 @@
    "feature": "Child VMs"
   },
   {
+   "id": "dok_task",
+   "path": "name and tags of a child's DOK task",
+   "where": "sakura",
+   "per": "one set per task",
+   "fields": [
+    "name: <the parent's instance>-<the child's name>",
+    "tag isotty-<hash>: the parent's project",
+    "tag isotty-name-<name>: the child's name"
+   ],
+   "feature": "Child VMs"
+  },
+  {
+   "id": "dok_input",
+   "path": "isotty/<the parent's instance>/<name>.tgz in the bucket",
+   "where": "sakura",
+   "per": "one per task that was given input",
+   "fields": [
+    "the input directory, packed"
+   ],
+   "feature": "Child VMs"
+  },
+  {
    "id": "xcode",
    "path": ".isotty/xcode.yaml",
    "where": "synced",
@@ -1686,6 +1712,22 @@
    "kind": "refers",
    "label": "instance",
    "tail": "1",
+   "head": "1"
+  },
+  {
+   "from": "dok_task",
+   "to": "dok_input",
+   "kind": "refers",
+   "label": "the child's name",
+   "tail": "1",
+   "head": "0..1"
+  },
+  {
+   "from": "dok_input",
+   "to": "dok_login",
+   "kind": "refers",
+   "label": "bucket",
+   "tail": "*",
    "head": "1"
   },
   {
