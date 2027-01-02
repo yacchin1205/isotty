@@ -70,6 +70,11 @@ vms:
   expose:
     - 80
     - 443
+dok:
+  max: 1
+  plans:
+    - h100-80gb
+  max_time_limit: 30m
 ```
 
 ```bash
@@ -82,12 +87,14 @@ isotty host children clear
 
 The setting is what the agent may have children of, and the human adds to
 it as to the repositories or the directories the agent may use: `add`
-names machine types a child VM may have, and `remove` takes them away.
+names machine types a child VM may have, or plans a [DOK task](#dok-tasks)
+may use, one kind at a call, and `remove` takes them away. A kind whose
+last one is removed is gone, while the other stays.
 The limits stand beside them: how many at once, how large a boot disk,
 which ports open. The first machine types come with one child at a time,
 a disk as large as the project's own VM has and the ports 80 and 443,
 unless `add` says otherwise; a later `add` changes a limit it names and
-leaves the others. `clear` ends the setting: the last machine type does
+leaves the others. `clear` ends the setting: the last thing in it does
 not go by `remove`. A file from before the setting had a part for each
 kind, with the fields of the child VMs at its top, is read as it is.
 
@@ -116,9 +123,10 @@ serve the relay when they differ, and `isotty daemon status` says so.
 
 `isotty up` installs, on every run:
 
-* `/usr/local/bin/isotty-child`, a Python client with `status`, `list`,
-  `create`, `ssh`, `stop`, `start` and `delete`; `create` keeps the key,
-  `ssh` uses it
+* `/usr/local/bin/isotty-child`, a Python client with `status`, `list`
+  and `delete` for every child, `create`, `ssh`, `stop` and `start` for a
+  child VM, and `run`, `logs` and `fetch` for a [DOK task](#dok-tasks);
+  `create` keeps the key, `ssh` uses it
 * the sshd keepalive the other gateway services rely on
 * the `isotty-child` skill for each agent in `agent.yaml`
 
@@ -156,8 +164,79 @@ over; the child exists and `isotty-child delete` removes it. What runs on a
 child is not recorded: it is inside the agreement, on a VM that goes with
 the parent.
 
+## DOK tasks
+
+A child of another kind: one command in a container on a GPU of Sakura's
+Koukaryoku DOK, for work the project's VM and its child VMs have no GPU
+for. The relay is a service of its own in the gateway, `/dok`; the agent meets
+both kinds in `isotty-child`, under names they share, and the human
+agrees to both in the one setting.
+
+```text
+agent in VM --isotty-child--> 127.0.0.1:61001/dok ==ssh -R==> host gateway --> DOK's API (host's API key)
+                                                                          --> object storage (host's key): the task's input
+```
+
+* The agreement is the part `dok` of `.isotty/children.yaml`: the plans a
+  task may use, how many tasks may wait or run at once, and the longest
+  time limit. `isotty host children add --dok-plan h100-80gb` adds a
+  plan; the first comes with one task at a time and 30 minutes unless
+  `--max` and `--time-limit` say otherwise. It is there for what a GPU
+  costs: the image and the command are the agent's to choose.
+* The host's own is `~/.isotty/dok.yaml`, which `isotty host children
+  login --dok-bucket <bucket>` writes once the keys it asked for were
+  seen to work: an API key of Sakura Cloud, which needs no more than the
+  access level "resource view" with access to DOK, and a bucket of
+  Sakura's object storage with the key of a permission that may read and
+  write it.
+* A task is not entered. DOK's SSH joins a session to an interactive
+  shell with a terminal, whatever the client asks for: a command given to
+  `ssh` is not run, no exit code comes back, what is sent is read as typed
+  keys and echoed, and its public keys are the account's, not a task's.
+  It is for a human, and the relay does not use it.
+* What a task is handed goes by the bucket. DOK's API takes no file, and
+  the environment of a task holds 8192 characters in all. The relay puts
+  the packed directory into the bucket, and the task starts by fetching
+  it, into a directory of its own where the command then starts, with a
+  URL that is signed for it alone and good for a day, since the task may
+  wait that long for a GPU. The input is at most 32 MiB, as it
+  travels from the VM in one request; what is larger, the container
+  fetches from where it is published.
+* What a task leaves comes back by DOK's API: its standard output and
+  error, and the artifact DOK makes of `$SAKURA_ARTIFACT_DIR`, also of a
+  task that failed or was cancelled.
+* Every task has a time limit, the agreement's longest when the agent
+  gives none: DOK lets a task without one run for twenty days. DOK takes
+  no limit under ten minutes.
+* The tasks of a parent are the ones that carry its tag, and the name of
+  each is another tag: DOK keeps them, the relay keeps nothing, and it
+  touches no task without the parent's tag. A name that a task of the
+  parent has, whatever its state, is not given to another, so a run asked
+  again after an answer was lost finds the task and takes no second GPU.
+* A task that waits or runs is cancelled, and every input of the parent
+  removed, when the parent stops: by `isotty stop` and `isotty down`, and
+  by the daemon when it sees the VM not running, which is how a VM that
+  powered itself off for want of agent work is met. While the host cannot
+  reach DOK a task goes on, to its time limit at the latest. The records
+  of the tasks stay in DOK, with what they left.
+* `isotty-child delete` cancels a task, waits for DOK to tell it stopped,
+  and removes its record and its input; should DOK still tell it running
+  after a minute, the answer names the task and does not say it stopped.
+* Every run, delete and cancel is recorded in the VM event log as
+  `dok-run`, `dok-delete` or `dok-cancel`, with the name, DOK's id of the
+  task, the plan, the image and the time limit, and the result; a refused
+  request too. A cancel made for a VM that is already off is in the
+  daemon's log only.
+
+Not there: an interactive session, a port open to the world, a budget
+across tasks.
+
 ## Security Posture
 
+* the host's API key of Sakura Cloud and the bucket's key never leave the
+  host; a task is given the URL of its own input and nothing else
+* a parent reaches its own tasks only: the relay asks DOK for the tasks
+  with the parent's tag, and the VM cannot name a tag
 * the host's gcloud login never leaves the host; the child has no
   credential either
 * a child's SSH is reachable from its parent only, as far as the project's
