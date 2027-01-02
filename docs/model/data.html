@@ -1225,6 +1225,27 @@
    "feature": "Wakes"
   },
   {
+   "id": "login_lengths",
+   "path": "~/.isotty/login.yaml",
+   "where": "hand",
+   "per": "one per host",
+   "fields": [
+    "gcloud: duration [0..1]",
+    "aws: duration [0..1]"
+   ],
+   "feature": "Wakes"
+  },
+  {
+   "id": "login_told",
+   "path": "~/.isotty/login-told.json",
+   "where": "host",
+   "per": "one per host",
+   "fields": [
+    "{ login: string, started: time, wake: string, at: time } [*]"
+   ],
+   "feature": "Wakes"
+  },
+  {
    "id": "wake",
    "path": "Wake",
    "where": "part",

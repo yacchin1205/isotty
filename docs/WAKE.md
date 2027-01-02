@@ -71,6 +71,18 @@ host:  isotty daemon at the time:
   since a wake that cannot reach the VM is otherwise seen only in the
   daemon's log. `isotty schedule rerun` makes every wake whose last try
   failed due now, for when the human has mended the cause.
+* A login on the host expected to end before a wake is told to the human
+  beforehand, by a notification on a Mac and under the wake in `isotty
+  schedule status`: gcloud, which starts the VM, for every wake, and `aws
+  login` for a project whose agents act on AWS. It is told twelve hours
+  before the wake, near enough that the human need not log in a day
+  early, or where a login lasts less, from the moment a new one would last
+  until the wake; once for a login and a wake. When a login began is
+  read on the host, the time gcloud's credentials were written and the
+  time the identity token of `aws login` was issued; how long one lasts
+  is told by neither, being an administrator's setting, so the human says
+  it in `~/.isotty/login.yaml`. opeco does not carry this: its session is
+  the VM's, which is off.
 * `isotty-wake cancel <id>` forgets a wake; `isotty schedule disable` on the
   host forgets them all and refuses new ones, which is how the human stops
   an agent's wakes. `isotty down` keeps them: it saves the agents' homes,
