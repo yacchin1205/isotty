@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -139,7 +140,7 @@ var errNoTask = errors.New("no such DOK task")
 // Names are the names of the parent's tasks, for the child VMs, which
 // share their names with them.
 func (r *Relay) Names() ([]string, error) {
-	tasks, err := r.api.List(r.tag)
+	tasks, err := r.tagged(r.tag)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +152,12 @@ func (r *Relay) Names() ([]string, error) {
 }
 
 func (r *Relay) find(name string) (Task, error) {
-	tasks, err := r.api.List(r.tag, nameTag+name)
+	// What is no name is the name of no task, and is not made a tag or
+	// the key of an object with.
+	if !namePattern.MatchString(name) {
+		return Task{}, fmt.Errorf("%q: %w", name, errNoTask)
+	}
+	tasks, err := r.tagged(r.tag, nameTag+name)
 	if err != nil {
 		return Task{}, err
 	}
@@ -159,6 +165,21 @@ func (r *Relay) find(name string) (Task, error) {
 		return Task{}, fmt.Errorf("%s: %w", name, errNoTask)
 	}
 	return tasks[0], nil
+}
+
+// tagged are the tasks that carry every one of the tags. DOK is asked for
+// them, and what it answers is held against the tags here: the tags are
+// all that tells this parent's tasks from another project's and from the
+// human's own, and how DOK reads more than one tag in a request is not
+// what that rests on.
+func (r *Relay) tagged(tags ...string) ([]Task, error) {
+	tasks, err := r.api.List(tags...)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(tasks, func(task Task) bool {
+		return slices.ContainsFunc(tags, func(tag string) bool { return !slices.Contains(task.Tags, tag) })
+	}), nil
 }
 
 // run checks the agreement, puts the input where the task will fetch it,
@@ -178,7 +199,7 @@ func (r *Relay) run(req Request) (View, Event, error) {
 		event.Result = err.Error()
 		return View{}, event, err
 	}
-	tasks, err := r.api.List(r.tag)
+	tasks, err := r.tagged(r.tag)
 	if err != nil {
 		return fail(err)
 	}
@@ -258,10 +279,11 @@ func (r *Relay) delete(name string) (Event, error) {
 			}
 		}
 	}
-	if err := r.api.Delete(task.ID); err != nil {
+	// The input first: once the record is gone, nothing leads to it.
+	if err := r.store.Delete(r.inputKey(name)); err != nil {
 		return fail(err)
 	}
-	if err := r.store.Delete(r.inputKey(name)); err != nil {
+	if err := r.api.Delete(task.ID); err != nil {
 		return fail(err)
 	}
 	// DOK's record of the task is gone now: how it ended is kept here.
@@ -289,7 +311,7 @@ func ended(task Task) string {
 func (r *Relay) CancelAll() ([]Event, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	tasks, err := r.api.List(r.tag)
+	tasks, err := r.tagged(r.tag)
 	if err != nil {
 		return nil, err
 	}
@@ -319,7 +341,7 @@ func Handler(relay *Relay, onEvent func(Event) error) http.Handler {
 		gateway.WriteJSON(w, http.StatusOK, map[string]any{"agreement": relay.cfg, "parent": relay.parent, "max_input": MaxInput})
 	})
 	mux.HandleFunc("GET /list", func(w http.ResponseWriter, _ *http.Request) {
-		tasks, err := relay.api.List(relay.tag)
+		tasks, err := relay.tagged(relay.tag)
 		if err != nil {
 			writeError(w, err)
 			return

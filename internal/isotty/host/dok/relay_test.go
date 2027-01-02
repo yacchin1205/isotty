@@ -30,6 +30,9 @@ type fakeDOK struct {
 	artifacts map[string]string
 	calls     []string
 	stopping  map[string]bool
+	// anyTag makes List answer with the tasks that carry one of the tags
+	// asked for, where DOK was seen to answer with those that carry all.
+	anyTag bool
 }
 
 func newFakeDOK() *fakeDOK {
@@ -52,7 +55,11 @@ func (f *fakeDOK) List(tags ...string) ([]Task, error) {
 		} else if task.Status == "stopping" {
 			task.Status = "canceled"
 		}
-		if !slices.ContainsFunc(tags, func(tag string) bool { return !slices.Contains(task.Tags, tag) }) {
+		lacks := func(tag string) bool { return !slices.Contains(task.Tags, tag) }
+		if f.anyTag && !slices.ContainsFunc(tags, func(tag string) bool { return !lacks(tag) }) {
+			continue
+		}
+		if f.anyTag || !slices.ContainsFunc(tags, lacks) {
 			shown := *task
 			if shown.Status == "stopping" {
 				shown.Status = StatusRunning
@@ -246,13 +253,15 @@ func TestATaskOutsideTheAgreementIsRefused(t *testing.T) {
 		return body
 	}
 	for what, body := range map[string]map[string]any{
-		"plan v100-32gb is not one this project may use: h100-80gb": with("a", func(b map[string]any) { b["plan"] = "v100-32gb" }),
-		"time limit 31m0s is over the 30m this project may use":     with("a", func(b map[string]any) { b["time_limit"] = 1860 }),
-		"time limit 9m59s is under the 10m0s DOK takes at least":    with("a", func(b map[string]any) { b["time_limit"] = 599 }),
-		"a child VM named web exists already":                       with("web", func(map[string]any) {}),
-		"invalid name \"Eval\"":                                     with("Eval", func(map[string]any) {}),
-		"a task needs a command to run":                             with("a", func(b map[string]any) { b["command"] = []string{} }),
-		"invalid image \"py torch\"":                                with("a", func(b map[string]any) { b["image"] = "py torch" }),
+		"plan v100-32gb is not one this project may use: h100-80gb":       with("a", func(b map[string]any) { b["plan"] = "v100-32gb" }),
+		"time limit of 1860 seconds is over the 30m this project may use": with("a", func(b map[string]any) { b["time_limit"] = 1860 }),
+		// So many seconds that, as a duration, they would come out as ten minutes.
+		"time limit of 18446744674 seconds is over the 30m this project may use": with("a", func(b map[string]any) { b["time_limit"] = 18446744674 }),
+		"time limit 9m59s is under the 10m0s DOK takes at least":                 with("a", func(b map[string]any) { b["time_limit"] = 599 }),
+		"a child VM named web exists already":                                    with("web", func(map[string]any) {}),
+		"invalid name \"Eval\"":                                                  with("Eval", func(map[string]any) {}),
+		"a task needs a command to run":                                          with("a", func(b map[string]any) { b["command"] = []string{} }),
+		"invalid image \"py torch\"":                                             with("a", func(b map[string]any) { b["image"] = "py torch" }),
 	} {
 		status, payload, raw := g.ask("POST", "/run", body)
 		if status != http.StatusForbidden || !strings.Contains(payload["error"].(string), what) {
@@ -284,7 +293,7 @@ func TestATaskOutsideTheAgreementIsRefused(t *testing.T) {
 			refused++
 		}
 	}
-	if refused != 9 {
+	if refused != 10 {
 		t.Fatalf("%d refusals recorded: %+v", refused, *g.events)
 	}
 }
@@ -526,5 +535,44 @@ func TestTheClientRunsATaskAndBringsBackWhatItLeft(t *testing.T) {
 	// What was fetched stays after the task is gone.
 	if _, err := os.Stat(filepath.Join(results, "answers.jsonl")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A parent reaches its own tasks only, whatever DOK answers to the tags
+// it is asked with: here it answers with the tasks that carry one of
+// them, another project's task of the same name among them. And what is
+// no name finds no task.
+func TestAParentReachesItsOwnTasksOnly(t *testing.T) {
+	dok, store := newFakeDOK(), &fakeStore{files: map[string]string{}}
+	theirs := newDokGateway(t, dok, store, "isotty-def", "def")
+	body := run("eval")
+	body["input"] = []byte("x")
+	theirs.ask("POST", "/run", body)
+	dok.ends("t1", "done", 0, "their output\n")
+	dok.anyTag = true
+
+	g := newDokGateway(t, dok, store, "isotty-abc", "abc")
+	if _, payload, _ := g.ask("GET", "/list", nil); len(payload["tasks"].([]any)) != 0 {
+		t.Fatalf("listed %v", payload)
+	}
+	for _, path := range []string{"/logs?name=eval", "/fetch?name=eval", "/logs?name=", "/logs?name=..%2F..%2Fx"} {
+		if status, _, raw := g.ask("GET", path, nil); status != http.StatusNotFound {
+			t.Fatalf("%s: %d %s", path, status, raw)
+		}
+	}
+	for _, name := range []string{"eval", "", "../../x"} {
+		if status, _, raw := g.ask("POST", "/delete", map[string]string{"name": name}); status != http.StatusNotFound {
+			t.Fatalf("delete %q: %d %s", name, status, raw)
+		}
+	}
+	if len(dok.tasks) != 1 || len(store.files) != 1 {
+		t.Fatalf("their task and its input: %d task(s), bucket %v", len(dok.tasks), store.files)
+	}
+	// The name is theirs in their project, and free in this one.
+	if status, _, raw := g.ask("POST", "/run", run("eval")); status != http.StatusOK {
+		t.Fatalf("run: %d %s", status, raw)
+	}
+	if _, payload, _ := g.ask("GET", "/list", nil); len(payload["tasks"].([]any)) != 1 {
+		t.Fatalf("listed %v", payload)
 	}
 }

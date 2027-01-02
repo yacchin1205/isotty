@@ -238,10 +238,14 @@ across tasks.
 
 ## Security Posture
 
-* the host's API key of Sakura Cloud and the bucket's key never leave the
-  host; a task is given the URL of its own input and nothing else
+* the host's API key of Sakura Cloud and the secret of the bucket's key
+  never leave the host; a task is given the URL of its own input and
+  nothing else. That URL is good for a day and names the ID of the
+  bucket's key, as a signed URL does, so it is read by the container and
+  by whoever sees the task in DOK's control panel
 * a parent reaches its own tasks only: the relay asks DOK for the tasks
-  with the parent's tag, and the VM cannot name a tag
+  with the parent's tag and holds what it answers against that tag, and
+  the VM cannot name a tag
 * the host's gcloud login never leaves the host; the child has no
   credential either
 * a child's SSH is reachable from its parent only, as far as the project's
