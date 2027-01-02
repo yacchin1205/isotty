@@ -119,12 +119,14 @@ func (c Tasks) Allows(req Request, live int) error {
 	if len(req.Command) == 0 {
 		return errors.New("a task needs a command to run")
 	}
+	// Held against the agreement as seconds: a number of them too large
+	// for a duration would come out as another.
+	if req.TimeLimit > int(c.TimeLimit().Seconds()) {
+		return fmt.Errorf("time limit of %d seconds is over the %s this project may use", req.TimeLimit, c.MaxTimeLimit)
+	}
 	limit := time.Duration(req.TimeLimit) * time.Second
 	if limit < MinTimeLimit {
 		return fmt.Errorf("time limit %s is under the %s DOK takes at least", limit, MinTimeLimit)
-	}
-	if limit > c.TimeLimit() {
-		return fmt.Errorf("time limit %s is over the %s this project may use", limit, c.MaxTimeLimit)
 	}
 	if len(req.Input) > MaxInput {
 		return fmt.Errorf("the input is %d bytes, over the %d a task is handed; have the container fetch what is larger", len(req.Input), MaxInput)
