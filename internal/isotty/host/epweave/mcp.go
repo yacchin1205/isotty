@@ -19,7 +19,7 @@ import (
 var mcpWriteTools = map[string]bool{"edit_pad": true, "create_pad": true, "send_chat_message": true}
 
 // hiddenTools are not offered to the VM: they list every pad by id and
-// know nothing about titles or the prefix, while `isotty-notes search`
+// know nothing about titles or the prefixes, while `isotty-notes search`
 // does; an agent that sees them uses them.
 var hiddenTools = map[string]bool{"list_pads": true, "search_pads": true}
 
@@ -123,27 +123,29 @@ func (m *mcpRelay) post(w http.ResponseWriter, r *http.Request, body []byte) {
 		}
 		switch {
 		case hiddenTools[call.Name]:
-			toolError(w, msg.ID, fmt.Sprintf("%s is not available here; `isotty-notes search 'title:<prefix>*'` lists the pads under one of this project's prefixes (%s), and `isotty-notes search` finds any pad by title", call.Name, strings.Join(m.notes.prefixes, ", ")))
-		case call.Name == waitTool:
-			m.wait(w, msg.ID, call.Arguments)
-		case mcpWriteTools[call.Name]:
-			m.write(w, r, msg, call)
+			toolError(w, msg.ID, fmt.Sprintf("%s is not available here; `isotty-notes search 'title:<prefix>*'` lists the pads under one of this project's prefixes (%s)", call.Name, strings.Join(m.notes.prefixes, ", ")))
 		default:
-			m.forward(w, r, body)
+			// Every tool there is names one pad; a pad of another
+			// project is neither read nor written.
+			title, padID, err := m.target(call)
+			switch {
+			case err != nil:
+				toolError(w, msg.ID, err.Error())
+			case call.Name == waitTool:
+				m.wait(w, msg.ID, call.Arguments)
+			case mcpWriteTools[call.Name]:
+				m.write(w, r, msg, call, title, padID)
+			default:
+				m.forward(w, r, body)
+			}
 		}
 	default:
 		m.forward(w, r, body)
 	}
 }
 
-// write sends a pad-changing call as the project's author, after the
-// prefix check, and records it.
-func (m *mcpRelay) write(w http.ResponseWriter, r *http.Request, msg rpcMessage, call toolCall) {
-	title, padID, err := m.writeTarget(call)
-	if err != nil {
-		toolError(w, msg.ID, err.Error())
-		return
-	}
+// write sends a pad-changing call as the project's author and records it.
+func (m *mcpRelay) write(w http.ResponseWriter, r *http.Request, msg rpcMessage, call toolCall, title, padID string) {
 	call.Arguments["authorMapper"] = m.notes.authorMapper
 	call.Arguments["authorName"] = m.notes.authorName
 	params, err := json.Marshal(call)
@@ -268,10 +270,10 @@ func intArg(args map[string]any, name string, fallback int) (int, error) {
 	return int(value), nil
 }
 
-// writeTarget names the pad a writing call touches and checks that it is
-// the project's to write. A new pad gets an id of the shape ep_weave uses
+// target names the pad a call touches and checks that it is under the
+// project's prefixes. A new pad gets an id of the shape ep_weave uses
 // when the caller gave none; its title is the first line of its text.
-func (m *mcpRelay) writeTarget(call toolCall) (title, padID string, err error) {
+func (m *mcpRelay) target(call toolCall) (title, padID string, err error) {
 	padID, _ = call.Arguments["padId"].(string)
 	if call.Name == "create_pad" {
 		if padID == "" {

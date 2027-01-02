@@ -85,7 +85,9 @@ func TestMCPRelayWritesAsTheProjectAuthor(t *testing.T) {
 	}
 }
 
-func TestMCPRelayRefusesWritesOutsideThePrefix(t *testing.T) {
+// A pad of another project is neither written nor read, whichever tool
+// names it.
+func TestMCPRelayRefusesPadsOutsideThePrefixes(t *testing.T) {
 	gateway, etherpad, _, events := newTestGateway(t)
 	etherpad.pads["theirs"] = &fakePad{html: "<!DOCTYPE HTML><html><body>other/notes<br>first<br></body></html>"}
 
@@ -96,6 +98,9 @@ func TestMCPRelayRefusesWritesOutsideThePrefix(t *testing.T) {
 		{"edit_pad", map[string]any{"padId": "theirs", "action": "append", "text": "\nx"}},
 		{"send_chat_message", map[string]any{"padId": "theirs", "message": "hi"}},
 		{"create_pad", map[string]any{"text": "other/new\nbody\n"}},
+		{"get_pad_text", map[string]any{"padId": "theirs"}},
+		{"get_pad_diff", map[string]any{"padId": "theirs", "startRev": 0, "endRev": 1}},
+		{"wait_for_edits", map[string]any{"padId": "theirs", "maxWaitSeconds": 0}},
 		{"edit_pad", map[string]any{"action": "append", "text": "\nx"}},
 	} {
 		status, _, answer := mcpCall(t, gateway.URL, call.name, call.args)
@@ -107,12 +112,12 @@ func TestMCPRelayRefusesWritesOutsideThePrefix(t *testing.T) {
 			if text != "padId is required" {
 				t.Fatalf("%s without padId: %q", call.name, text)
 			}
-		} else if !strings.Contains(text, `outside the writable prefixes isotty/, common/`) {
+		} else if !strings.Contains(text, `outside this project's prefixes isotty/, common/`) {
 			t.Fatalf("%s: %q", call.name, text)
 		}
 	}
 	if len(etherpad.mcpCalls) != 0 || len(*events) != 0 {
-		t.Fatalf("ep_ai_mcp saw %v and the audit log %v; refused writes must reach neither", etherpad.mcpCalls, *events)
+		t.Fatalf("ep_ai_mcp saw %v and the audit log %v; refused calls must reach neither", etherpad.mcpCalls, *events)
 	}
 }
 
@@ -141,7 +146,7 @@ func TestMCPRelayCreatePadGetsAnIDAndTheProjectAuthor(t *testing.T) {
 
 func TestMCPRelayPassesReadsAndSessionsThrough(t *testing.T) {
 	gateway, etherpad, _, events := newTestGateway(t)
-	etherpad.pads["theirs"] = &fakePad{html: "<!DOCTYPE HTML><html><body>other/notes<br>first<br></body></html>"}
+	etherpad.pads["ours"] = &fakePad{html: "<!DOCTYPE HTML><html><body>isotty/notes<br>first<br></body></html>"}
 
 	status, _, answer := mcpPost(t, gateway.URL, map[string]any{
 		"jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -151,8 +156,8 @@ func TestMCPRelayPassesReadsAndSessionsThrough(t *testing.T) {
 		t.Fatalf("initialize: status = %d, answer = %v", status, answer)
 	}
 
-	status, _, answer = mcpCall(t, gateway.URL, "get_pad_text", map[string]any{"padId": "theirs"})
-	if text, isError := toolText(t, answer); status != http.StatusOK || isError || text != "other/notes\nfirst\n" {
+	status, _, answer = mcpCall(t, gateway.URL, "get_pad_text", map[string]any{"padId": "ours"})
+	if text, isError := toolText(t, answer); status != http.StatusOK || isError || text != "isotty/notes\nfirst\n" {
 		t.Fatalf("get_pad_text: status = %d, answer = %v", status, answer)
 	}
 	if call := etherpad.mcpCalls[0]; len(call.Arguments) != 1 {

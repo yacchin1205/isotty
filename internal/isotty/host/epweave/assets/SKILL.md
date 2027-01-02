@@ -1,6 +1,6 @@
 ---
 name: isotty-notes
-description: Share results between projects through ep_weave pads with the isotty-notes command. Use when asked to leave a decision record, memo or work log, to read what other projects recorded, or to pick up a human's annotations on a pad you wrote.
+description: Share results between projects through ep_weave pads with the isotty-notes command. Use when asked to leave a decision record, memo or work log, to read what is recorded under a prefix this project shares with others, or to pick up a human's annotations on a pad you wrote.
 ---
 
 # isotty-notes
@@ -8,7 +8,9 @@ description: Share results between projects through ep_weave pads with the isott
 `isotty-notes` talks to the ep_weave on the host through a gateway that the
 isotty daemon on the host provides. Everything you write is attributed to
 this project's own Etherpad author, so humans can tell your edits from
-theirs.
+theirs. You read, find and write the pads under __ISOTTY_EPWEAVE_PREFIXES__
+and no others: a pad of another project is refused, and a search does not
+find it.
 
 ```
 isotty-notes status
@@ -34,7 +36,7 @@ search` and the stderr line of `read` give you; a title alone is not enough.
   pads outside __ISOTTY_EPWEAVE_PREFIXES__ before ep_weave sees them.
 - Reading: `get_pad_text`, `get_pad_authorship` (who wrote each paragraph),
   `get_pad_diff`, `get_pad_contributors`, `get_pad_activity`. The pads you
-  may write are those `isotty-notes search 'title:<prefix>*'` finds for
+  may read and write are those `isotty-notes search 'title:<prefix>*'` finds for
   each prefix; there is no listing tool.
 - Waiting for a review: `wait_for_edits` with the pad id and the revision
   you last saw returns once someone has edited the pad and it has been

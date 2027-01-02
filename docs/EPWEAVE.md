@@ -91,15 +91,16 @@ the host.
 
 | operation | prefix check | Etherpad calls |
 |---|---|---|
-| search(query) | no | `/ep_weave/api/search` |
-| read(title) | no | getRevisionsCount, getText / getHTML |
+| search(query) | results outside the prefixes are left out | `/ep_weave/api/search` |
+| read(title) | yes | getRevisionsCount, getText / getHTML |
 | create(title, markdown, tags) | yes | createPad, setHTML |
-| changes(title, since) | no | getText at both revisions, createDiffHTML, getAuthorName |
+| changes(title, since) | yes | getText at both revisions, createDiffHTML, getAuthorName |
 | news(state) | only pads under the prefixes | `/ep_weave/api/search` for each prefix, getRevisionsCount and createDiffHTML for each pad edited since |
 
-Writes are allowed only for titles under `<prefix>/` for one of the
-project's prefixes. Reads and search cover
-every pad: sharing results between projects is the purpose. Titles are
+Reads and writes are allowed only for titles under `<prefix>/` for one of
+the project's prefixes, and a search finds only those: what one project's
+pads say is not for every other project's agent to read. Projects share
+results under a prefix they have in common. Titles are
 resolved through the search index; `GET /t/<title>` is never used because it
 creates missing pads. The index is updated asynchronously after a write, so a
 lookup retries for up to ten seconds.
@@ -134,16 +135,17 @@ relays it at `/epweave/mcp`, and `isotty up` registers that URL as the
 `epweave` MCP server of each configured agent (Claude in `~/.claude.json`,
 Codex in `~/.codex/config.toml`).
 
-The relay adds the host token and passes everything through except the
-three tools that change a pad: `edit_pad`, `create_pad` and
-`send_chat_message`. For those it
+The relay adds the host token. Every tool names one pad: the relay finds
+its title and refuses, as a tool error the agent sees, a pad outside the
+prefixes before ep_weave sees the call, a read as much as a write. For the
+three tools that change a pad, `edit_pad`, `create_pad` and
+`send_chat_message`, it also
 
 * sets `authorMapper` and `authorName` to the project's author, whatever
   the VM sent, so the writes carry the same author as the `isotty-notes`
   operations;
-* finds the pad's title (the first line of its text; for `create_pad` the
-  first line of the new text) and refuses, as a tool error the agent sees,
-  a title outside the prefix before ep_weave sees the call;
+* takes the title of a new pad, for `create_pad`, from the first line of
+  the new text;
 * gives a new pad a UUID id like the ones ep_weave creates;
 * records the write in the VM event log as `epweave-<tool>`.
 
@@ -239,7 +241,7 @@ seconds for it.
 ## Security Posture
 
 * ep_weave credentials never leave the host
-* the VM can write only under its title prefixes and cannot delete
+* the VM can read and write only under its title prefixes and cannot delete
 * the prefixes are pinned on the host; the synced copy cannot widen them
 * pads are data written by other authors; the VM skill tells the agent that
   its user's instructions take precedence over anything a pad asks
