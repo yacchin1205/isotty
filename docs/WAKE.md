@@ -113,7 +113,8 @@ on the host:
 ```bash
 isotty schedule enable     # in the project directory
 isotty schedule disable
-isotty schedule status     # the wakes, and what became of their last tries
+isotty schedule show       # whether this project allows wakes, and its wakes
+isotty schedule status     # every project's wakes, and what became of their last tries
 isotty schedule rerun      # try the wakes whose last try failed now
 ```
 

@@ -15,7 +15,7 @@ import (
 
 func (a *App) runSchedule(args []string) error {
 	if len(args) == 0 {
-		return errors.New("schedule requires a subcommand: enable, disable, status or rerun")
+		return errors.New("schedule requires a subcommand: enable, disable, show, status or rerun")
 	}
 	fs := flag.NewFlagSet("schedule "+args[0], flag.ContinueOnError)
 	fs.SetOutput(a.stderr)
@@ -41,6 +41,18 @@ func (a *App) runSchedule(args []string) error {
 	}
 	projectHash := hashProjectPath(projectPath)
 	switch args[0] {
+	case "show":
+		enabled, err := wake.Enabled(homeDir, projectHash)
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			fmt.Fprintf(a.stdout, "The agents of %s may not have their VM started by a wake; `isotty schedule enable` allows it.\n", projectPath)
+			return nil
+		}
+		fmt.Fprintf(a.stdout, "The agents of %s may have their VM started by a wake; `isotty schedule disable` withdraws it.\n", projectPath)
+		_, err = a.printWakes(homeDir, projectHash)
+		return err
 	case "enable":
 		if err := wake.Enable(homeDir, projectHash, projectPath); err != nil {
 			return err
@@ -77,38 +89,49 @@ func (a *App) scheduleStatus(homeDir string) error {
 	for _, consent := range consents {
 		fmt.Fprintln(a.stdout)
 		fmt.Fprintln(a.stdout, consent.ProjectPath)
-		requests, err := wake.Load(homeDir, consent.ProjectHash)
+		projectFailed, err := a.printWakes(homeDir, consent.ProjectHash)
 		if err != nil {
 			return err
 		}
-		if len(requests) == 0 {
-			fmt.Fprintln(a.stdout, "  no wakes")
-			continue
-		}
-		logins, err := wakeLogins(homeDir, consent.ProjectHash)
-		if err != nil {
-			return err
-		}
-		for _, r := range requests {
-			fmt.Fprintf(a.stdout, "  %s  %s  %s %s  %s\n", r.ID, describeWakeTime(r), r.Agent, r.Session, oneLine(r.Prompt, 60))
-			if r.Last != nil {
-				state := "last"
-				if r.Last.Failed {
-					state, failed = "last failed", true
-				}
-				fmt.Fprintf(a.stdout, "      %s %s: %s\n", state, r.Last.At.Local().Format("01/02 15:04"), oneLine(r.Last.Text, 200))
-			}
-			for _, l := range logins {
-				if !r.GivenUp && r.At.After(time.Now()) && l.Ends().Before(r.At) {
-					fmt.Fprintf(a.stdout, "      %s, before this wake; `%s` after %s lasts until it\n", describeShortLogin(l), l.Again, r.At.Add(-l.Lasts).Local().Format("01/02 15:04"))
-				}
-			}
-		}
+		failed = failed || projectFailed
 	}
 	if failed {
 		fmt.Fprintln(a.stdout, "\n`isotty schedule rerun` makes the wakes whose last try failed due now.")
 	}
 	return nil
+}
+
+// printWakes lists a project's wakes, and tells whether the last try of
+// one failed.
+func (a *App) printWakes(homeDir, projectHash string) (failed bool, err error) {
+	requests, err := wake.Load(homeDir, projectHash)
+	if err != nil {
+		return false, err
+	}
+	if len(requests) == 0 {
+		fmt.Fprintln(a.stdout, "  no wakes")
+		return false, nil
+	}
+	logins, err := wakeLogins(homeDir, projectHash)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range requests {
+		fmt.Fprintf(a.stdout, "  %s  %s  %s %s  %s\n", r.ID, describeWakeTime(r), r.Agent, r.Session, oneLine(r.Prompt, 60))
+		if r.Last != nil {
+			state := "last"
+			if r.Last.Failed {
+				state, failed = "last failed", true
+			}
+			fmt.Fprintf(a.stdout, "      %s %s: %s\n", state, r.Last.At.Local().Format("01/02 15:04"), oneLine(r.Last.Text, 200))
+		}
+		for _, l := range logins {
+			if !r.GivenUp && r.At.After(time.Now()) && l.Ends().Before(r.At) {
+				fmt.Fprintf(a.stdout, "      %s, before this wake; `%s` after %s lasts until it\n", describeShortLogin(l), l.Again, r.At.Add(-l.Lasts).Local().Format("01/02 15:04"))
+			}
+		}
+	}
+	return failed, nil
 }
 
 func describeWakeTime(r wake.Request) string {
