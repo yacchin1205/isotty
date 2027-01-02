@@ -12,4 +12,4 @@ var File = pin.File[ProjectConfig]{
 }
 
 // Empty is a setting that names no kind of child.
-func (c ProjectConfig) Empty() bool { return c.VMs == nil }
+func (c ProjectConfig) Empty() bool { return c.VMs == nil && c.Dok == nil }

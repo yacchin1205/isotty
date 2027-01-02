@@ -1,6 +1,8 @@
 // Package child creates VMs next to the project's VM for the agent, through
 // the host's gcloud login, within the size the human agreed to. A child is
-// reachable over SSH from the parent only and goes with it. See docs/CHILD.md.
+// reachable over SSH from the parent only and goes with it. The project's
+// setting of its children is here too, with the child VMs as one kind of
+// them and the tasks of package dok as another. See docs/CHILD.md.
 package child
 
 import (
@@ -12,6 +14,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/yazawa/isotty/internal/isotty/host/dok"
 )
 
 var (
@@ -26,7 +30,8 @@ var (
 // human added, each with its limits. A kind that is not there may not be
 // created.
 type ProjectConfig struct {
-	VMs *VMs `json:"vms,omitempty"`
+	VMs *VMs       `json:"vms,omitempty"`
+	Dok *dok.Tasks `json:"dok,omitempty"`
 }
 
 // UnmarshalJSON also reads the file from before the kinds had parts of
@@ -34,21 +39,22 @@ type ProjectConfig struct {
 // are those of the child VMs.
 func (c *ProjectConfig) UnmarshalJSON(data []byte) error {
 	var file struct {
-		VMs             *VMs     `json:"vms"`
-		Max             *int     `json:"max"`
-		MachineTypes    []string `json:"machine_types"`
-		MaxBootDiskSize *string  `json:"max_boot_disk_size"`
-		Expose          []int    `json:"expose"`
+		VMs             *VMs       `json:"vms"`
+		Dok             *dok.Tasks `json:"dok"`
+		Max             *int       `json:"max"`
+		MachineTypes    []string   `json:"machine_types"`
+		MaxBootDiskSize *string    `json:"max_boot_disk_size"`
+		Expose          []int      `json:"expose"`
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&file); err != nil {
 		return err
 	}
-	c.VMs = file.VMs
+	c.VMs, c.Dok = file.VMs, file.Dok
 	if file.Max != nil || file.MachineTypes != nil || file.MaxBootDiskSize != nil || file.Expose != nil {
-		if file.VMs != nil {
-			return errors.New("the child VMs are told of at the top and under vms; vms is the current form")
+		if file.VMs != nil || file.Dok != nil {
+			return errors.New("the child VMs are told of at the top, as before the kinds had parts, beside a part; vms is their part")
 		}
 		c.VMs = &VMs{MachineTypes: file.MachineTypes, Expose: file.Expose}
 		if file.Max != nil {
@@ -62,10 +68,20 @@ func (c *ProjectConfig) UnmarshalJSON(data []byte) error {
 }
 
 func (c ProjectConfig) Validate() error {
-	if c.VMs == nil {
+	if c.VMs == nil && c.Dok == nil {
 		return errors.New("no kind of child is named")
 	}
-	return c.VMs.Validate()
+	if c.VMs != nil {
+		if err := c.VMs.Validate(); err != nil {
+			return fmt.Errorf("vms: %w", err)
+		}
+	}
+	if c.Dok != nil {
+		if err := c.Dok.Validate(); err != nil {
+			return fmt.Errorf("dok: %w", err)
+		}
+	}
+	return nil
 }
 
 // VMs is the agreement on child VMs: how many, of which machine types,
@@ -182,12 +198,23 @@ func (c ProjectConfig) Canonical() ProjectConfig {
 		vms := c.VMs.Canonical()
 		c.VMs = &vms
 	}
+	if c.Dok != nil {
+		tasks := c.Dok.Canonical()
+		c.Dok = &tasks
+	}
 	return c
 }
 
 // Summary is the setting in one line, for the pin check.
 func (c ProjectConfig) Summary() string {
-	return c.VMs.Summary()
+	var parts []string
+	if c.VMs != nil {
+		parts = append(parts, c.VMs.Summary())
+	}
+	if c.Dok != nil {
+		parts = append(parts, c.Dok.Summary())
+	}
+	return strings.Join(parts, "; ")
 }
 
 // Canonical puts the machine types and the ports in order.

@@ -333,6 +333,21 @@ func NewChildVMEvent(projectHash, operation, name, instance, shape, expose, exte
 	return record, nil
 }
 
+// NewDokVMEvent records a task the relay ran on DOK for the VM, deleted or
+// cancelled, with its shape (plan, image, time limit) and DOK's id of it,
+// or the request it refused.
+func NewDokVMEvent(projectHash, operation, name, task, shape, result string) (VMEventRecord, error) {
+	record, err := newVMEvent(projectHash, "dok-"+operation)
+	if err != nil {
+		return VMEventRecord{}, err
+	}
+	record.Name = name
+	record.Instance = task
+	record.Shape = shape
+	record.Result = result
+	return record, nil
+}
+
 // NewXcodeVMEvent records an operation of the Xcode relay that reaches
 // past the host's build output: an install on a device, an archive, its
 // validation or its upload, with the project as the VM names it and, for

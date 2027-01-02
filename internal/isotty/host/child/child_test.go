@@ -85,7 +85,7 @@ func (f *fakeCloud) power(instance, operation, status, externalIP string) error 
 func newTestGateway(t *testing.T, cloud *fakeCloud) (*httptest.Server, *[]Event) {
 	t.Helper()
 	var events []Event
-	relay := NewRelay(testConfig(), cloud, testParent, "abc123", Defaults{BootDiskSize: "50GB", ImageFamily: "ubuntu-2404-lts-amd64", ImageProject: "ubuntu-os-cloud"})
+	relay := NewRelay(testConfig(), cloud, testParent, "abc123", Defaults{BootDiskSize: "50GB", ImageFamily: "ubuntu-2404-lts-amd64", ImageProject: "ubuntu-os-cloud"}, func(name string) (bool, error) { return name == "dok-task", nil })
 	gateway := httptest.NewServer(Handler(relay, func(event Event) error {
 		events = append(events, event)
 		return nil
@@ -126,12 +126,19 @@ func TestParseProjectConfig(t *testing.T) {
 			t.Fatalf("File.Parse(%q) = %+v, %v", file, cfg, err)
 		}
 	}
+	// A project may have one kind and not the other.
+	cfg, err := File.Parse([]byte("dok:\n  max: 1\n  plans: [h100-80gb]\n  max_time_limit: 30m\n"))
+	if err != nil || cfg.VMs != nil || cfg.Dok.Summary() != "DOK tasks: max 1, plans h100-80gb, time limit up to 30m" {
+		t.Fatalf("File.Parse() of DOK tasks alone = %+v, %v", cfg, err)
+	}
 	if _, err := File.Parse([]byte("max: 1\nmachine_types: [e2-standard-4]\nmax_boot_disk_size: 50GB\n")); err != nil {
 		t.Fatalf("no expose should be fine: %v", err)
 	}
 	for _, bad := range []string{
 		"{}\n",
 		"vms:\n  max: 1\n  machine_types: [e2-standard-4]\n  max_boot_disk_size: 50GB\nmax: 1\n",
+		"dok:\n  max: 1\n  plans: [h100-80gb]\n  max_time_limit: 30m\nmax: 1\nmachine_types: [e2-standard-4]\nmax_boot_disk_size: 50GB\n",
+		"dok:\n  max: 1\n  plans: [h100-80gb]\n  max_time_limit: 5m\n",
 		"max: 0\nmachine_types: [e2-standard-4]\nmax_boot_disk_size: 50GB\n",
 		"max: 1\nmachine_types: []\nmax_boot_disk_size: 50GB\n",
 		"max: 1\nmachine_types: [E2]\nmax_boot_disk_size: 50GB\n",
@@ -292,6 +299,20 @@ func TestRelayRefusesOutsideTheAgreement(t *testing.T) {
 		if event.Result != "refused" || event.Instance != "" {
 			t.Fatalf("event = %+v", event)
 		}
+	}
+}
+
+// A child VM takes no name a DOK task of the parent has: the agent names
+// either to the same client.
+func TestRelayRefusesTheNameOfADokTask(t *testing.T) {
+	cloud := &fakeCloud{}
+	gateway, events := newTestGateway(t, cloud)
+	status, payload := doJSON(t, http.MethodPost, gateway.URL+"/create", map[string]any{"name": "dok-task", "user": "dev", "machine_type": "e2-standard-8"})
+	if status != http.StatusForbidden || !strings.Contains(payload["error"].(string), "a DOK task named dok-task exists already") {
+		t.Fatalf("status = %d, payload = %v", status, payload)
+	}
+	if len(cloud.specs) != 0 || (*events)[0].Result != "refused" {
+		t.Fatalf("created %v, events %v", cloud.specs, *events)
 	}
 }
 
