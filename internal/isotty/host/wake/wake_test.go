@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -333,7 +334,7 @@ func TestResumeGivesTheConversationThePrompt(t *testing.T) {
 		}
 		calls := filepath.Join(dir, "calls")
 		// list-panes names this test's process as a pane's, so the session's agent has a pane.
-		tmux := fmt.Sprintf("#!/bin/sh\nprintf '%%s\\n' \"$*\" >> %s\ncase \"$1\" in list-panes) echo '%%7 %d';; display-message) echo @3;; esac\n", calls, os.Getpid())
+		tmux := fmt.Sprintf("#!/bin/sh\nprintf '%%s %%s\\n' \"$(date +%%s%%N)\" \"$*\" >> %s\ncase \"$1\" in list-panes) echo '%%7 %d';; display-message) echo @3;; esac\n", calls, os.Getpid())
 		if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte(tmux), 0o755); err != nil {
 			t.Fatal(err)
 		}
@@ -372,6 +373,23 @@ func TestResumeGivesTheConversationThePrompt(t *testing.T) {
 	}
 	if out, calls := run(t, "claude", "idle"); !strings.Contains(calls, "send-keys -t %7 -l -- look at the CI") || !strings.Contains(out, "gave the prompt") || strings.Contains(calls, "new-window") {
 		t.Errorf("an agent without work: %s\ntmux was asked\n%s", out, calls)
+	}
+	// The Enter comes after a pause: Codex takes an Enter that follows
+	// the characters at once for a line break of a paste, and does not
+	// begin the turn.
+	_, calls := run(t, "codex", "idle")
+	var typed, entered int64
+	for _, line := range strings.Split(calls, "\n") {
+		at, call, _ := strings.Cut(line, " ")
+		switch {
+		case strings.HasPrefix(call, "send-keys -t %7 -l --"):
+			typed, _ = strconv.ParseInt(at, 10, 64)
+		case call == "send-keys -t %7 Enter":
+			entered, _ = strconv.ParseInt(at, 10, 64)
+		}
+	}
+	if typed == 0 || entered-typed < int64(500*time.Millisecond) {
+		t.Errorf("the Enter came %v after the prompt\n%s", time.Duration(entered-typed), calls)
 	}
 	for _, busy := range []string{"working", "waiting"} {
 		if out, calls := run(t, "claude", busy); strings.Contains(calls, "send-keys") || !strings.Contains(out, "was not given the prompt") || !strings.Contains(calls, "select-window") {
