@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 var (
@@ -205,6 +207,115 @@ func (n *Notes) changesSince(padID string, since int, includeHTML bool) (Changes
 		result.Authors[authorID] = name
 	}
 	return result, nil
+}
+
+// NewsState is what the asker has been told of: the revision of each pad
+// under the project's prefixes, and the last edit that was looked at.
+type NewsState struct {
+	Through time.Time      `json:"through"`
+	Revs    map[string]int `json:"revs"`
+}
+
+// PadNews is a pad others wrote on after revision Since.
+type PadNews struct {
+	PadID     string `json:"pad_id"`
+	Title     string `json:"title"`
+	Since     int    `json:"since"`
+	Revisions int    `json:"revisions"`
+}
+
+type NewsResult struct {
+	State NewsState `json:"state"`
+	News  []PadNews `json:"news"`
+}
+
+// newsQuiet is how long a pad must have gone without an edit before it is
+// news: a human still writing is not told of line by line.
+var newsQuiet = 5 * time.Minute
+
+// newsRows bounds the pads looked at under one prefix, the last edited
+// first.
+const newsRows = 500
+
+// News tells which pads under the project's prefixes others wrote on since
+// seen, and the state to ask with next. What the project's own author
+// wrote is no news to the project. Without seen nothing is news: the pads
+// as they are become the state.
+func (n *Notes) News(seen *NewsState, now time.Time) (NewsResult, error) {
+	docs, err := n.padsUnderPrefixes()
+	if err != nil {
+		return NewsResult{}, err
+	}
+	result := NewsResult{State: NewsState{Revs: map[string]int{}}, News: []PadNews{}}
+	if seen == nil {
+		for _, doc := range docs {
+			head, err := n.client.RevisionsCount(doc.ID)
+			if err != nil {
+				return NewsResult{}, err
+			}
+			result.State.Revs[doc.ID] = head
+			if doc.Indexed.After(result.State.Through) {
+				result.State.Through = doc.Indexed
+			}
+		}
+		return result, nil
+	}
+	result.State.Through = seen.Through
+	for padID, rev := range seen.Revs {
+		result.State.Revs[padID] = rev
+	}
+	self, err := n.author()
+	if err != nil {
+		return NewsResult{}, err
+	}
+	for _, doc := range docs {
+		if !doc.Indexed.After(seen.Through) || now.Sub(doc.Indexed) < newsQuiet {
+			continue
+		}
+		if doc.Indexed.After(result.State.Through) {
+			result.State.Through = doc.Indexed
+		}
+		head, err := n.client.RevisionsCount(doc.ID)
+		if err != nil {
+			return NewsResult{}, err
+		}
+		// A pad not seen before was made since: all of it is new.
+		since := seen.Revs[doc.ID]
+		result.State.Revs[doc.ID] = head
+		if head <= since {
+			continue
+		}
+		_, authors, err := n.client.DiffHTML(doc.ID, since, head)
+		if err != nil {
+			return NewsResult{}, err
+		}
+		if slices.ContainsFunc(authors, func(author string) bool { return author != self }) {
+			result.News = append(result.News, PadNews{PadID: doc.ID, Title: doc.Title, Since: since, Revisions: head})
+		}
+	}
+	return result, nil
+}
+
+func (n *Notes) padsUnderPrefixes() ([]SearchDoc, error) {
+	var pads []SearchDoc
+	seen := map[string]bool{}
+	for _, prefix := range n.prefixes {
+		docs, err := n.client.Search("title:"+searchEscapePattern.ReplaceAllString(prefix, `\$1`)+"*", newsRows)
+		if err != nil {
+			return nil, err
+		}
+		for _, doc := range docs {
+			if seen[doc.ID] || !strings.HasPrefix(doc.Title, prefix) {
+				continue
+			}
+			if doc.Indexed.IsZero() {
+				return nil, fmt.Errorf("ep_weave's search told no time of the last edit of %q", doc.Title)
+			}
+			seen[doc.ID] = true
+			pads = append(pads, doc)
+		}
+	}
+	return pads, nil
 }
 
 func (n *Notes) lookup(title string) (string, error) {

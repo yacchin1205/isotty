@@ -275,13 +275,14 @@
   },
   {
    "id": "idle_files",
-   "path": "/var/lib/isotty/idle-last-work.json, idle-notice.json, idle-opeco-unread.json",
+   "path": "/var/lib/isotty/idle-last-work.json, idle-notice.json, idle-opeco-unread.json, idle-pads.json",
    "where": "vm",
    "per": "one of each per VM",
    "fields": [
     "{ at: time }",
     "{ for: time }",
-    "{ session: string, through: integer }"
+    "{ session: string, through: integer }",
+    "{ through: time, revs: { pad id: integer } }"
    ],
    "feature": "State in the VM"
   },

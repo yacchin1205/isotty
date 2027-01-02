@@ -20,6 +20,7 @@ import json
 import os
 import pwd
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -33,6 +34,8 @@ OPECO_DIR = '__ISOTTY_OPECO_DIR__'
 KERNEL_STAT = '__ISOTTY_KERNEL_STAT__'
 NOTICE = '__ISOTTY_IDLE_NOTICE__'
 UNREAD = '__ISOTTY_IDLE_UNREAD__'
+NOTES = '__ISOTTY_NOTES__'
+PADS = '__ISOTTY_IDLE_PADS__'
 WAKE = '__ISOTTY_WAKE__'
 
 WORKING, WAITING, IDLE = 'working', 'waiting', 'idle'
@@ -168,7 +171,7 @@ def cmd_check(_args):
     if working:
         write_state(LAST_WORK, {'at': now})
         return
-    if tell_unread(idle) or seconds == 0:
+    if tell_unread(idle) or tell_pads(idle) or seconds == 0:
         return
     if os.path.exists(LAST_WORK):
         last = max(last, read_state(LAST_WORK)['at'])
@@ -246,6 +249,41 @@ def tell_unread(paths):
     write_state(UNREAD, unread)
     record({'type': 'opeco-unread', 'result': f"told {state['session']} of {count} unread responses"})
     return True
+
+
+def tell_pads(paths):
+    """Tells the session that last had work of the pads others wrote on
+    while no agent had work, once for each writing: an agent without work
+    reads no pad. True when a session was told."""
+    if not paths or not os.path.exists(NOTES):
+        return False
+    path = max(paths, key=lambda path: read_state(path)['at'])
+    state = read_state(path)
+    owner = pwd.getpwuid(os.stat(path).st_uid).pw_name
+    seen = read_state(PADS) if os.path.exists(PADS) else None
+    try:
+        asked = subprocess.run(['sudo', '-u', owner, '-H', NOTES, 'news'], input=json.dumps(seen), capture_output=True, text=True, timeout=60)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        # The power-off must not wait for the host; what failed is in the journal.
+        print(f'isotty-idle: the pads were not asked after: {e}', file=sys.stderr)
+        return False
+    if asked.returncode != 0:
+        # The host asleep or offline, among the reasons.
+        print(f'isotty-idle: the pads were not asked after: {asked.stderr.strip()}', file=sys.stderr)
+        return False
+    answer = json.loads(asked.stdout)
+    if answer['news']:
+        reads = '; '.join(f"isotty-notes changes {shlex.quote(pad['title'])} --since {pad['since']}" for pad in answer['news'])
+        prompt = ('isotty: others wrote on the pads of this project while no agent had work. '
+                  f'Read what they added and act on what is for you: {reads}')
+        told = subprocess.run(['sudo', '-u', owner, '-H', WAKE, 'say', state['session'],
+                               base64.b64encode(prompt.encode()).decode()], capture_output=True, text=True)
+        if told.returncode != 0:
+            print(f"isotty-idle: {state['session']} was not told of the pads: {told.stderr.strip()}", file=sys.stderr)
+            return False
+        record({'type': 'pads-written', 'result': f"told {state['session']} of {len(answer['news'])} pads others wrote on"})
+    write_state(PADS, answer['state'])
+    return bool(answer['news'])
 
 
 def tell_opeco(text):

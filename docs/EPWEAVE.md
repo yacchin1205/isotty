@@ -95,6 +95,7 @@ the host.
 | read(title) | no | getRevisionsCount, getText / getHTML |
 | create(title, markdown, tags) | yes | createPad, setHTML |
 | changes(title, since) | no | getText at both revisions, createDiffHTML, getAuthorName |
+| news(state) | only pads under the prefixes | `/ep_weave/api/search` for each prefix, getRevisionsCount and createDiffHTML for each pad edited since |
 
 Writes are allowed only for titles under `<prefix>/` for one of the
 project's prefixes. Reads and search cover
@@ -107,6 +108,18 @@ Writes return the pad's new revision so the client can confirm the change
 landed. `changes` returns the lines added between two revisions and the
 authors involved; the full diff HTML is available on request only, because
 it runs to tens of kilobytes.
+
+`news` is asked by the VM every minute while a session has no work, and a
+pad it names is told to that session, so that what a human writes on a pad
+reaches an agent as a response through opeco does:
+
+* a pad is news once it has gone five minutes without an edit: a human
+  still writing is not told of line by line
+* what only the project's own author wrote is not news, or an agent would
+  wake itself by answering
+* the VM keeps what it was told of and asks with it; asked for the first
+  time, the pads as they are become that, and nothing is news
+* a VM that is stopped is not started for a pad
 
 Markdown support is a small subset on purpose: `#`/`##`/`###` headings,
 `-` bullets, paragraphs. Adding to an existing pad is the MCP relay's
