@@ -118,9 +118,9 @@ keeping it installed.
 The session tells the paired devices how the VM stands:
 
 * a status as the VM starts, from a systemd unit
-* a notification as it stops, from the idle stop and from `isotty stop`:
-  a status would take the place of the agent's last one, which says where
-  its work stood
+* a notification as it stops by itself, having had no work: a status
+  would take the place of the agent's last one, which says where its work
+  stood. `isotty stop` sends none: the human who ran it knows
 * `isotty down` closes it, since the VM that holds its keys goes
 
 These are also what keeps the session from expiring, a day after
