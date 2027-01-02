@@ -663,6 +663,7 @@ When an agent is configured, `isotty up` also installs [opeco](https://github.co
 Pairing happens once: the QR page opens in your browser through the host's daemon.
 The agent is reminded to pair as you hand it work, unless that is only a quick question.
 What you write from the app reaches an agent that has ended its turn too, within a minute, as long as the VM runs.
+While no terminal is attached to the agents' session, after a wake or once you closed yours, an agent that ends a turn is reminded that you do not see what it wrote there, you are notified of an approval it waits for, and a question it would ask in the terminal is sent to you through opeco.
 `isotty host opeco disable` keeps it out of a project's VM, and `enabled: false` in `~/.isotty/opeco.yaml` out of all of yours.
 
 See [opeco design](docs/OPECO.md).

@@ -2,7 +2,8 @@
 """Power the VM off once no agent has had work for a while.
 
 The agents' hooks call `isotty-idle hook <agent>` as a session starts a
-turn, ends one, is interrupted or ends; each session's state is a file
+turn, ends one, is interrupted or ends, and as it is about to ask the
+human in the terminal, for an approval or with a question; each session's state is a file
 under __ISOTTY_IDLE_STATE__. `isotty-idle check`, run every minute by a
 systemd timer, powers the VM off when no live session has work and none
 has had any for the time in __ISOTTY_IDLE_CONFIG__. A session has work
@@ -96,6 +97,22 @@ def cmd_hook(args):
         if os.path.exists(path):
             os.remove(path)
         return
+    if name == 'PermissionRequest':
+        # The approval stays the human's: nothing is decided here, and the
+        # dialog comes up as it would.
+        if unseen():
+            tool = json.dumps(event['tool_input'], ensure_ascii=False)
+            subprocess.run([OPECO_SESSION, 'notify', f"isotty: the agent waits in the terminal for your approval of {event['tool_name']}: {tool[:300]}"], check=True)
+        print('{}')
+        return
+    if name == 'PreToolUse':
+        # The agent's question in a dialog of the terminal.
+        if unseen():
+            print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
+                                                     'permissionDecisionReason': UNSEEN_QUESTION}}))
+        else:
+            print('{}')
+        return
     before = read_state(path) if os.path.exists(path) else None
     current = before['state'] if before else None
     at = time.time()
@@ -104,6 +121,11 @@ def cmd_hook(args):
         # work, so the time the session last had work stays.
         state = FAREWELL if current == NOTICED else WORKING
     elif name == 'Stop':
+        if current != FAREWELL and not event['stop_hook_active'] and unseen():
+            # The turn goes on once, with this as its prompt: the session
+            # stays as it was, working.
+            print(json.dumps({'decision': 'block', 'reason': UNSEEN}))
+            return
         # Claude Code tells what will wake the session again; Codex has
         # nothing that does.
         pending = event.get('background_tasks') or event.get('session_crons')
@@ -123,6 +145,27 @@ def cmd_hook(args):
     pid, start = agent_process()
     write_state(path, {'agent': args.agent, 'session': event['session_id'], 'state': state,
                        'pid': pid, 'pid_start': start, 'at': at})
+
+
+UNSEEN = ('isotty: no terminal is attached to this session, so the human does not see what you wrote here. '
+          'If it needs them, a question to answer or a result they wait for, tell them through opeco now, '
+          'a notification or a request; if they have it already, or nothing of it needs them, end the turn.')
+
+
+UNSEEN_QUESTION = ('isotty: no terminal is attached to this session, so the human does not see a question asked here, '
+                   'and the turn would wait on it. Ask them through opeco, a request with the choices.')
+
+
+def unseen():
+    """True when what the agent writes reaches no human: it runs in tmux
+    and no terminal is attached there, while opeco would reach them. An
+    agent outside tmux runs in a terminal of its own."""
+    if not os.environ.get('TMUX') or not os.path.exists(OPECO_SESSION) or not os.path.isdir(OPECO_DIR):
+        return False
+    # Every client of the server, not those of one session: a second
+    # terminal attaches to a session of its own that shows the same windows.
+    clients = subprocess.run(['tmux', 'list-clients'], capture_output=True, text=True, check=True)
+    return not clients.stdout.strip()
 
 
 def alive(state):

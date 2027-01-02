@@ -94,7 +94,9 @@ func idleHookCommand(agent string) string {
 // idleHooks are the events after which a session's work changes, in the
 // shape Claude Code and Codex both read, and the file each reads them from.
 // A turn the human interrupts ends without Stop; Claude Code's idle prompt
-// and Codex's Interrupt say so.
+// and Codex's Interrupt say so. PermissionRequest and the tool each agent
+// asks the human a question with are when a turn comes to wait on the
+// terminal.
 func idleHooks(agent string) (string, []byte) {
 	type hook struct {
 		Type    string `json:"type"`
@@ -107,19 +109,25 @@ func idleHooks(agent string) (string, []byte) {
 	}
 	// Codex allows Interrupt and SessionEnd hooks three seconds at most.
 	command := []hook{{Type: "command", Command: idleHookCommand(agent), Timeout: 3}}
+	// Telling the opeco session of an approval that waits takes the
+	// network.
+	telling := []hook{{Type: "command", Command: idleHookCommand(agent), Timeout: 30}}
 	events := map[string][]group{
-		"UserPromptSubmit": {{Hooks: command}},
-		"Stop":             {{Hooks: command}},
-		"SessionEnd":       {{Hooks: command}},
+		"UserPromptSubmit":  {{Hooks: command}},
+		"Stop":              {{Hooks: command}},
+		"SessionEnd":        {{Hooks: command}},
+		"PermissionRequest": {{Hooks: telling}},
 	}
 	var file string
 	switch agent {
 	case "claude":
 		file = `"$HOME"/.claude/settings.json`
 		events["Notification"] = []group{{Matcher: "idle_prompt", Hooks: command}}
+		events["PreToolUse"] = []group{{Matcher: "AskUserQuestion", Hooks: command}}
 	case "codex":
 		file = `"$HOME"/.codex/hooks.json`
 		events["Interrupt"] = []group{{Hooks: command}}
+		events["PreToolUse"] = []group{{Matcher: "request_user_input", Hooks: command}}
 	default:
 		panic(fmt.Sprintf("unsupported agent %q", agent))
 	}
