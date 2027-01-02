@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,6 +54,9 @@ func newIdleVM(t *testing.T, seconds int) *idleVM {
 		// isotty-wake say <session> <prompt>: types into the session's pane,
 		// which there is none of for a session named without-pane.
 		filepath.Join(bin, "isotty-wake"): "#!/bin/sh\n[ \"$2\" = without-pane ] && { echo 'runs outside tmux' >&2; exit 1; }\necho \"$2 $(printf %s \"$3\" | base64 -d)\" >> " + vm.said + "\n",
+		// tmux list-clients: the terminals attached, one unless the test
+		// took it away.
+		filepath.Join(bin, "tmux"): "#!/bin/sh\n[ \"$*\" = list-clients ] || exit 2\n[ -f " + filepath.Join(dir, "detached") + " ] || echo '/dev/pts/0: isotty'\n",
 		// sudo -u <owner> -H runs the rest as the owner; here, as the test.
 		filepath.Join(bin, "sudo"): "#!/bin/sh\nshift 3\nexec \"$@\"\n",
 	} {
@@ -66,7 +70,8 @@ func newIdleVM(t *testing.T, seconds int) *idleVM {
 	if err := os.Mkdir(vm.states, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	vm.env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	// The agents run in tmux, as they do in the session attach opens.
+	vm.env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "TMUX=/tmp/tmux-1000/default,1,0")
 	vm.setSeconds(seconds)
 	return vm
 }
@@ -165,6 +170,9 @@ func (vm *idleVM) age(d time.Duration) {
 
 func event(name, session string, fields map[string]any) map[string]any {
 	e := map[string]any{"hook_event_name": name, "session_id": session}
+	if name == "Stop" {
+		e["stop_hook_active"] = false
+	}
 	for k, v := range fields {
 		e[k] = v
 	}
@@ -546,6 +554,102 @@ func TestASessionWithoutWorkIsToldOfPadsOthersWroteOn(t *testing.T) {
 	got, err := os.ReadFile(asked)
 	if err != nil || string(got) != "null\n"+`{"through": "t1", "revs": {"p": 4}}`+"\n"+`{"through": "t2", "revs": {"p": 9}}`+"\n" {
 		t.Fatalf("asked with %q %v", got, err)
+	}
+}
+
+// A turn that ends while no terminal is attached goes on once, told that
+// the human does not see it and that opeco reaches them; the turn after
+// that ends. With a terminal attached, without an opeco session, or for
+// an agent that runs outside tmux, the turn ends as it did.
+func TestATurnThatEndsWithoutATerminalIsToldOnce(t *testing.T) {
+	for _, agent := range []string{"claude", "codex"} {
+		vm := newIdleVM(t, 1800)
+		dir := filepath.Dir(vm.script)
+		detached := filepath.Join(dir, "detached")
+		vm.hook(agent, event("UserPromptSubmit", "s1", nil))
+		if err := os.WriteFile(detached, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out := vm.hook(agent, event("Stop", "s1", nil)); out != "{}\n" {
+			t.Fatalf("%s without an opeco session: %q", agent, out)
+		}
+
+		if err := os.WriteFile(filepath.Join(dir, "opeco-session"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		vm.hook(agent, event("UserPromptSubmit", "s1", nil))
+		var told struct{ Decision, Reason string }
+		out := vm.hook(agent, event("Stop", "s1", nil))
+		if err := json.Unmarshal([]byte(out), &told); err != nil || told.Decision != "block" || !strings.Contains(told.Reason, "no terminal is attached") || !strings.Contains(told.Reason, "through opeco") {
+			t.Fatalf("%s: %q %v", agent, out, err)
+		}
+		if got := vm.state(agent, "s1"); got["state"] != "working" {
+			t.Fatalf("%s, the turn that goes on: %v", agent, got)
+		}
+		if out := vm.hook(agent, event("Stop", "s1", map[string]any{"stop_hook_active": true})); out != "{}\n" {
+			t.Fatalf("%s, told a second time: %q", agent, out)
+		}
+		if got := vm.state(agent, "s1"); got["state"] != "idle" {
+			t.Fatalf("%s, after the turn that went on: %v", agent, got)
+		}
+
+		inTmux := vm.env
+		vm.env = append(slices.Clone(inTmux), "TMUX=")
+		vm.hook(agent, event("UserPromptSubmit", "s1", nil))
+		if out := vm.hook(agent, event("Stop", "s1", nil)); out != "{}\n" {
+			t.Fatalf("%s outside tmux: %q", agent, out)
+		}
+		vm.env = inTmux
+
+		if err := os.Remove(detached); err != nil {
+			t.Fatal(err)
+		}
+		vm.hook(agent, event("UserPromptSubmit", "s1", nil))
+		if out := vm.hook(agent, event("Stop", "s1", nil)); out != "{}\n" {
+			t.Fatalf("%s with a terminal attached: %q", agent, out)
+		}
+	}
+}
+
+// An agent about to wait on the terminal while none is attached: an
+// approval is told to the human through opeco and left for them to give,
+// and a question in a dialog is refused with word to ask through opeco.
+// With a terminal attached, neither is touched.
+func TestAnAgentAboutToWaitOnNoTerminal(t *testing.T) {
+	for agent, question := range map[string]string{"claude": "AskUserQuestion", "codex": "request_user_input"} {
+		vm := newIdleVM(t, 1800)
+		dir := filepath.Dir(vm.script)
+		told, detached := filepath.Join(dir, "told"), filepath.Join(dir, "detached")
+		if err := os.WriteFile(filepath.Join(dir, "opeco-session"), []byte("#!/bin/sh\necho \"$@\" >> "+told+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		approval := event("PermissionRequest", "s1", map[string]any{"tool_name": "Bash", "tool_input": map[string]any{"command": "rm -r build"}})
+		asking := event("PreToolUse", "s1", map[string]any{"tool_name": question, "tool_input": map[string]any{}})
+
+		if out := vm.hook(agent, approval) + vm.hook(agent, asking); out != "{}\n{}\n" {
+			t.Fatalf("%s with a terminal attached: %q", agent, out)
+		}
+		if _, err := os.Stat(told); err == nil {
+			t.Fatalf("%s: opeco was told with a terminal attached", agent)
+		}
+
+		if err := os.WriteFile(detached, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if out := vm.hook(agent, approval); out != "{}\n" {
+			t.Fatalf("%s decided an approval: %q", agent, out)
+		}
+		data, err := os.ReadFile(told)
+		if err != nil || string(data) != `notify isotty: the agent waits in the terminal for your approval of Bash: {"command": "rm -r build"}`+"\n" {
+			t.Fatalf("%s told %q %v", agent, data, err)
+		}
+		var refused struct {
+			HookSpecificOutput struct{ PermissionDecision, PermissionDecisionReason string }
+		}
+		out := vm.hook(agent, asking)
+		if err := json.Unmarshal([]byte(out), &refused); err != nil || refused.HookSpecificOutput.PermissionDecision != "deny" || !strings.Contains(refused.HookSpecificOutput.PermissionDecisionReason, "through opeco") {
+			t.Fatalf("%s: %q %v", agent, out, err)
+		}
 	}
 }
 

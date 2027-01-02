@@ -153,6 +153,33 @@ read them and act on them.
 * The turn is work, so the VM stays up for it. Once the VM has powered
   off nothing watches: its card says so, and the human starts it.
 
+## When no terminal is attached
+
+What an agent writes in its session is read by the human in the terminal
+`isotty attach` opened. With none attached, after a wake or when the human
+closed theirs and follows from the phone, it is read by no one: a result
+stays unseen, and a turn that asks in the terminal waits for an answer
+that does not come. The agents' hooks, the ones the
+[idle check](VM.md#idle-stop) learns of a session's work by, tell the
+agent so, as long as the session is paired with opeco and so has a way to
+reach the human:
+
+* A turn that ends goes on once, with word that the human does not see
+  what was written and that opeco reaches them. The agent judges whether
+  anything of it needs them; the turn after that ends as any does.
+* An approval the agent waits for is told to the human as a notification
+  that names the tool and what it was asked to do. Nothing is decided for
+  them: the dialog stays in the terminal until they attach.
+* A question the agent would ask in a dialog of the terminal is refused,
+  with word to ask it through opeco, as a request with the choices.
+
+Whether a terminal is attached is asked of tmux, which the agents run in
+and `attach` connects to: any client of its server counts, since a second
+terminal attaches to a session of its own that shows the same windows. It
+is not read from the SSH connections to the VM: the sync, the gateway and
+the forwards hold theirs while no one looks. An agent started outside
+tmux runs in a terminal of its own, and is left alone.
+
 ## The QR port
 
 opeco learns its QR port when the agent starts, and the host must use the same
