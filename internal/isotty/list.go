@@ -4,10 +4,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"os"
 	"slices"
 	"sort"
+	"strings"
 	"text/tabwriter"
 
+	"github.com/yazawa/isotty/internal/isotty/host/dok"
 	vmcfg "github.com/yazawa/isotty/internal/isotty/vm"
 )
 
@@ -44,6 +47,12 @@ func (a *App) runList(args []string) error {
 	if err != nil {
 		return err
 	}
+	tasks, err := a.dokRows()
+	if err != nil {
+		return err
+	}
+	rows = append(rows, tasks...)
+	sort.Slice(rows, func(i, j int) bool { return rows[i].ID < rows[j].ID })
 
 	w := tabwriter.NewWriter(a.stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tSTATUS\tPROJECT")
@@ -51,6 +60,37 @@ func (a *App) runList(args []string) error {
 		fmt.Fprintf(w, "%s\t%s\t%s\n", row.ID, row.Status, row.Project)
 	}
 	return w.Flush()
+}
+
+// dokRows are the DOK tasks made for the VMs, which are their children as
+// the child VMs are: one that waits or runs holds, or will hold, a GPU.
+// A host that is not logged in to DOK has none to show.
+func (a *App) dokRows() ([]listRow, error) {
+	homeDir, err := isottyHome()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := os.Stat(dok.HostConfigPath(homeDir)); errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	hostCfg, err := dok.LoadHostConfig(homeDir)
+	if err != nil {
+		return nil, err
+	}
+	api, _ := dokBackends(hostCfg)
+	tasks, err := api.List()
+	if err != nil {
+		return nil, fmt.Errorf("list DOK tasks: %w", err)
+	}
+	var rows []listRow
+	for _, task := range tasks {
+		if parent, _, ok := dok.ChildOf(task); ok {
+			rows = append(rows, listRow{ID: "dok:" + hostCfg.Zone + ":" + task.Name, Status: strings.ToUpper(task.Status), Project: "child of " + parent})
+		}
+	}
+	return rows, nil
 }
 
 // listRows joins the host's project states with the isotty VMs of their GCP

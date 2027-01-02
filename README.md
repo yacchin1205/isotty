@@ -134,7 +134,7 @@ It also archives the VM's audit log into `.isotty/audit/`, sealed the same way; 
 
 ```bash
 isotty status
-isotty list                               # every isotty VM, with the project it belongs to
+isotty list                               # every isotty VM, with the project it belongs to, and the children of each
 isotty daemon status                      # what the host serves each project, and what went wrong
 isotty audit logs
 isotty audit logs -f

@@ -100,4 +100,21 @@ func TestAStoppingVMCancelsItsDokTasks(t *testing.T) {
 	if got := out.String(); strings.Count(got, "\n") != 2 || !strings.Contains(got, "==> Cancelling DOK task runs (t2): cancelled") {
 		t.Fatalf("said %q", got)
 	}
+
+	// `isotty list` shows the tasks made for a VM as its children, whatever
+	// state they are in, and no other task of the account.
+	for i, name := range []string{"isotty-abc-waits", "isotty-abc-runs", "isotty-abc-ended", "isotty-def-theirs"} {
+		api.tasks[i].Name = name
+	}
+	api.tasks = append(api.tasks, dok.Task{ID: "t5", Name: "a task of the human's own", Status: dok.StatusRunning, Tags: []string{"mine"}})
+	rows, err := app.dokRows()
+	want := []listRow{
+		{ID: "dok:is1a:isotty-abc-waits", Status: "WAITING", Project: "child of isotty-abc"},
+		{ID: "dok:is1a:isotty-abc-runs", Status: "RUNNING", Project: "child of isotty-abc"},
+		{ID: "dok:is1a:isotty-abc-ended", Status: "DONE", Project: "child of isotty-abc"},
+		{ID: "dok:is1a:isotty-def-theirs", Status: "RUNNING", Project: "child of isotty-def"},
+	}
+	if err != nil || !slices.Equal(rows, want) {
+		t.Fatalf("rows %+v, %v", rows, err)
+	}
 }

@@ -219,8 +219,13 @@ agent in VM --isotty-child--> 127.0.0.1:61001/dok ==ssh -R==> host gateway --> D
   powered itself off for want of agent work is met. While the host cannot
   reach DOK a task goes on, to its time limit at the latest. The records
   of the tasks stay in DOK, with what they left.
+* `isotty list` on the host shows the tasks made for a VM as its
+  children, as it shows the child VMs: a task that waits or runs is what
+  costs.
 * `isotty-child delete` cancels a task, waits for DOK to tell it stopped,
-  and removes its record and its input; should DOK still tell it running
+  and removes its record and its input, as deleting a child VM leaves
+  nothing of it; the record of the delete says how the task ended and how
+  long it ran, which DOK then no longer tells; should DOK still tell it running
   after a minute, the answer names the task and does not say it stopped.
 * Every run, delete and cancel is recorded in the VM event log as
   `dok-run`, `dok-delete` or `dok-cancel`, with the name, DOK's id of the
