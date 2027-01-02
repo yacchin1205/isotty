@@ -71,7 +71,7 @@ def main():
     sub = parser.add_subparsers(dest='command', required=True)
     p = sub.add_parser('status', help='check that the gateway is reachable and show the writable prefixes')
     p.set_defaults(func=cmd_status)
-    p = sub.add_parser('search', help='search pads (ep_search query syntax, e.g. hash:"#tag" or title:foo*)')
+    p = sub.add_parser('search', help='search the pads under the prefixes (ep_search query syntax, e.g. hash:"#tag" or title:foo*)')
     p.add_argument('query')
     p.add_argument('--rows', type=int, default=20)
     p.set_defaults(func=cmd_search)

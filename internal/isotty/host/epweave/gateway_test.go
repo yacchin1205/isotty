@@ -460,29 +460,41 @@ func TestGatewayRejectsWritesOutsidePrefix(t *testing.T) {
 	}
 }
 
-func TestGatewayReadsAnyPad(t *testing.T) {
+// A pad under the project's prefixes is read, its changes are told and a
+// search finds it. A pad of another project is none of these.
+func TestGatewayReadsPadsUnderThePrefixesOnly(t *testing.T) {
 	gateway, etherpad, _, _ := newTestGateway(t)
-	p1 := "<html><body><h1>other/notes</h1></body></html>"
-	etherpad.pads["p1"] = &fakePad{html: p1, revisions: 3, history: []string{"", p1, p1, p1}}
+	ours := "<html><body><h1>common/notes</h1></body></html>"
+	etherpad.pads["p1"] = &fakePad{html: ours, revisions: 3, history: []string{"", ours, ours, ours}}
+	theirs := "<html><body><h1>other/notes</h1></body></html>"
+	etherpad.pads["p2"] = &fakePad{html: theirs, revisions: 3, history: []string{"", theirs, theirs, theirs}}
 
-	status, payload := doJSON(t, http.MethodGet, gateway.URL+"/read?title=other%2Fnotes", nil)
-	if status != http.StatusOK || payload["content"] != "other/notes\n" {
+	status, payload := doJSON(t, http.MethodGet, gateway.URL+"/read?title=common%2Fnotes", nil)
+	if status != http.StatusOK || payload["content"] != "common/notes\n" {
 		t.Fatalf("read status = %d, payload = %v", status, payload)
 	}
-	status, payload = doJSON(t, http.MethodGet, gateway.URL+"/read?title=missing", nil)
+	status, payload = doJSON(t, http.MethodGet, gateway.URL+"/read?title=common%2Fmissing", nil)
 	if status != http.StatusNotFound {
 		t.Fatalf("missing read status = %d, payload = %v", status, payload)
 	}
-	status, payload = doJSON(t, http.MethodGet, gateway.URL+"/changes?title=other%2Fnotes&since=1", nil)
+	status, payload = doJSON(t, http.MethodGet, gateway.URL+"/changes?title=common%2Fnotes&since=1", nil)
 	if status != http.StatusOK || payload["authors"].(map[string]any)["a.human"] != "Human" || len(payload["added_lines"].([]any)) != 0 {
 		t.Fatalf("changes status = %d, payload = %v", status, payload)
 	}
-	status, payload = doJSON(t, http.MethodGet, gateway.URL+"/changes?title=other%2Fnotes&since=3", nil)
+	status, payload = doJSON(t, http.MethodGet, gateway.URL+"/changes?title=common%2Fnotes&since=3", nil)
 	if status != http.StatusOK || payload["to_rev"].(float64) != 3 || len(payload["authors"].(map[string]any)) != 0 {
 		t.Fatalf("no-op changes status = %d, payload = %v", status, payload)
 	}
-	status, payload = doJSON(t, http.MethodGet, gateway.URL+"/search?q=title%3Aother*", nil)
-	if status != http.StatusOK || len(payload["docs"].([]any)) != 1 {
+
+	for _, path := range []string{"/read?title=other%2Fnotes", "/changes?title=other%2Fnotes&since=1"} {
+		status, payload = doJSON(t, http.MethodGet, gateway.URL+path, nil)
+		if status != http.StatusForbidden || !strings.Contains(payload["error"].(string), "outside this project's prefixes isotty/, common/") {
+			t.Fatalf("%s: status = %d, payload = %v", path, status, payload)
+		}
+	}
+	status, payload = doJSON(t, http.MethodGet, gateway.URL+"/search?q=notes", nil)
+	docs := payload["docs"].([]any)
+	if status != http.StatusOK || len(docs) != 1 || docs[0].(map[string]any)["title"] != "common/notes" {
 		t.Fatalf("search status = %d, payload = %v", status, payload)
 	}
 }

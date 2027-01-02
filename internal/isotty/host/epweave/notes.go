@@ -17,18 +17,18 @@ var (
 	ErrPadExists   = errors.New("a pad with that title already exists; add to it with edit_pad")
 )
 
-// PrefixError reports a write outside the project's title prefixes.
+// PrefixError reports a pad outside the project's title prefixes.
 type PrefixError struct {
 	Title    string
 	Prefixes []string
 }
 
 func (e PrefixError) Error() string {
-	return fmt.Sprintf("title %q is outside the writable prefixes %s", e.Title, strings.Join(e.Prefixes, ", "))
+	return fmt.Sprintf("title %q is outside this project's prefixes %s", e.Title, strings.Join(e.Prefixes, ", "))
 }
 
-// Notes is the operation set the gateway exposes to the VM: read anything,
-// write only under the project's prefixes, never delete or replace wholesale.
+// Notes is the operation set the gateway exposes to the VM: read and write
+// only under the project's prefixes, never delete or replace wholesale.
 type Notes struct {
 	client       *Client
 	authorMapper string
@@ -106,11 +106,19 @@ func (n *Notes) padURL(padID string) string {
 	return n.client.URL + "/p/" + padID
 }
 
+// Search finds among the pads under the project's prefixes.
 func (n *Notes) Search(query string, rows int) ([]SearchDoc, error) {
-	return n.client.Search(query, rows)
+	docs, err := n.client.Search(query, rows)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(docs, func(doc SearchDoc) bool { return n.checkPrefix(doc.Title) != nil }), nil
 }
 
 func (n *Notes) Read(title string, asHTML bool) (ReadResult, error) {
+	if err := n.checkPrefix(title); err != nil {
+		return ReadResult{}, err
+	}
 	padID, err := n.lookup(title)
 	if err != nil {
 		return ReadResult{}, err
@@ -167,6 +175,9 @@ func (n *Notes) writeResult(padID string) (WriteResult, error) {
 }
 
 func (n *Notes) Changes(title string, since int, includeHTML bool) (ChangesResult, error) {
+	if err := n.checkPrefix(title); err != nil {
+		return ChangesResult{}, err
+	}
 	padID, err := n.lookup(title)
 	if err != nil {
 		return ChangesResult{}, err

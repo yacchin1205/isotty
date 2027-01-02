@@ -183,7 +183,7 @@ ep_weave notes:
 
 The agent in the VM can read and write pads in the [ep_weave](https://github.com/NII-cloud-operation/ep_weave) running on the host, through a gateway that the host's daemon provides.
 Run ep_weave from the `isotty` branch of [yacchin1205/ep_weave](https://github.com/yacchin1205/ep_weave/tree/isotty), which bundles the API endpoints and the MCP plugin the gateway uses.
-The VM never sees ep_weave itself or its credentials, and can write only under the project's title prefixes: its own, and any it shares with other projects, such as `common` for a list you keep across them.
+The VM never sees ep_weave itself or its credentials, and can read and write only under the project's title prefixes: its own, and any it shares with other projects, such as `common` for a list you keep across them.
 
 ```bash
 isotty host epweave add --prefix myproject --prefix common
